@@ -1362,6 +1362,7 @@ class TestPurchaseOrderLotWorkspace(FrappeTestCase):
 		]
 		values = {
 			"purchase_order": po.name,
+			"supplier_document_no": "_TEST-SUP-DOC",
 			"supplier_address": _address(f"_Test Web GRN Supplier {frappe.generate_hash(length=6)}"),
 			"delivery_address": _address(f"_Test Web GRN Delivery {frappe.generate_hash(length=6)}"),
 			"item_details": group_items_for_ui(rows, "YRP Goods Received Note"),

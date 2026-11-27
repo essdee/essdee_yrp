@@ -11,7 +11,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, cstr, flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.dimensions import get_dimension_fieldnames
@@ -177,6 +177,21 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 			return
 		return super().validate_against()
 
+	@property
+	def is_from_external_supplier(self):
+		if not self.supplier:
+			return False
+		return not frappe.db.get_value("Supplier", self.supplier, "is_company_location")
+
+	def validate_supplier_document_no(self):
+		if self.is_from_external_supplier and not cstr(self.supplier_document_no).strip():
+			frappe.throw(
+				_("Supplier Document No is mandatory to submit a GRN from Supplier {0}.").format(
+					frappe.bold(self.supplier)
+				),
+				title=_("Supplier Document No Missing"),
+			)
+
 	def set_missing_values(self):
 		super().set_missing_values()
 		if not self._is_essdee_return():
@@ -194,6 +209,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 		_set_dynamic_packing_piece_uom(self)
 
 	def before_submit(self):
+		self.validate_supplier_document_no()
 		qualified_cloth = _requires_versioned_cloth_lifecycle(self)
 		if qualified_cloth:
 			if not self.flags.get("cloth_execution_lot_locked"):

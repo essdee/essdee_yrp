@@ -2172,6 +2172,7 @@ class TestCuttingBusinessLogic(IntegrationTestCase):
 
 		self.assertEqual(grn.docstatus, 1)
 		self.assertEqual(grn.cutting_laysheet, laysheet_name)
+		self.assertEqual(grn.supplier_document_no, "NA")
 		self.assertEqual(grn.delivery_location, grn.supplier)
 		self.assertEqual(grn.to_warehouse, grn.from_warehouse)
 		self.assertFalse(grn.is_internal_unit)
