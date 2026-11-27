@@ -4,8 +4,9 @@ from collections import Counter
 from dataclasses import replace
 
 import frappe
+from frappe.utils import flt
 
-from essdee_yrp.essdee_yrp.old_dc_grn_migration import cloth, documents, process_cost, yarn
+from essdee_yrp.essdee_yrp.old_dc_grn_migration import cloth, documents, process_cost, stock_recon, yarn
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.data import GREIGE_COLOUR
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import (
 	MigrationError,
@@ -44,6 +45,10 @@ class LotMigrator:
 		self.dia_remaps = {}
 		self.sequence = 0
 		self.dates = get_effective_dates(self.plan)
+		self.recon_warehouse = stock_recon.get_recon_warehouse(self.plan.lot)
+		self.recon_buckets = None
+		self.recon_sequence = 0
+		self.issued = {}
 
 	def run(self):
 		lot_doc = frappe.get_doc("SD YRP Lot", self.plan.lot)
@@ -206,6 +211,46 @@ class LotMigrator:
 			self.notes.append(f"{doc.name} ({plan.process}, {plan.dc.number}) sourced from {source}")
 		return doc.name
 
+	def is_recon_receipt(self, plan):
+		"""The cloth's last process of a stock-reconciled lot receives into the reconciled warehouse."""
+		return bool(self.recon_warehouse) and plan.process == self.plan.get_stages(plan.cloth)[-1]
+
+	def get_receipt_warehouse(self, plan):
+		return self.recon_warehouse if self.is_recon_receipt(plan) else documents.FABRIC_STORE
+
+	def get_recon_posting(self, grn, date):
+		"""Posting for a last-process GRN: just after the reconciliation of the items it receives."""
+		if self.recon_buckets is None:
+			self.recon_buckets = stock_recon.get_recon_buckets(self.plan.lot, self.recon_warehouse)
+
+		def get_posting(items):
+			self.recon_sequence += 2
+			posting_date, posting_time, note = stock_recon.get_receipt_posting(
+				self.recon_buckets, items, date, self.recon_sequence
+			)
+			if note:
+				self.notes.append(f"{grn.number}: {note}")
+			return posting_date, posting_time
+
+		return get_posting
+
+	def ensure_recon_issue(self, grn, doc):
+		"""Material Issue of what the GRN put into the reconciled warehouse (idempotent by tag)."""
+		tag = stock_recon.get_issue_tag(grn.number)
+		if documents.find_tagged("YRP Stock Entry", {"comments": tag}):
+			self.skipped["YRP Stock Entry (Material Issue)"] += 1
+			return
+		if doc is None:
+			raise MigrationError(f"{grn.number}: migrated GRN exists but its Material Issue {tag!r} does not")
+		issue = stock_recon.make_material_issue(doc, self.recon_warehouse, tag)
+		for row in issue.items:
+			self.issued[row.item] = round(self.issued.get(row.item, 0) + flt(row.qty), 3)
+		self.count("YRP Stock Entry (Material Issue)")
+		self.notes.append(
+			f"{issue.name}: Material Issue {sum(flt(r.qty) for r in issue.items):g} kg from "
+			f"{self.recon_warehouse} for {doc.name} ({grn.number}) on {issue.posting_date} {issue.posting_time}"
+		)
+
 	def get_new_work_orders(self, names):
 		"""WOs created by this run: an earlier run's WO already took its yarn, a reused one has it delivered."""
 		return [name for name in dict.fromkeys(names) if name not in self.reused | self.migrated]
@@ -307,10 +352,13 @@ class LotMigrator:
 	def ensure_receipt(self, plan, grn):
 		key = self.get_key(plan)
 		work_order = self.work_orders[key]
+		recon = self.is_recon_receipt(plan)
 		if find_tagged(
 			"YRP Goods Received Note", {"against_id": work_order, "comments": get_receipt_comments(grn)}
 		):
 			self.skipped["YRP Goods Received Note"] += 1
+			if recon:
+				self.ensure_recon_issue(grn, None)
 			return
 		date = self.dates[("GRN", grn.number, plan.dc.number, plan.cloth)]
 		knit_routes = self.get_knit_routes(plan, work_order)
@@ -322,6 +370,8 @@ class LotMigrator:
 			self.next_time(),
 			knit_routes,
 			cap_to_pending=plan.process != KNITTING,
+			get_posting=self.get_recon_posting(grn, date) if recon else None,
+			to_warehouse=self.recon_warehouse if recon else None,
 		)
 		if plan.process == KNITTING:
 			for line in grn.lines:
@@ -331,6 +381,8 @@ class LotMigrator:
 			notes.append(f"{doc.name} ({grn.number}): {grn.remark}")
 		self.notes += notes
 		self.count("YRP Goods Received Note", int(doc is not None))
+		if recon and doc is not None:
+			self.ensure_recon_issue(grn, doc)
 
 
 def get_booked_dia(dia_remaps, cloth, colour, dia):
