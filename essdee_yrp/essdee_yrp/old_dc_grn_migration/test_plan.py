@@ -22,8 +22,10 @@ from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import (
 	allocate,
 	build_lot_plan,
 	build_lot_plan_from_snapshot,
+	drop_native_knitting,
 	get_effective_dates,
 	get_missing_rates,
+	get_native_source_dates,
 	get_process_order,
 	get_yarn_shortfall,
 	move_to_offered_dias,
@@ -857,7 +859,7 @@ class OldDcGrnPlanTest(unittest.TestCase):
 			self.accessory_lot(["36 Dia"])
 
 	def test_process_rates_cover_every_key_with_colour_wise_dyeing(self):
-		self.assertEqual(len(PROCESS_RATES), 63)
+		self.assertEqual(len(PROCESS_RATES), 66)
 		for key, rate in PROCESS_RATES.items():
 			rates = rate.values() if key.startswith("Dyeing|") else [rate]
 			self.assertIsInstance(rate, dict if key.startswith("Dyeing|") else float, key)
@@ -919,3 +921,31 @@ class OldDcGrnPlanTest(unittest.TestCase):
 		_name, missing, doc = self.build_process_cost({"Red": 80.0}, ["Red", "Peach"], placeholder_rates=True)
 		self.assertEqual(missing, ["Dyeing|S|Cloth [Peach]"])
 		self.assertEqual([row["price"] for row in doc.values], [1.0, 80.0])
+
+
+class TestNativeKnitting(unittest.TestCase):
+	def test_native_knitting_lot_migrates_only_the_processes_after_knitting(self):
+		data = next(lot for lot in LOTS if lot["lot"] == "F0826-36")
+		plan = build_lot_plan_from_snapshot(data)
+		self.assertEqual(plan.processes, ["Dyeing", "Steaming"])
+		self.assertEqual(
+			[w.dc.number for w in plan.work_orders], ["DC-2526-10354", "DC-2526-10597", "DC-2526-10732"]
+		)
+		floors = get_native_source_dates(plan, {"30's VL Dyed Fabric": "2026-10-01"})
+		self.assertEqual(
+			floors,
+			{
+				("DC-2526-10354", "30's VL Dyed Fabric"): "2026-10-01",
+				("DC-2526-10597", "30's VL Dyed Fabric"): "2026-10-01",
+			},
+		)
+		dates = get_effective_dates(plan, floors)
+		self.assertEqual(dates[("DC", "DC-2526-10354", "30's VL Dyed Fabric")], "2026-10-01")
+		self.assertEqual(dates[("DC", "DC-2526-10732", "30's VL Dyed Fabric")], "2026-10-07")
+
+	def test_native_knitting_lot_without_knitting_documents_fails(self):
+		with patch.dict(
+			"essdee_yrp.essdee_yrp.old_dc_grn_migration.plan.__dict__", {"NATIVE_KNITTING_LOTS": {"X"}}
+		):
+			with self.assertRaises(PlanError):
+				drop_native_knitting("X", [])

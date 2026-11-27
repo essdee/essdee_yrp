@@ -70,6 +70,9 @@ LINE_DIAS = {
 # Old documents left out by user decision (27-11-2026): lot -> document numbers.
 # F0926-48: GRN-2526-11024 repeats GRN-2526-10862 (same Steaming DC, same 125.8 kg).
 SKIPPED_DOCUMENTS = {"F0926-48": {"GRN-2526-11024"}}
+# Lots whose Knitting was received in yrp itself (user decision 27-11-2026): their old Knitting Program DCs and GRNs are
+# not migrated; the next process sources from the yrp knitting GRNs and posts no earlier than them.
+NATIVE_KNITTING_LOTS = {"F0826-36"}
 # Dia-less DCs split by another document's Dias instead of the GRNs received before them (27-11-2026): lot ->
 # {DC number: reference document number}. F0926-46: Steaming DC-2526-11127 sent every Dia of the Dyeing DC; its own
 # GRN-2526-10695 (same day) lacks the Military Green 19 Dia that GRN-2526-10706 returned.
@@ -312,7 +315,9 @@ class LotPlanner:
 		return entries.pop()
 
 	def build(self, documents):
-		documents = correct_line_dias(self.lot, skip_documents(self.lot, documents))
+		documents = correct_line_dias(
+			self.lot, skip_documents(self.lot, drop_native_knitting(self.lot, documents))
+		)
 		documents = [*documents, *get_synthetic_grns(self.lot, documents)]
 		dcs = [
 			d for d in documents if d.side == "DC" and get_yrp_process(d.process) not in EXCLUDED_PROCESSES
@@ -425,6 +430,26 @@ def skip_documents(lot, documents):
 	if missing := skipped - {document.number for document in documents}:
 		raise PlanError(f"lot {lot}: SKIPPED_DOCUMENTS {sorted(missing)} not in the old documents")
 	return [document for document in documents if document.number not in skipped]
+
+
+def drop_native_knitting(lot, documents):
+	"""NATIVE_KNITTING_LOTS: drop the lot's old Knitting Program DCs and GRNs; fails if it has none."""
+	if lot not in NATIVE_KNITTING_LOTS:
+		return documents
+	kept = [document for document in documents if document.process != KNITTING_PROGRAM]
+	if len(kept) == len(documents):
+		raise PlanError(f"lot {lot}: NATIVE_KNITTING_LOTS but no old Knitting Program document")
+	return kept
+
+
+def get_native_source_dates(plan, ready_dates):
+	"""Minimum DC dates {(dc number, cloth): date} for the first stage of each cloth of a native-knitting lot:
+	ready_dates = {cloth: ISO date its yrp knitting GRNs were received}."""
+	floors = {}
+	for work_order in plan.work_orders:
+		if plan.get_stages(work_order.cloth).index(work_order.process) == 0:
+			floors[(work_order.dc.number, work_order.cloth)] = ready_dates[work_order.cloth]
+	return floors
 
 
 def correct_line_dias(lot, documents):

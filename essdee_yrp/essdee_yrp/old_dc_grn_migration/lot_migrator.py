@@ -15,7 +15,13 @@ from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import (
 	get_receipt_comments,
 	get_tag,
 )
-from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import COLOUR_STEPS, KNITTING, get_effective_dates
+from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import (
+	COLOUR_STEPS,
+	KNITTING,
+	NATIVE_KNITTING_LOTS,
+	get_effective_dates,
+	get_native_source_dates,
+)
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.report import format_date
 
 DAY_START_SECONDS = 23 * 3600
@@ -65,7 +71,9 @@ class LotMigrator:
 		knitting = [plan for plan in self.plan.work_orders if plan.process == KNITTING]
 		names = [self.ensure_work_order(plan) for plan in knitting]
 		self.ensure_yarn(knitting, self.get_new_work_orders(names))
-		self.dates = get_effective_dates(self.plan, self.get_yarn_ready_dates(knitting))
+		self.dates = get_effective_dates(
+			self.plan, {**self.get_yarn_ready_dates(knitting), **self.get_native_knitting_dates()}
+		)
 		for _stage, _date, _kind, plan, grn in self.get_events():
 			step = f"{plan.process} {grn.number if grn else plan.dc.number} ({plan.supplier}, {plan.cloth})"
 			try:
@@ -236,7 +244,7 @@ class LotMigrator:
 
 	def ensure_recon_issue(self, grn, doc):
 		"""Material Issue of what the GRN put into the reconciled warehouse (idempotent by tag)."""
-		tag = stock_recon.get_issue_tag(grn.number)
+		tag = stock_recon.get_issue_tag(grn.number, self.plan.lot)
 		if documents.find_tagged("YRP Stock Entry", {"comments": tag}):
 			self.skipped["YRP Stock Entry (Material Issue)"] += 1
 			return
@@ -271,6 +279,29 @@ class LotMigrator:
 					"the lot's yarn was received in yrp then"
 				)
 		return dates
+
+	def get_native_knitting_dates(self):
+		"""A native-knitting lot's first migrated DCs post no earlier than its yrp knitting GRNs of that cloth."""
+		if self.plan.lot not in NATIVE_KNITTING_LOTS:
+			return {}
+		ready = {}
+		for cloth_item in dict.fromkeys(plan.cloth for plan in self.plan.work_orders):
+			date = frappe.db.sql(
+				"""select max(grn.posting_date) from `tabYRP Goods Received Note` grn
+				join `tabYRP Work Order` wo on wo.name = grn.against_id
+				where grn.docstatus = 1 and wo.docstatus = 1 and wo.lot = %s and wo.process_name = %s
+				and wo.item = %s""",
+				(self.plan.lot, KNITTING, cloth_item),
+			)[0][0]
+			if not date:
+				raise MigrationError(f"{cloth_item}: no submitted yrp Knitting GRN in native-knitting lot")
+			ready[cloth_item] = str(date)
+		floors = get_native_source_dates(self.plan, ready)
+		self.notes += [
+			f"{number} sourced from the yrp knitting GRNs (received by {format_date(date)})"
+			for (number, _cloth), date in floors.items()
+		]
+		return floors
 
 	def ensure_yarn(self, knitting, new_work_orders):
 		"""Receive the yarn shortfall of the new Knitting WOs and of the reused WOs' excess deliveries."""

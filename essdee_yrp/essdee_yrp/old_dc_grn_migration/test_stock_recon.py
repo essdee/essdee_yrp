@@ -116,3 +116,30 @@ class TestDialessReference(unittest.TestCase):
 		two = LotMappings({}, {}, "Greige", {}, {"": ["30's VL Dyed Fabric", "Lycra Rib"]})
 		with self.assertRaises(PlanError):
 			LotPlanner("F0826-43", two).get_cloth("GREY FABRIC", "Greige")
+
+
+class TestLotTransferAnchor(unittest.TestCase):
+	def test_lot_transfer_in_is_the_anchor_and_its_outflow_from_the_sub_lot_is_not(self):
+		from essdee_yrp.essdee_yrp.old_dc_grn_migration.stock_recon import LOT_TRANSFER
+
+		buckets = build_recon_buckets(
+			[
+				sle("Navy-24", RECON, 0, "2026-10-12 14:59:46"),
+				sle("Black-24", LOT_TRANSFER, -293.84, "2026-10-20 16:36:38"),
+				sle("Navy-24", LOT_TRANSFER, 270.67, "2026-10-20 16:36:38"),
+				sle("Navy-24", DC, -270.67, "2026-10-20 16:37:16"),
+			],
+			LOT_TRANSFER,
+		)
+		self.assertEqual(
+			buckets, {"Navy-24": (datetime(2026, 10, 20, 16, 36, 38), datetime(2026, 10, 20, 16, 37, 16))}
+		)
+
+	def test_lot_transfer_lot_receives_into_its_warehouse_with_its_own_issue_tag(self):
+		from essdee_yrp.essdee_yrp.old_dc_grn_migration.stock_recon import get_issue_tag, get_recon_warehouse
+
+		self.assertEqual(get_recon_warehouse("F0826-36"), "S-0163")
+		self.assertEqual(get_recon_warehouse("F0926-47"), "S-0163")
+		self.assertIsNone(get_recon_warehouse("F0826-37"))
+		self.assertTrue(get_issue_tag("GRN-2526-10269", "F0826-36").endswith("(lot transfer issue)"))
+		self.assertTrue(get_issue_tag("GRN-1", "F0926-47").endswith("(stock reconciliation issue)"))

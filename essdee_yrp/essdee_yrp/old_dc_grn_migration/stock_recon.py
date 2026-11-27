@@ -1,10 +1,10 @@
-"""Lots whose finished cloth came into yrp by Stock Reconciliation: their last-process GRNs land in the reconciled
-warehouse just after the reconciliation, and a Material Issue of the same qty follows each GRN.
+"""Lots whose finished cloth came into yrp by Stock Reconciliation (or by Lot Transfer from a sub-lot): their
+last-process GRNs land in that warehouse just after it, and a Material Issue of the same qty follows each GRN.
 
 A yrp Stock Reconciliation snaps the balance to its count on every replay, so a migrated receipt dated before it would
 be absorbed (and its SLE qty would no longer match the bucket). Posting the GRN after the reconciliation and issuing
 the same qty right after keeps every later balance as it is; FIFO makes the issue take the reconciled stock first, so
-cutting consumes the migrated cloth.
+cutting consumes the migrated cloth. A Lot Transfer in is treated the same way, so the cloth is not counted twice.
 """
 
 from datetime import datetime, timedelta
@@ -24,7 +24,12 @@ STOCK_RECON_LOTS = {
 	"F0926-47": "S-0163",
 	"F1026-57": "S-0005",
 }
-ISSUE_NOTE = "(stock reconciliation issue)"
+# User decision 27-11-2026: lot -> warehouse its finished cloth came into by SD YRP Lot Transfer and was cut from
+# (F0826-36: LT-2026-02618 from F0826-36/1 on 20-10-2026).
+LOT_TRANSFER_LOTS = {"F0826-36": "S-0163"}
+RECONCILIATION = "YRP Stock Reconciliation"
+LOT_TRANSFER = "SD YRP Lot Transfer"
+ISSUE_NOTES = {RECONCILIATION: "(stock reconciliation issue)", LOT_TRANSFER: "(lot transfer issue)"}
 
 
 class StockReconError(Exception):
@@ -32,25 +37,31 @@ class StockReconError(Exception):
 
 
 def get_recon_warehouse(lot):
-	return STOCK_RECON_LOTS.get(lot)
+	return STOCK_RECON_LOTS.get(lot) or LOT_TRANSFER_LOTS.get(lot)
+
+
+def get_anchor_voucher(lot):
+	"""The voucher type that brought the lot's finished cloth into yrp."""
+	return LOT_TRANSFER if lot in LOT_TRANSFER_LOTS else RECONCILIATION
 
 
 def get_recon_buckets(lot, warehouse):
-	"""{item variant: (first reconciliation datetime, first outflow after it or None)} for the lot in warehouse."""
+	"""{item variant: (first reconciliation or lot transfer in, first outflow after it or None)} for the lot."""
 	rows = frappe.db.sql(
 		"""select item, voucher_type, qty, posting_datetime from `tabYRP Stock Ledger Entry`
 		where is_cancelled = 0 and lot = %s and warehouse = %s order by posting_datetime, creation""",
 		(lot, warehouse),
 		as_dict=True,
 	)
-	return build_recon_buckets(rows)
+	return build_recon_buckets(rows, get_anchor_voucher(lot))
 
 
-def build_recon_buckets(rows):
+def build_recon_buckets(rows, anchor=RECONCILIATION):
+	"""anchor: the voucher type that brought the cloth in; a Lot Transfer counts only where it adds stock."""
 	recon, outflow = {}, {}
 	for row in rows:
 		when = get_datetime(row.posting_datetime)
-		if row.voucher_type == "YRP Stock Reconciliation":
+		if row.voucher_type == anchor and (anchor == RECONCILIATION or flt(row.qty) > 0):
 			recon.setdefault(row.item, when)
 		elif row.item in recon and flt(row.qty) < 0:
 			outflow.setdefault(row.item, when)
@@ -63,7 +74,7 @@ def get_receipt_posting(buckets, items, old_date, sequence):
 	missing = sorted(item for item in items if item not in buckets)
 	if missing:
 		raise StockReconError(
-			f"no Stock Reconciliation of {', '.join(missing)} in this warehouse for the lot"
+			f"no Stock Reconciliation or Lot Transfer in of {', '.join(missing)} in this warehouse for the lot"
 		)
 	start = max(buckets[item][0] for item in items).replace(microsecond=0)
 	when = max(start + timedelta(seconds=sequence), datetime.fromisoformat(f"{old_date} 23:00:00"))
@@ -124,7 +135,7 @@ def make_material_issue(grn_doc, warehouse, tag):
 	return doc
 
 
-def get_issue_tag(grn_number):
+def get_issue_tag(grn_number, lot):
 	from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import get_tag
 
-	return f"{get_tag(grn_number)} {ISSUE_NOTE}"
+	return f"{get_tag(grn_number)} {ISSUE_NOTES[get_anchor_voucher(lot)]}"
