@@ -70,6 +70,14 @@ LINE_DIAS = {
 # Old documents left out by user decision (27-11-2026): lot -> document numbers.
 # F0926-48: GRN-2526-11024 repeats GRN-2526-10862 (same Steaming DC, same 125.8 kg).
 SKIPPED_DOCUMENTS = {"F0926-48": {"GRN-2526-11024"}}
+# Dia-less DCs split by another document's Dias instead of the GRNs received before them (27-11-2026): lot ->
+# {DC number: reference document number}. F0926-46: Steaming DC-2526-11127 sent every Dia of the Dyeing DC; its own
+# GRN-2526-10695 (same day) lacks the Military Green 19 Dia that GRN-2526-10706 returned.
+# F0826-42: Compacting DC-2526-10977 (Navy, 16-10) went out before any Navy GRN; Navy was dyed in 32 Dia only.
+DIALESS_REFERENCES = {
+	"F0926-46": {"DC-2526-11127": "DC-2526-10508"},
+	"F0826-42": {"DC-2526-10977": "DC-2526-10846"},
+}
 
 
 @dataclass(frozen=True)
@@ -271,7 +279,8 @@ class LotPlanner:
 		for name in names:
 			if name in self.mappings.cloth_by_old_colour:
 				return self.mappings.cloth_by_old_colour[name]
-		cloths = self.mappings.cloth_by_colour.get(colour, [])
+		# A garment IPD without colours lists its cloths under "" (any colour).
+		cloths = self.mappings.cloth_by_colour.get(colour) or self.mappings.cloth_by_colour.get("", [])
 		if len(cloths) != 1:
 			raise PlanError(
 				f"lot {self.lot}: colour {old_colour!r} maps to cloth {cloths or 'none'}; need exactly one cloth"
@@ -311,7 +320,7 @@ class LotPlanner:
 		work_orders = {}
 		for document in dcs:
 			lines = self.to_plan_lines(
-				split_dialess_lines(document.lines, self.get_previous_lines(document, documents)),
+				split_dialess_lines(document.lines, self.get_reference_lines(document, documents)),
 				document.number,
 				DC_CLOTHS.get(self.lot, {}).get(document.number),
 			)
@@ -335,6 +344,16 @@ class LotPlanner:
 			elif self.lot in COLOUR_STEPS:
 				recolour_greige(plan, self.mappings.greige_colour, COLOUR_STEPS[self.lot]["colour"])
 		return LotPlan(self.lot, get_process_order(dcs), list(work_orders.values()))
+
+	def get_reference_lines(self, document, documents):
+		"""DIALESS_REFERENCES' document lines when configured, else the GRN lines received before it."""
+		number = DIALESS_REFERENCES.get(self.lot, {}).get(document.number)
+		if not number:
+			return self.get_previous_lines(document, documents)
+		reference = [d for d in documents if d.number == number]
+		if not reference:
+			raise PlanError(f"{document.number}: reference document {number} is not in the lot")
+		return reference[0].lines
 
 	@staticmethod
 	def get_previous_lines(document, documents):

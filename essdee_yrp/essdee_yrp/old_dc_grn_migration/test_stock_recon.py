@@ -81,3 +81,38 @@ class TestStockRecon(unittest.TestCase):
 		self.assertEqual(get_source_limit(row), 101.4)
 		self.assertEqual(get_source_limit({**row, "source_stock_per_output": 1.0008}), 101.318)
 		self.assertEqual(get_source_limit({"source_available": 75.1}), 75.1)
+
+
+class TestDialessReference(unittest.TestCase):
+	def test_dialess_dc_splits_by_its_configured_reference_document_for_that_lot_only(self):
+		from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import Document, Line, LotPlanner
+
+		dyeing = Document(
+			"DC",
+			1,
+			"DC-2526-10508",
+			"2026-09-26",
+			"Dyeing",
+			"S",
+			(),
+			[Line("MG", "18", 1, 70), Line("MG", "19", 1, 30)],
+		)
+		own = Document(
+			"GRN", 2, "GRN-2526-10695", "2026-10-26", "Steaming", "S", (3,), [Line("MG", "18", 1, 50)]
+		)
+		steaming = Document(
+			"DC", 3, "DC-2526-11127", "2026-10-26", "Steaming", "S", (), [Line("MG", "0", 2, 50)]
+		)
+		planner = LotPlanner("F0926-46", None)
+		self.assertEqual(planner.get_reference_lines(steaming, [dyeing, own, steaming]), dyeing.lines)
+		planner.lot = "F0926-47"
+		self.assertEqual(planner.get_reference_lines(steaming, [dyeing, own, steaming]), own.lines)
+
+	def test_colourless_garment_ipd_maps_every_colour_to_its_single_cloth(self):
+		from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import LotMappings, LotPlanner, PlanError
+
+		mappings = LotMappings({"BLACK": "Black"}, {}, "Greige", {}, {"": ["30's VL Dyed Fabric"]})
+		self.assertEqual(LotPlanner("F0826-44", mappings).get_cloth("BLACK", "Black"), "30's VL Dyed Fabric")
+		two = LotMappings({}, {}, "Greige", {}, {"": ["30's VL Dyed Fabric", "Lycra Rib"]})
+		with self.assertRaises(PlanError):
+			LotPlanner("F0826-43", two).get_cloth("GREY FABRIC", "Greige")

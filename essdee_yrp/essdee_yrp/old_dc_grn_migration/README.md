@@ -33,6 +33,8 @@ This one-off script moves the "Ready" lots from the old DC/GRN software into yrp
    - Ordered vs received differences are not errors. A DC sends at most what the upstream GRNs hold, and a process GRN (not Knitting) books at most the kg still pending at the supplier; each cut is noted. Later lines follow a knitted Dia that was booked on its planned Dia (for knitted Greige, in every dyed colour).
    - Pending balances stay open on the WO.
 
+**Stock-reconciled lots** (`stock_recon.STOCK_RECON_LOTS`, batch 3): yrp got their finished cloth by Stock Reconciliation. A reconciliation resets the balance to its count whenever stock is reposted, so a migrated receipt dated before it would be absorbed. The cloth's last-process GRN therefore goes into the reconciled warehouse one second after the first reconciliation of its items (or on its old date if that is later), and a Material Issue of the same qty follows one second after it. Later balances stay the same, and cutting consumes the migrated cloth. A GRN item yrp never reconciled fails the lot. `plan.DIALESS_REFERENCES` splits a DC without a Dia by another document's Dias.
+
 `plan.SKIPPED_DOCUMENTS` leaves out old documents by user decision (F0926-48: GRN-2526-11024 repeats GRN-2526-10862).
 
 Re-running skips anything that already carries the tag, and a re-run receives yarn only for the Knitting WOs it creates. If one lot fails, it is rolled back to its savepoint and reported, and the other lots continue.
