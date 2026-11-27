@@ -143,3 +143,26 @@ class TestLotTransferAnchor(unittest.TestCase):
 		self.assertIsNone(get_recon_warehouse("F0826-37"))
 		self.assertTrue(get_issue_tag("GRN-2526-10269", "F0826-36").endswith("(lot transfer issue)"))
 		self.assertTrue(get_issue_tag("GRN-1", "F0926-47").endswith("(stock reconciliation issue)"))
+
+
+class TestReusedKnittingDates(unittest.TestCase):
+	def test_reused_knitting_wo_posts_no_earlier_than_its_yrp_dc(self):
+		from unittest.mock import patch
+
+		from essdee_yrp.essdee_yrp.old_dc_grn_migration import lot_migrator
+
+		migrator = LotMigrator.__new__(LotMigrator)
+		migrator.plan = SimpleNamespace(lot="F0826-37")
+		migrator.notes = []
+		migrator.work_orders = {("PG-2526-1271", "C"): "YRP-WO-2026-00060"}
+		migrator.reused = {"YRP-WO-2026-00060"}
+		migrator.delivery_challans = {("PG-2526-1271", "C"): "DC-2026-00166"}
+		plan = SimpleNamespace(dc=SimpleNamespace(number="PG-2526-1271", date="2026-09-04"), cloth="C")
+		with (
+			patch.object(lot_migrator.frappe, "get_doc", return_value=SimpleNamespace(deliverables=[])),
+			patch.object(lot_migrator.frappe, "db", SimpleNamespace(get_value=lambda *args: "2026-10-03")),
+			patch.object(lot_migrator.yarn, "get_stock_ready_date", return_value="2026-09-11"),
+		):
+			dates = migrator.get_yarn_ready_dates([plan])
+		self.assertEqual(dates, {("PG-2526-1271", "C"): "2026-10-03"})
+		self.assertIn("YRP-WO-2026-00060", migrator.notes[0])

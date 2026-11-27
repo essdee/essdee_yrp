@@ -264,19 +264,24 @@ class LotMigrator:
 		return [name for name in dict.fromkeys(names) if name not in self.reused | self.migrated]
 
 	def get_yarn_ready_dates(self, knitting):
-		"""A new Knitting DC cannot be posted before the yarn it delivers was received for the lot."""
+		"""A new Knitting DC cannot be posted before the yarn it delivers was received for the lot. A reused WO's
+		excess yarn DC and GRNs cannot be posted before its yrp Knitting DC either."""
 		dates = {}
 		for plan in knitting:
-			name = self.work_orders[self.get_key(plan)]
-			if name in self.reused:
-				continue
+			key = self.get_key(plan)
+			name = self.work_orders[key]
 			items = {row.item_variant for row in frappe.get_doc("YRP Work Order", name).deliverables}
 			ready = yarn.get_stock_ready_date(self.plan.lot, items)
+			reason = "the lot's yarn was received in yrp then"
+			if name in self.reused:
+				challan = self.delivery_challans.get(key)
+				native = challan and frappe.db.get_value("YRP Delivery Challan", challan, "posting_date")
+				ready = max(filter(None, [ready, native and str(native)]), default=None)
+				reason = f"its yrp Knitting DC of {name} and the lot's yarn were posted by then"
 			if ready and ready > plan.dc.date:
-				dates[(plan.dc.number, plan.cloth)] = ready
+				dates[key] = ready
 				self.notes.append(
-					f"{plan.dc.number} posted on {format_date(ready)} (old date {format_date(plan.dc.date)}): "
-					"the lot's yarn was received in yrp then"
+					f"{plan.dc.number} posted on {format_date(ready)} (old date {format_date(plan.dc.date)}): {reason}"
 				)
 		return dates
 
