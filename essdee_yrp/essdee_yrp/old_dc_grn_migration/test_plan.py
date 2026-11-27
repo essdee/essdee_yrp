@@ -857,7 +857,7 @@ class OldDcGrnPlanTest(unittest.TestCase):
 			self.accessory_lot(["36 Dia"])
 
 	def test_process_rates_cover_every_key_with_colour_wise_dyeing(self):
-		self.assertEqual(len(PROCESS_RATES), 62)
+		self.assertEqual(len(PROCESS_RATES), 63)
 		for key, rate in PROCESS_RATES.items():
 			rates = rate.values() if key.startswith("Dyeing|") else [rate]
 			self.assertIsInstance(rate, dict if key.startswith("Dyeing|") else float, key)
