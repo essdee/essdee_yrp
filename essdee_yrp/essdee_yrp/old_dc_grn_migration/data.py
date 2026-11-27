@@ -104,7 +104,6 @@ PROCESS_RATES = {
 	},
 	"Dyeing|V.S. DYEING|34's GL Dyed Fabric": {
 		"Airforce": 80.0,
-		"Airforce Navy": 80.0,
 		"Black": 80.0,
 		"Coffee Brown": 80.0,
 		"Maroon": 80.0,
@@ -6905,7 +6904,7 @@ LOTS = [
 		"lot": "F0826-37",
 		"mappings": {
 			"colours": {
-				"AIRFORCE NAVY": "Airforce Navy",
+				"AIRFORCE NAVY": "Airforce",
 				"BLACK": "Black",
 				"COFFEE BROWN": "Coffee Brown",
 				"MAROON": "Maroon",
@@ -6925,7 +6924,7 @@ LOTS = [
 				"Navy": ["34's GL Dyed Fabric"],
 				"Maroon": ["34's GL Dyed Fabric"],
 				"Black": ["34's GL Dyed Fabric"],
-				"Airforce Navy": ["34's GL Dyed Fabric"],
+				"Airforce": ["34's GL Dyed Fabric"],
 			},
 		},
 		"yarn_colour_map": {},
