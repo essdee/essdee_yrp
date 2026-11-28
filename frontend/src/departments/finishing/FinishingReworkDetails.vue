@@ -19,6 +19,7 @@
 						<Button label="Download Excel" icon="pi pi-download" severity="secondary" outlined class="erp-action-button" :loading="downloading" @click="download" />
 					</FinishingReportHeading>
 					<p v-if="!canWrite && !appliedShowReworked" class="finishing-empty">You have read-only access. GRN Rework Item write permission is required to clear stock.</p>
+					<p v-if="appliedShowReworked" class="finishing-empty">Completed reworks are read-only. Untick Show Reworked to enter pending reworks.</p>
 					<FinishingSeriesTable :rows="seriesRows" :types="data.types || []" :expanded="expanded" :expand-all="copyingAll" label="Rework sources" printable @toggle="toggle" @open-grn="openGrn" @print="printRework">
 						<template #detail="{ detail }">
 							<FinishingReworkEntry
@@ -33,7 +34,7 @@
 								:busy="busy"
 								@changed="group.changed = 1"
 								@update-rejection="updateRejection(group, detail.lot)"
-								@update-reworked="updateReworked(group, detail.lot)"
+								@update-reworked="updateReworked(group, detail)"
 								@complete="complete(group, detail.lot)"
 							/>
 						</template>
@@ -136,8 +137,8 @@ function updateRejection(group, lot) {
 	mutate(() => updateReworkRejection(group.items, 0, lot), "Rejection quantity updated")
 }
 
-function updateReworked(group, lot) {
-	const message = reworkRowsError(group.items, true)
+function updateReworked(group, { lot, size }) {
+	const message = reworkRowsError(group.items, true, size)
 	if (message) return (error.value = message)
 	confirmAction({ header: "Convert to reworked?", message: "Are you sure want to convert the entered pieces to reworked (Accepted) stock?", acceptLabel: "Convert", acceptIcon: "pi pi-replay", acceptSeverity: "primary", rejectLabel: "No", accept: () => mutate(() => updateReworkPartial(group.items, lot), "Reworked pieces converted to Accepted") })
 }

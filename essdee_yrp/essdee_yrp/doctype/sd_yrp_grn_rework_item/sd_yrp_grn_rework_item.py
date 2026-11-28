@@ -222,6 +222,7 @@ def get_rework_items(
 					"rework_qty": qty,
 					"reworked_qty": flt(row.reworked),
 					"rejected": flt(row.rejection),
+					"saved_rejected": flt(row.rejection),
 					"rework": 0,
 					"set_combination": _json(row.set_combination),
 					"row_name": row.name,
@@ -354,9 +355,10 @@ def update_partial_quantity(data, lot=None):
 			)
 		if qty + flt(source.rejection) > remaining + QTY_TOLERANCE:
 			frappe.throw(
-				_("Reworked and provisional Rejection quantities for {0} cannot exceed {1}.").format(
-					source.item_variant, remaining
-				)
+				_(
+					"Reworked ({0:g}) + Rejection ({1:g}) for {2} cannot exceed pending {3:g}. "
+					"Lower the Rejection and click Update Rejection Qty first."
+				).format(qty, flt(source.rejection), source.item_variant, remaining)
 			)
 		if qty <= QTY_TOLERANCE:
 			continue

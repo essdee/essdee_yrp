@@ -120,6 +120,25 @@ class TestGRNReworkItem(IntegrationTestCase):
 			with self.assertRaisesRegex(frappe.ValidationError, "reverse that rework"):
 				grn_rework_item.before_grn_cancel(grn)
 
+	def test_reworked_plus_saved_rejection_over_pending_names_the_fix(self):
+		source = frappe._dict(
+			name="ROW-1", item_variant="Variant-1", quantity=5, reworked=1, rejection=4, completed=0
+		)
+		parent = frappe._dict(lot="LOT-1")
+		rows = [{"row_name": "ROW-1", "rework": 1}]
+		with (
+			patch.object(
+				grn_rework_item, "_load_action_rows", return_value=(rows, parent, {"ROW-1": source})
+			),
+			patch.object(grn_rework_item, "_received_type_defaults", return_value=("Accepted", "Rejected")),
+			self.assertRaisesRegex(
+				frappe.ValidationError,
+				r"Reworked \(1\) \+ Rejection \(4\) for Variant-1 cannot exceed pending 4\. "
+				"Lower the Rejection and click Update Rejection Qty first",
+			),
+		):
+			grn_rework_item.update_partial_quantity("[]", "LOT-1")
+
 	def test_finishing_ignores_provisional_rejection(self):
 		row = frappe._dict(
 			item_variant="Variant-1",

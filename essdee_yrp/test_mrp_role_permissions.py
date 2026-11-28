@@ -74,6 +74,11 @@ class TestMrpRolePermissions(IntegrationTestCase):
 				self.assertTrue(action["create"] and action["write"])
 		self.assertFalse(self.role_permissions("SD YRP Action Master", "T & A User")["submit"])
 
+	def test_production_planner_clears_rework_without_creating_rows(self):
+		permissions = self.role_permissions("SD YRP GRN Rework Item", "Production Planner")
+		self.assertTrue(permissions["read"] and permissions["write"])
+		self.assertFalse(any(permissions[ptype] for ptype in ("create", "submit", "cancel", "delete")))
+
 	def test_production_planner_only_views_purchase_orders(self):
 		permissions = self.role_permissions("Purchase Order", "Production Planner")
 		self.assertTrue(permissions["read"])
