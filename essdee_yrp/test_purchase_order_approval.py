@@ -156,6 +156,17 @@ class TestPurchaseOrderApprovalState(TestCase):
 
 
 class TestPurchaseOrderApprovalTransitions(TestCase):
+	def setUp(self):
+		self.route = frappe._dict(
+			{"name": "PO-ROUTE", "enabled": 1, "reference_doctype": "Purchase Order", "group_chat_id": "-100999"}
+		)
+		settings = patch(
+			"essdee_yrp.purchase_order_approval.frappe.get_cached_doc",
+			return_value=frappe._dict({"enabled": 1, "routes": [self.route]}),
+		)
+		settings.start()
+		self.addCleanup(settings.stop)
+
 	def _doc(self, status="Pending Approval", docstatus=0, managed=True):
 		doc = Mock()
 		doc.doctype = "Purchase Order"
@@ -181,8 +192,69 @@ class TestPurchaseOrderApprovalTransitions(TestCase):
 		from essdee_yrp.purchase_order_approval import validate_approval_submit
 
 		throw.side_effect = self._raise
-		with self.assertRaisesRegex(RuntimeError, "Only System Manager"):
+		with self.assertRaisesRegex(RuntimeError, "approve or submit this Purchase Order: System Manager"):
 			validate_approval_submit(self._doc(status="To Receive", docstatus=1))
+
+	@patch("essdee_yrp.purchase_order_approval.finalize_live_request")
+	@patch("essdee_yrp.purchase_order_approval.requires_item_approval", return_value=True)
+	@patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["Purchase Manager"])
+	@patch("essdee_yrp.purchase_order_approval._get_locked_purchase_order")
+	def test_configured_approve_role_can_approve_without_system_manager(
+		self, get_locked, get_roles, requires, finalize
+	):
+		from essdee_yrp.purchase_order_approval import approve_purchase_order, validate_approval_submit
+
+		self.route.approve_roles = "Accounts Manager, Purchase Manager"
+		doc = self._doc()
+		get_locked.return_value = doc
+		self._call(approve_purchase_order, "YRP-PO-TEST")
+		validate_approval_submit(doc)
+		doc.submit.assert_called_once_with()
+
+	@patch("essdee_yrp.purchase_order_approval.requires_item_approval", return_value=True)
+	@patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["System Manager"])
+	@patch("essdee_yrp.purchase_order_approval._get_locked_purchase_order")
+	def test_user_without_configured_role_is_blocked_even_as_system_manager(
+		self, get_locked, get_roles, requires
+	):
+		from essdee_yrp.purchase_order_approval import approve_purchase_order, reject_purchase_order
+
+		self.route.approve_roles = "Purchase Manager"
+		self.route.reject_roles = "Accounts Manager,Purchase Manager"
+		with self.assertRaisesRegex(frappe.PermissionError, "approve or submit this Purchase Order: Purchase Manager"):
+			self._call(approve_purchase_order, "YRP-PO-TEST")
+		with self.assertRaisesRegex(
+			frappe.PermissionError, "reject this Purchase Order: Accounts Manager, Purchase Manager"
+		):
+			self._call(reject_purchase_order, "YRP-PO-TEST")
+		get_locked.assert_not_called()
+
+	@patch("essdee_yrp.purchase_order_approval.finalize_live_request")
+	@patch("essdee_yrp.purchase_order_approval.requires_item_approval", return_value=True)
+	@patch("essdee_yrp.purchase_order_approval._get_locked_purchase_order")
+	def test_reject_uses_reject_roles_not_approve_roles(self, get_locked, requires, finalize):
+		from essdee_yrp.purchase_order_approval import reject_purchase_order
+
+		self.route.approve_roles = "Purchase Manager"
+		self.route.reject_roles = "Accounts Manager"
+		get_locked.return_value = self._doc()
+		with patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["Accounts Manager"]):
+			result = self._call(reject_purchase_order, "YRP-PO-TEST")
+		self.assertEqual(result["status"], "Draft")
+
+	@patch("essdee_yrp.purchase_order_approval.requires_item_approval", return_value=True)
+	@patch("essdee_yrp.purchase_order_approval._get_locked_purchase_order")
+	def test_empty_roles_fall_back_to_system_manager(self, get_locked, requires):
+		from essdee_yrp.purchase_order_approval import approve_purchase_order
+
+		self.route.approve_roles = ""
+		with patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["Purchase Manager"]):
+			with self.assertRaisesRegex(frappe.PermissionError, "Purchase Order: System Manager"):
+				self._call(approve_purchase_order, "YRP-PO-TEST")
+		get_locked.return_value = self._doc()
+		with patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["System Manager"]):
+			self._call(approve_purchase_order, "YRP-PO-TEST")
+		get_locked.return_value.submit.assert_called_once_with()
 
 	@patch("essdee_yrp.purchase_order_approval.requires_item_approval", return_value=True)
 	@patch("essdee_yrp.purchase_order_approval.frappe.get_roles", return_value=["System Manager"])
@@ -335,6 +407,8 @@ class TestPurchaseOrderRequestLifecycle(TestCase):
 		route = {"name": "PO-ROUTE", "enabled": 1, "reference_doctype": "Purchase Order", "group_chat_id": "-100999"}
 		route.update(PURCHASE_ORDER_ROUTE_VALUES)
 		route["message_template"] = "Custom {{ doc.name }}"
+		route["approve_roles"] = "Purchase Manager"
+		route["reject_roles"] = "Purchase Manager"
 		settings = self._settings(route)
 		get_settings.return_value = settings
 		self.assertEqual(ensure_purchase_order_approval_route(), "PO-ROUTE")
@@ -388,6 +462,25 @@ class TestPurchaseOrderRequestLifecycle(TestCase):
 		self.assertEqual(route.target_field, "status")
 		self.assertEqual(route.message_template, "Custom {{ doc.name }}")
 		settings.save.assert_called_once()
+
+	@patch("essdee_yrp.purchase_order_approval.frappe.get_cached_doc")
+	def test_purchase_order_route_keeps_configured_roles_and_fills_empty_ones(self, get_settings):
+		from essdee_yrp.purchase_order_approval import ensure_purchase_order_approval_route
+
+		settings = self._settings(
+			{
+				"name": "PO-ROUTE",
+				"enabled": 1,
+				"reference_doctype": "Purchase Order",
+				"group_chat_id": "-100999",
+				"approve_roles": "Purchase Manager, Accounts Manager",
+				"reject_roles": "",
+			}
+		)
+		get_settings.return_value = settings
+		ensure_purchase_order_approval_route()
+		self.assertEqual(settings.routes[0].approve_roles, "Purchase Manager, Accounts Manager")
+		self.assertEqual(settings.routes[0].reject_roles, "System Manager")
 
 	def test_default_message_template_lists_production_orders(self):
 		from essdee_yrp.purchase_order_approval import PURCHASE_ORDER_MESSAGE_TEMPLATE

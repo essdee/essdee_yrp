@@ -59,7 +59,8 @@ def _get_action_name(route, action_key):
 def _apply_field_state_action(doc, route, action_key, action_name):
 	if doc.doctype not in SELF_AUTHORIZING_DOCTYPES:
 		doc.check_permission("write")
-	_validate_action_roles(route, action_key, action_name)
+	if doc.doctype not in LIVE_ROLE_DOCTYPES:
+		_validate_action_roles(route, action_key, action_name)
 	target_field = route.get("target_field")
 	if not target_field or not doc.meta.has_field(target_field):
 		raise TelegramApprovalStateError(
@@ -84,7 +85,7 @@ def _apply_field_state_action(doc, route, action_key, action_name):
 
 
 def _validate_action_roles(route, action_key, action_name):
-	required_roles = _parse_roles(
+	required_roles = parse_roles(
 		route.get("approve_roles") if action_key == "a" else route.get("reject_roles")
 	)
 	if required_roles and not set(frappe.get_roles()).intersection(required_roles):
@@ -173,7 +174,7 @@ def _validate_purchase_invoice_work_orders(doc):
 	)
 
 
-def _parse_roles(value):
+def parse_roles(value):
 	if not value:
 		return set()
 	return {role.strip() for role in re.split(r"[,\n]", value) if role.strip()}
@@ -186,3 +187,5 @@ FIELD_STATE_ACTION_HANDLERS = {
 }
 # Their handlers run the doctype's own approval check (grammage roles replace write access).
 SELF_AUTHORIZING_DOCTYPES = {laysheet_grammage_telegram.DOCTYPE}
+# Their handlers check roles on the live settings route, not the send-time snapshot.
+LIVE_ROLE_DOCTYPES = {"Purchase Order"}
