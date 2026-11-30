@@ -113,6 +113,7 @@ import { computed } from "vue"
 import DocumentLink from "../../components/common/DocumentLink.vue"
 import { vSyncedHorizontalScroll } from "../../components/common/childGrid/syncedHorizontalScroll.js"
 import { sumStageRows } from "./workOrderTotals.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 
 const props = defineProps({
 	groups: { type: Array, default: () => [] },
@@ -174,10 +175,7 @@ function identityAttributes(group) {
 }
 
 function attributeValue(item, attribute) {
-	const value = item.attributes?.[attribute]
-	if (!value) return "—"
-	const major = item.item_keys?.major_colour
-	return attribute === "Colour" && major && major !== value ? `${value} (${major})` : value
+	return attributeDisplay(item, attribute) || "—"
 }
 
 function metric(item, primary, key) {

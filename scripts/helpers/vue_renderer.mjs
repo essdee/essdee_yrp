@@ -8,6 +8,7 @@ const { parse, compileScript } = require("@vue/compiler-sfc")
 // Pure display helpers every component may import; resolved to the real module by default.
 const { resolveGridColumns } = await import("../../frontend/src/components/common/childGrid/childGridColumns.js")
 const sharedModules = {
+	"attributeDisplay.js": await import("../../frontend/src/utils/attributeDisplay.js"),
 	"dateFormat.js": await import("../../frontend/src/utils/dateFormat.js"),
 	"listBulkActions.js": await import("../../frontend/src/components/common/listBulkActions.js"),
 	"listClickFilters.js": await import("../../frontend/src/components/common/listClickFilters.js"),

@@ -42,7 +42,7 @@
 								<td v-if="!groupByItem" class="item-matrix__index">{{ rowIndex + 1 }}</td>
 								<td v-if="!groupByItem" class="item-matrix__item"><strong><DocumentLink doctype="Item" :name="row.name" :label="row.name || '—'" /></strong><small v-if="row.primary_attribute">{{ row.primary_attribute }}</small><small v-if="rowNote(row)" class="item-matrix__item-comment">{{ rowNote(row) }}</small></td>
 								<td v-for="column in leadingContextColumns(group)" :key="column.key"><DocumentLink v-if="contextTarget(row, column)" v-bind="contextTarget(row, column)" :label="contextDisplay(row, column)" /><template v-else>{{ contextDisplay(row, column) }}</template></td>
-								<td v-for="attribute in group.attributes || []" :key="attribute"><span class="item-matrix__attribute">{{ display(row.attributes?.[attribute]) }}</span></td>
+								<td v-for="attribute in group.attributes || []" :key="attribute"><span class="item-matrix__attribute">{{ display(attributeDisplay(row, attribute)) }}</span></td>
 								<td v-for="column in trailingContextColumns(group)" :key="column.key"><DocumentLink v-if="contextTarget(row, column)" v-bind="contextTarget(row, column)" :label="contextDisplay(row, column)" /><template v-else>{{ contextDisplay(row, column) }}</template></td>
 								<td v-for="value in primaryValues(group)" :key="value" class="item-matrix__number item-matrix__qty">
 									<strong>{{ formatQty(row.values?.[value]?.qty) }}</strong>
@@ -96,6 +96,7 @@ import { linkFieldTarget } from "../../utils/linkTarget.js"
 import { formatTaxPercent, stockRateLabels } from "../../utils/stockItemComposer.js"
 import { cellAmount, getUomTotals, rowAmount } from "../../engine/stock/stockItemTotals.js"
 import { formatDisplayDate } from "../../utils/dateFormat.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 
 const props = defineProps({
 	groups: { type: Array, default: () => [] },
