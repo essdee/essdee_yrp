@@ -80,6 +80,7 @@ const PlanningReports = () => import("../departments/planning/PlanningReports.vu
 const PlanningDashboard = () => import("../departments/planning/dashboard/PlanningDashboard.vue")
 const PlanningBulkClose = () => import("../departments/planning/PlanningBulkClose.vue")
 const PlanningTimeAndActionUpdate = () => import("../departments/planning/time-and-action/TimeAndActionUpdate.vue")
+const PlanningTimeAndActionSheet = () => import("../departments/planning/time-and-action/sheet/TimeAndActionSheet.vue")
 /** Lot departments with their own "Update dates" page, so a department-locked layout can open it; names match lotTimeAndActionUpdateRouteName. */
 const LOT_TIME_AND_ACTION_DEPARTMENTS = ["purchase", "merch", "merch-pd", "merch-purchase", "accounts", "quality"]
 const PlanningActionMasters = () => import("../departments/planning/action-master/ActionMasters.vue")
@@ -902,6 +903,7 @@ const routes = [
 	...boxStickerPrintPages("/planning/box-sticker-prints", PLANNING_BOX_STICKER_PAGES),
 	{ path: "/planning/bulk-close", name: PLANNING_ROUTES.bulkClose, component: PlanningBulkClose },
 	{ path: "/planning/time-and-action-update", name: PLANNING_ROUTES.timeAndActionUpdate, component: PlanningTimeAndActionUpdate },
+	{ path: "/planning/time-and-action", name: PLANNING_ROUTES.timeAndActionSheet, component: PlanningTimeAndActionSheet },
 	{ path: "/planning/action-masters", name: PLANNING_ROUTES.actionMasters, component: PlanningActionMasters, props: { kind: "master" } },
 	{ path: "/planning/action-masters/new", name: PLANNING_ROUTES.actionMasterNew, component: PlanningActionMasterPage, props: { kind: "master" } },
 	{ path: "/planning/action-masters/:documentName", name: PLANNING_ROUTES.actionMaster, component: PlanningActionMasterPage, props: (route) => ({ kind: "master", documentName: route.params.documentName }) },

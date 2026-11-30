@@ -116,6 +116,7 @@
 	"planning:finishing_plans",
 	"planning:lots",
 	"planning:time_and_action_update",
+	"planning:time_and_action_sheet",
 	"planning:action_masters",
 	"planning:action_master_templates",
 	"planning:item_production_details",

@@ -94,6 +94,9 @@ def get_capabilities() -> dict:
 			"Time and Action Update",
 			permission_flags("SD YRP Time and Action", ("read", "write", "create")),
 		),
+		"time_and_action_sheet": _with_label(
+			"Time and Action", permission_flags("SD YRP Time and Action", ("read",))
+		),
 		"action_masters": _with_label(
 			"Action Master",
 			permission_flags("SD YRP Action Master", ("read", "write", "create", "submit", "cancel", "amend")),

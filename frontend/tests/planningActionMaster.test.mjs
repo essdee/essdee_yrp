@@ -27,9 +27,9 @@ const master = {
 	],
 }
 
-test("Planning shows an Action Master card after Time and Action Update, gated by Action Master read", () => {
+test("Planning shows an Action Master card after the Time and Action cards, gated by Action Master read", () => {
 	const keys = PLANNING_WORKSPACES.map((item) => item.key)
-	assert.equal(keys.indexOf("action_masters"), keys.indexOf("time_and_action_update") + 1)
+	assert.equal(keys.indexOf("action_masters"), keys.indexOf("time_and_action_sheet") + 1)
 	assert.deepEqual(visiblePlanningWorkspaces({ action_masters: { can_read: true } }).map((item) => item.to), ["/planning/action-masters"])
 	assert.deepEqual(visiblePlanningWorkspaces({ action_masters: { can_read: false } }), [])
 	const planning = departments.find((department) => department.key === "planning")

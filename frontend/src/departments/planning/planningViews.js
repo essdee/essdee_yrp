@@ -47,6 +47,13 @@ export const PLANNING_WORKSPACES = [
 		to: "/planning/time-and-action-update",
 	},
 	{
+		key: "time_and_action_sheet",
+		label: "Time and Action",
+		description: "Every T&A as one sheet: planned and actual dates per action.",
+		icon: "pi pi-table",
+		to: "/planning/time-and-action",
+	},
+	{
 		key: "action_masters",
 		label: "Action Master",
 		description: "T&A action sequences, lead times and dependencies.",

@@ -136,10 +136,14 @@ class TestPlanningTimeAndActionSection(TestCase):
 			return web_workspace.get_capabilities()["sections"]
 
 	def test_time_and_action_update_card_follows_time_and_action_read(self):
-		self.assertEqual(self.sections({"read", "write"}), {"time_and_action_update": {
+		self.assertEqual(self.sections({"read", "write"})["time_and_action_update"], {
 			"label": "Time and Action Update", "can_read": True, "can_write": True, "can_create": False,
-		}})
+		})
 		self.assertEqual(self.sections({"write"}), {})
+
+	def test_time_and_action_sheet_card_needs_only_time_and_action_read(self):
+		self.assertEqual(self.sections({"read"})["time_and_action_sheet"], {"label": "Time and Action", "can_read": True})
+		self.assertNotIn("time_and_action_sheet", self.sections({"write"}))
 
 
 class TestPlanningActionMasterSection(TestCase):

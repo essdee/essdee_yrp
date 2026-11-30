@@ -17,6 +17,7 @@ export const PLANNING_ROUTES = {
 	processCost: "planning-process-cost",
 	processCostEdit: "planning-process-cost-edit",
 	timeAndActionUpdate: "planning-time-and-action-update",
+	timeAndActionSheet: "planning-time-and-action-sheet",
 	actionMasters: "planning-action-masters",
 	actionMasterNew: "planning-action-master-new",
 	actionMaster: "planning-action-master",

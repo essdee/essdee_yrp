@@ -1,12 +1,33 @@
-import { callMethod } from "./frappe.js"
+import { callMethod, callRead } from "./frappe.js"
 
 const CREATE = "essdee_yrp.time_and_action.create"
 const UPDATE = "essdee_yrp.time_and_action.update"
 const WEB = "essdee_yrp.time_and_action.web"
+const SHEET = "essdee_yrp.time_and_action.sheet"
 const PRODUCTION_ORDER = "essdee_yrp.time_and_action.production_order"
 
 export function getOpenTimeAndActions(filters) {
 	return callMethod(`${WEB}.get_open_time_and_actions`, { lot: filters.lot || null, item: filters.item || null })
+}
+
+export function getTimeAndActionSheet(filters) {
+	return callMethod(`${SHEET}.get_time_and_action_sheet`, {
+		masters: JSON.stringify(filters.masters || []), status: filters.status || null, search: filters.search || null, season: filters.season || null,
+	})
+}
+
+const USER_SETTINGS = "frappe.model.utils.user_settings"
+const SHEET_LAYOUT_KEY = "WebTimeAndActionSheet"
+
+/** The user's saved sheet layout from Frappe user settings of SD YRP Time and Action, or null. */
+export async function getSheetLayout() {
+	const raw = await callRead(`${USER_SETTINGS}.get`, { doctype: "SD YRP Time and Action" })
+	const settings = typeof raw === "string" ? JSON.parse(raw || "{}") : raw || {}
+	return settings?.[SHEET_LAYOUT_KEY] ?? null
+}
+
+export function saveSheetLayout(layout) {
+	return callMethod(`${USER_SETTINGS}.save`, { doctype: "SD YRP Time and Action", user_settings: JSON.stringify({ [SHEET_LAYOUT_KEY]: layout }) })
 }
 
 export function getLotTimeAndAction(lot) {

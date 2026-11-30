@@ -63,6 +63,7 @@ const SYNONYMS = {
 	"YRP Bill Tracking": ["vendor bill"],
 	"SD YRP Essdee Quality Inspection": ["qc"],
 	"time-and-action-update": ["t&a", "tna", "dates"],
+	"time-and-action": ["t&a", "tna", "sheet", "delivery plan"],
 }
 
 const pathOf = (to) => String((typeof to === "string" ? to : to?.path) || "").toLowerCase()
