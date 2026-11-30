@@ -105,3 +105,33 @@ class TestWorkOrderChallanPrint(IntegrationTestCase):
 			html = frappe.get_print("YRP Work Order", doc.name, print_format, no_letterhead=1)
 			self.assertNotIn("Work Order Corrections", html)
 			self.assertEqual(html.count("Particulars"), 1)
+
+	def work_order_without_production_detail(self):
+		name = frappe.db.sql(
+			"""select wo.name from `tabYRP Work Order` wo
+			where ifnull(wo.production_detail, '') = ''
+				and not exists (select 1 from `tabYRP Work Order Calculated Item` c where c.parent = wo.name)
+				and exists (select 1 from `tabYRP Work Order Receivables` r where r.parent = wo.name and r.qty > 0)
+			order by wo.modified desc limit 1"""
+		)
+		if not name:
+			self.skipTest("Needs a Work Order with receivables and no production detail")
+		return name[0][0]
+
+	def test_work_order_without_production_detail_serialises_after_print_prepare(self):
+		doc = frappe.get_doc("YRP Work Order", self.work_order_without_production_detail())
+		prepare_print_document(doc)
+		rows = doc.as_dict()["work_order_calculated_items"]
+		self.assertTrue(rows)
+		self.assertEqual(rows[0]["parent"], doc.name)
+
+	def test_work_order_without_production_detail_prints_with_letter_head(self):
+		name = self.work_order_without_production_detail()
+		letter_head = frappe.db.get_value("Letter Head", {"is_default": 1, "disabled": 0})
+		if not letter_head:
+			self.skipTest("Needs a default Letter Head")
+		for table, print_format in FORMATS.items():
+			with self.subTest(print_format=print_format):
+				html = frappe.get_print("YRP Work Order", name, print_format, no_letterhead=0)
+				self.assertIn("Receivables" if table == "receivables" else "Deliverables", html)
+		self.assertFalse(frappe.db.exists("YRP Work Order Calculated Item", {"parent": name}))

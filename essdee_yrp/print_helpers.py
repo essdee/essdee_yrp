@@ -771,17 +771,17 @@ def prepare_print_document(doc, method=None, settings=None):
 			doc.get("delivery_location")
 		)
 		if not doc.get("production_detail") and not doc.get("work_order_calculated_items"):
-			doc.work_order_calculated_items = [
-				frappe._dict(
-					item_variant=row.item_variant,
-					quantity=row.qty,
-					row_index=row.row_index,
-					table_index=row.table_index,
-					parent=doc.name,
-				)
-				for row in (doc.get("receivables") or [])
-				if row.get("item_variant") and flt(row.get("qty")) > 0
-			]
+			for row in doc.get("receivables") or []:
+				if row.get("item_variant") and flt(row.get("qty")) > 0:
+					doc.append(
+						"work_order_calculated_items",
+						{
+							"item_variant": row.item_variant,
+							"quantity": row.qty,
+							"row_index": row.row_index,
+							"table_index": row.table_index,
+						},
+					)
 	elif doc.doctype == "YRP Stock Entry":
 		prepare_stock_entry_print(doc)
 		doc.transfer_supplier = (
