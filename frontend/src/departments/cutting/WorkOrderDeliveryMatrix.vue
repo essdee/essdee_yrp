@@ -19,7 +19,7 @@
 						<tbody>
 							<tr v-for="(row, rowIndex) in group.items || []" :key="`${row.name}-${rowIndex}`">
 								<td><strong>{{ row.name }}</strong><small v-if="dimensionText(row)">{{ dimensionText(row) }}</small><small v-if="attributeText(row, group)" class="wo-delivery-matrix__mobile-attributes">{{ attributeText(row, group) }}</small></td>
-								<td v-for="attribute in group.attributes || []" :key="attribute" class="wo-delivery-matrix__attribute-column">{{ row.attributes?.[attribute] || "—" }}</td>
+								<td v-for="attribute in group.attributes || []" :key="attribute" class="wo-delivery-matrix__attribute-column">{{ attributeDisplay(row, attribute) || "—" }}</td>
 								<td v-for="value in valueColumns(group)" :key="value" class="wo-delivery-matrix__qty">
 									<div v-if="cell(row, value)?.ref_docname && !['0', 0].includes(cell(row, value)?.ref_docname)" class="wo-delivery-matrix__cell">
 										<small>Pending {{ formatQty(cell(row, value)?.pending_quantity) }}</small>
@@ -42,6 +42,7 @@
 import { computed } from "vue"
 
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 
 const props = defineProps({
 	title: { type: String, default: "Deliverables" },

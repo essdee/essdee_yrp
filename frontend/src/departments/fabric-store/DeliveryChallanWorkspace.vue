@@ -259,6 +259,7 @@ import DocumentOverview from "../../components/documents/DocumentOverview.vue"
 import DocumentStatusBadge from "../../components/documents/DocumentStatusBadge.vue"
 import StockItemMatrix from "../../components/stock/StockItemMatrix.vue"
 import { formatDisplayByFieldtype } from "../../utils/dateFormat.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 import { hasDocumentDisplayValue, plainTextFromHtml } from "../../utils/documentValues.js"
 import DeliveryChallanReturnPanel from "./DeliveryChallanReturnPanel.vue"
@@ -928,7 +929,7 @@ function identityColumns(group) {
 	return columns.filter((column, index, values) => values.findIndex((entry) => entry.key === column.key) === index)
 }
 function identityValue(row, column) {
-	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : row.attributes?.[column.key]
+	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : attributeDisplay(row, column.key)
 	return value === null || value === undefined || value === "" ? "—" : String(value)
 }
 function currentPostingDefaults() {

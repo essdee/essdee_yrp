@@ -9,7 +9,7 @@
 				<table v-entry-table="{ fixed: false }">
 					<thead><tr><th>Item</th><th>Received Type</th><th v-for="attribute in group.attributes || []" :key="attribute">{{ attribute }}</th><th v-for="key in primaryValues(group)" :key="key">{{ key === 'default' ? 'Quantity' : key }}</th><th class="closed-grn-editor__total">Total</th><th>UOM</th></tr></thead>
 					<tbody><tr v-for="(row, index) in group.items || []" :key="index">
-						<td>{{ row.name }}</td><td>{{ row.dimensions?.received_type || 'Default' }}</td><td v-for="attribute in group.attributes || []" :key="attribute">{{ row.attributes?.[attribute] }}</td>
+						<td>{{ row.name }}</td><td>{{ row.dimensions?.received_type || 'Default' }}</td><td v-for="attribute in group.attributes || []" :key="attribute">{{ attributeDisplay(row, attribute) }}</td>
 						<td v-for="key in primaryValues(group)" :key="key" class="closed-grn-editor__quantity">
 							<input v-if="row.values?.[key]?.ref_docname" v-model.number="row.values[key].qty" type="number" min="0" :max="row.values[key].max_receivable_quantity" step="0.001" :aria-label="`${row.dimensions?.received_type || 'Default'} row ${index + 1} ${key} received quantity`" :disabled="disabled" />
 							<span v-else>0</span>
@@ -32,6 +32,7 @@ import { computed } from "vue"
 import FormField from "../../../components/common/FormField.vue"
 import { vEntryTable } from "../../../components/common/childGrid/entryTable.js"
 import { closedGrnRowTotal, closedGrnTotals } from "../sewingQuantityTotals.js"
+import { attributeDisplay } from "../../../utils/attributeDisplay.js"
 
 const props = defineProps({ groups: { type: Array, required: true }, values: { type: Object, required: true }, namingField: { type: Object, required: true }, disabled: { type: Boolean, default: false } })
 const fields = computed(() => [

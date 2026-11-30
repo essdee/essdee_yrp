@@ -303,6 +303,7 @@ import DocumentStatusBadge from "../../components/documents/DocumentStatusBadge.
 import StockItemMatrix from "../../components/stock/StockItemMatrix.vue"
 import { forgetAutofill } from "../../composables/useSingleOptionAutofill.js"
 import { formatDisplayByFieldtype } from "../../utils/dateFormat.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 import { normaliseFrappeTime, hasDocumentDisplayValue, plainTextFromHtml } from "../../utils/documentValues.js"
 import { getTableTotals } from "../../engine/stock/deliveryChallanTotals.js"
@@ -1034,7 +1035,7 @@ function identityColumns(group) {
 	return columns.filter((column, index, values) => values.findIndex((entry) => entry.key === column.key) === index)
 }
 function identityValue(row, column) {
-	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : (row.attributes?.[column.key] ?? row[column.key])
+	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : (attributeDisplay(row, column.key) ?? row[column.key])
 	return value === null || value === undefined || value === "" ? "—" : String(value)
 }
 function currentPostingDefaults() {
