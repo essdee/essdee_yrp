@@ -55,8 +55,8 @@ defineExpose({ show, scheduleHide })
 </script>
 
 <style>
-.ta-step-card { display: grid; gap: 6px; min-width: 220px; color: var(--erp-text); font-size: 12px; }
-.ta-step-card__title { font-size: 13px; }
+.ta-step-card { display: grid; gap: 6px; min-width: 240px; color: var(--erp-text); font-size: var(--erp-font-size-table); }
+.ta-step-card__title { font-size: var(--erp-font-size-body); }
 .ta-step-card dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
 .ta-step-card dt { color: var(--erp-text-muted); }
 .ta-step-card dd { margin: 0; font-variant-numeric: tabular-nums; }

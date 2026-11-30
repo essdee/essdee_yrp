@@ -98,7 +98,7 @@ watch(() => [filters.masters, filters.season, filters.search, filters.status], l
 .ta-sheet__toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--erp-space-3); }
 .ta-sheet__filters { display: grid; grid-template-columns: minmax(220px, 320px) repeat(3, minmax(160px, 200px)); align-items: end; gap: var(--erp-space-3); }
 .ta-sheet__actions { display: flex; align-items: center; gap: var(--erp-space-2); }
-.ta-sheet__count { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); font-variant-numeric: tabular-nums; }
+.ta-sheet__count { color: var(--erp-text-muted); font-size: var(--erp-font-size-table); font-variant-numeric: tabular-nums; }
 .ta-sheet__empty { display: flex; align-items: center; justify-content: center; gap: var(--erp-space-2); min-height: 240px; border: 1px dashed var(--erp-border); border-radius: var(--erp-radius-md); color: var(--erp-text-muted); }
 @media (max-width: 900px) {
 	.ta-sheet__filters { grid-template-columns: 1fr 1fr; width: 100%; }

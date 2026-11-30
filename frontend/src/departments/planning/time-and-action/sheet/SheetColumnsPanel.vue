@@ -69,12 +69,12 @@ function drop(targetKey) {
 </script>
 
 <style>
-.ta-columns { display: grid; gap: 8px; width: min(360px, 86vw); }
-.ta-columns__hint { margin: 0; color: var(--erp-text-muted); font-size: 12px; }
+.ta-columns { display: grid; gap: 8px; width: min(400px, 86vw); }
+.ta-columns__hint { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-table); }
 .ta-columns__list { display: grid; gap: 1px; max-height: 55vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.ta-columns__list li { display: grid; grid-template-columns: 16px 20px 1fr auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--erp-radius-md); font-size: 13px; cursor: grab; }
+.ta-columns__list li { display: grid; grid-template-columns: 16px 20px 1fr auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--erp-radius-md); font-size: var(--erp-font-size-body); cursor: grab; }
 .ta-columns__list li:hover { background: var(--erp-surface-hover); }
 .ta-columns__list li.is-drop-target { box-shadow: inset 0 2px 0 var(--erp-accent); }
 .ta-columns__list label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.ta-columns__handle { color: var(--erp-text-subtle); font-size: 12px; }
+.ta-columns__handle { color: var(--erp-text-subtle); font-size: var(--erp-font-size-table); }
 </style>

@@ -2,31 +2,31 @@ import { formatDisplayDate } from "../../../../utils/dateFormat.js"
 import { dayCount, getRunningDelay } from "../timeAndAction.js"
 
 const LEAD_COLUMNS = [
-	{ key: "lot", label: "Lot", width: 120, kind: "lot" },
-	{ key: "item", label: "Style", width: 220 },
-	{ key: "season", label: "Season", width: 110 },
-	{ key: "master_description", label: "Action Master", width: 230, defaultHidden: true },
-	{ key: "product_type", label: "Category", width: 120, defaultHidden: true },
-	{ key: "fabric", label: "Fabric", width: 130, defaultHidden: true },
-	{ key: "emblishment", label: "Embellishment", width: 130, defaultHidden: true },
-	{ key: "sizes", label: "Sizes", width: 140, defaultHidden: true },
-	{ key: "production_order", label: "Production Order", width: 140, defaultHidden: true },
-	{ key: "assigned_person_name", label: "Assigned To", width: 150, defaultHidden: true },
-	{ key: "qty", label: "Planned Qty", width: 100, kind: "number" },
-	{ key: "cutting_qty", label: "Cutting Qty", width: 100, kind: "number", defaultHidden: true },
-	{ key: "start_date", label: "Start Date", width: 108, kind: "date", defaultHidden: true },
+	{ key: "lot", label: "Lot", width: 132, kind: "lot" },
+	{ key: "item", label: "Style", width: 242 },
+	{ key: "season", label: "Season", width: 121 },
+	{ key: "master_description", label: "Action Master", width: 253, defaultHidden: true },
+	{ key: "product_type", label: "Category", width: 132, defaultHidden: true },
+	{ key: "fabric", label: "Fabric", width: 143, defaultHidden: true },
+	{ key: "emblishment", label: "Embellishment", width: 143, defaultHidden: true },
+	{ key: "sizes", label: "Sizes", width: 154, defaultHidden: true },
+	{ key: "production_order", label: "Production Order", width: 154, defaultHidden: true },
+	{ key: "assigned_person_name", label: "Assigned To", width: 165, defaultHidden: true },
+	{ key: "qty", label: "Planned Qty", width: 110, kind: "number" },
+	{ key: "cutting_qty", label: "Cutting Qty", width: 110, kind: "number", defaultHidden: true },
+	{ key: "start_date", label: "Start Date", width: 119, kind: "date", defaultHidden: true },
 ]
 const TAIL_COLUMNS = [
-	{ key: "end_date", label: "Expected Delivery", width: 120, kind: "date" },
-	{ key: "delay", label: "Running Delay", width: 150, kind: "running" },
-	{ key: "status", label: "Status", width: 110 },
-	{ key: "name", label: "T&A", width: 130, kind: "time-and-action" },
+	{ key: "end_date", label: "Expected Delivery", width: 132, kind: "date" },
+	{ key: "delay", label: "Running Delay", width: 165, kind: "running" },
+	{ key: "status", label: "Status", width: 121 },
+	{ key: "name", label: "T&A", width: 143, kind: "time-and-action" },
 ]
 const STEP_PARTS = [
-	{ field: "planned", label: "Planned", width: 104, kind: "step-date" },
-	{ field: "rescheduled", label: "Rescheduled", width: 108, kind: "step-date", defaultHidden: true },
-	{ field: "actual", label: "Actual", width: 104, kind: "step-date" },
-	{ field: "diff", label: "Diff", width: 64, kind: "step-diff" },
+	{ field: "planned", label: "Planned", width: 114, kind: "step-date" },
+	{ field: "rescheduled", label: "Rescheduled", width: 119, kind: "step-date", defaultHidden: true },
+	{ field: "actual", label: "Actual", width: 114, kind: "step-date" },
+	{ field: "diff", label: "Diff", width: 70, kind: "step-diff" },
 ]
 
 /** Sheet columns: Lot facts, then Planned / Rescheduled / Actual / Diff per action in `steps` order, then status. */

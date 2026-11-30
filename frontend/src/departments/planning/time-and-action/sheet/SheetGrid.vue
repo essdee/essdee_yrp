@@ -116,8 +116,8 @@ function endDrag() {
 
 <style scoped>
 .ta-sheet-scroll { max-height: calc(100vh - 230px); min-height: 320px; overflow: auto; border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); background: var(--erp-surface); }
-.ta-sheet-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: var(--erp-font-size-caption); color: var(--erp-text); }
-th, td { padding: 6px 8px; border-right: 1px solid var(--erp-border-subtle); border-bottom: 1px solid var(--erp-border-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--erp-surface); text-align: left; }
+.ta-sheet-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: var(--erp-font-size-table); color: var(--erp-text); }
+th, td { padding: 7px 9px; border-right: 1px solid var(--erp-border-subtle); border-bottom: 1px solid var(--erp-border-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--erp-surface); text-align: left; }
 thead th { position: sticky; top: 0; z-index: 2; background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-weight: 600; cursor: grab; vertical-align: bottom; user-select: none; }
 thead th.is-frozen { z-index: 4; }
 td.is-frozen { position: sticky; z-index: 1; }
@@ -126,9 +126,9 @@ th.is-frozen { position: sticky; }
 td.is-band-1 { background: var(--erp-surface-soft); }
 th.is-band-1 { background: var(--erp-surface-hover); }
 .is-number { text-align: right; font-variant-numeric: tabular-nums; }
-.ta-sheet-head__group { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--erp-font-size-min); color: var(--erp-text-muted); text-transform: uppercase; letter-spacing: 0.02em; }
+.ta-sheet-head__group { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--erp-font-size-caption); color: var(--erp-text-muted); text-transform: uppercase; letter-spacing: 0.02em; }
 .ta-sheet-head__label { display: inline-flex; align-items: center; gap: 4px; }
-.ta-sheet-head__label .pi { font-size: 10px; color: var(--erp-accent); }
+.ta-sheet-head__label .pi { font-size: 11px; color: var(--erp-accent); }
 th.is-drop-target { box-shadow: inset 3px 0 0 var(--erp-accent); }
 th.is-dragging { opacity: 0.5; }
 tbody tr:hover td { background: var(--erp-surface-hover); }
