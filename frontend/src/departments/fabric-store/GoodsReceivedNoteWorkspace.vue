@@ -142,9 +142,9 @@
 											<td v-if="hasSubRowSelect && block.kind === 'items'" class="grn-row-select"><input type="checkbox" class="grn-row-select__box" data-row-select tabindex="-1" :checked="subRowSelection.isSelected(row)" :disabled="!canRemoveSubRow(section.group, row)" :aria-label="`Select row ${rowIndex + 1}`" @change="subRowSelection.toggle(row, $event.target.checked)" /></td>
 											<td v-for="column in identityColumns(section.group)" :key="column.key">{{ identityValue(row, column) }}</td>
 											<td v-if="hasActualDia && block.kind === 'items'">
-												<Select :model-value="row.attributes?.[actualDia.attribute]" :options="unusedDias(section.group, row, actualDia, true)" aria-label="Actual Dia" :invalid="Boolean(row.actual_dia_error)" @update:model-value="changeDia(row, $event)" />
+												<LinkField :model-value="row.attributes?.[actualDia.attribute] || ''" doctype="Item Attribute Value" :search-handler="(query) => searchDias(unusedDias(section.group, row, actualDia, true), query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" aria-label="Actual Dia" :invalid="Boolean(row.actual_dia_error)" @select="changeDia(row, $event.name)" />
 												<div v-if="diaSiblings(section.group, row)[0] === row && unusedDias(section.group, row, actualDia).length">
-													<Select v-model="row.actual_dia_selection" :options="unusedDias(section.group, row, actualDia)" placeholder="Choose Dia" aria-label="Dia to add" />
+													<LinkField v-model="row.actual_dia_selection" doctype="Item Attribute Value" :search-handler="(query) => searchDias(unusedDias(section.group, row, actualDia), query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" aria-label="Dia to add" />
 													<Button label="Add Dia" text size="small" :disabled="!row.actual_dia_selection" @click="addDia(section.group, row)" />
 												</div>
 												<small v-if="row.actual_dia_error" class="grn-dia-error" role="alert">{{ row.actual_dia_error }}</small>
@@ -250,7 +250,7 @@
 		<Dialog v-model:visible="splitVisible" modal header="Add receipt split" class="erp-dialog--sm">
 			<LinkField v-model="splitDraft.received_type" label="Received Type" doctype="YRP Received Type" :show-open-button="false" />
 			<label v-if="actualDia.enabled && splitSource?.group.primary_attribute === actualDia.attribute">Planned Dia <Select v-model="splitDraft.sourcePrimary" :options="splitSource.group.primary_attribute_values" fluid /></label>
-			<label v-if="actualDia.enabled">Actual Dia <Select v-model="splitDraft.dia" :options="actualDia.dia_options || []" show-clear fluid /></label>
+			<LinkField v-if="actualDia.enabled" v-model="splitDraft.dia" label="Actual Dia" doctype="Item Attribute Value" :search-handler="(query) => searchDias(actualDia.dia_options || [], query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" show-clear />
 			<p>Enter the new split quantity in the receipt matrix. The original source is retained.</p>
 			<template #footer><Button label="Close" severity="secondary" text @click="splitVisible = false" /><Button label="Add split" :disabled="!splitDraft.received_type" @click="addSplit" /></template>
 		</Dialog>
@@ -310,7 +310,7 @@ import { getTableTotals } from "../../engine/stock/deliveryChallanTotals.js"
 import FabricDocumentWorkspace from "./FabricDocumentWorkspace.vue"
 import { useCollapsedStockGuard } from "./collapsedStock.js"
 import FabricStockOperationDialog from "./FabricStockOperationDialog.vue"
-import { addActualDia, canRemoveActualDia, changeActualDia, diaSiblings, prepareActualDiaGroups, receivableBalance, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
+import { addActualDia, canRemoveActualDia, changeActualDia, clearSavedRowIdentity, diaSiblings, prepareActualDiaGroups, receivableBalance, searchDias, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
 import { additionalGrnFieldState, additionalGrnSourceContext } from "./grnAdditional.js"
 import { autofillGoodsReceivedNoteLocation, GRN_LOCATION_AUTOFILL } from "./grnLocationAutofill.js"
 import { canEditLotForEntry, itemsNeedLotEditor, lotChoicesForEntry, lotNamesInOptions, unusedLotsForEntry } from "./grnLotOptions.js"
@@ -963,7 +963,7 @@ function openSplit(group, row) {
 }
 function addSplit() {
 	const { group, row } = splitSource.value
-	const split = clone(row)
+	const split = clearSavedRowIdentity(clone(row))
 	split.dimensions = { ...split.dimensions, received_type: splitDraft.received_type }
 	if (actualDia.value.enabled && splitDraft.dia) {
 		const attribute = actualDia.value.attribute || "Dia"

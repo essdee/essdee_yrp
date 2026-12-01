@@ -1,3 +1,5 @@
+import { searchOptions } from "../../components/common/entryGrid.js"
+
 function cells(row) { return Object.values(row.values || {}) }
 function references(row) { return [...new Set(cells(row).map((value) => value.ref_docname).filter(Boolean))].sort() }
 function siblingKey(row) { return JSON.stringify(references(row)) }
@@ -10,6 +12,9 @@ export function unusedDias(group, row, context, includeOwn = false) {
 	const options = context.dia_options || []
 	const own = row.attributes?.[context.attribute]
 	return [...new Set(includeOwn && own ? [...options, own] : options)].filter((dia) => !used.has(dia))
+}
+export function searchDias(dias, query) {
+	return searchOptions(dias.map((dia) => ({ name: dia, label: dia })), query)
 }
 export function changeActualDia(row, attribute, dia) {
 	row.attributes ||= {}
@@ -24,13 +29,18 @@ export function addActualDia(group, row, context, dia) {
 	// name is the template used by ungroup_items_from_ui to resolve the variant.
 	for (const key of ["row_index", "table_index", "actual_dia_error"]) delete entry[key]
 	entry.is_added_actual_dia = true
-	for (const value of cells(entry)) {
-		for (const key of ["name", "grn_item_name", "original_item_variant", "is_saved_actual_dia", "row_index", "table_index", "amount"]) delete value[key]
-		for (const key of ["qty", "secondary_qty", "freight_amount"]) value[key] = 0
-	}
+	clearSavedRowIdentity(entry)
+	for (const value of cells(entry)) for (const key of ["qty", "secondary_qty", "freight_amount"]) value[key] = 0
 	changeActualDia(entry, context.attribute, dia)
 	group.items.push(entry)
 	return entry
+}
+// A copied row is a new receipt; a saved child identity would make it a duplicate of its source.
+export function clearSavedRowIdentity(row) {
+	for (const value of cells(row)) {
+		for (const key of ["name", "grn_item_name", "original_item_variant", "is_saved_actual_dia", "row_index", "table_index", "amount"]) delete value[key]
+	}
+	return row
 }
 export function canRemoveActualDia(row) {
 	if (cells(row).length && cells(row).every((value) => value.grn_item_name && value.is_saved_actual_dia)) return true
