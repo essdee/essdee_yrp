@@ -77,7 +77,7 @@ const delay = (row) => (row.error ? null : getDelay(row))
 </script>
 
 <style scoped>
-.ta-table { min-width: 0; max-height: max(320px, calc(100vh - 500px)); overflow: auto; border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); }
+.ta-table { position: relative; min-width: 0; max-height: max(320px, calc(100vh - 500px)); overflow: auto; border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); }
 .ta-acts { table-layout: fixed; min-width: 860px; }
 .ta-col-action { width: 34%; } .ta-col-planned { width: 128px; } .ta-col-rescheduled { width: 112px; }
 .ta-col-actual { width: 178px; } .ta-col-reason { width: 18%; } .ta-col-delay { width: 112px; }

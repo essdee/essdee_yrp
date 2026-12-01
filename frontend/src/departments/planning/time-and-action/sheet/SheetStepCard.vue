@@ -13,28 +13,16 @@
 import Popover from "primevue/popover"
 import { nextTick, onBeforeUnmount, ref } from "vue"
 
+import { createHoverIntent } from "../hoverIntent.js"
 import { stepCard } from "./sheetColumns.js"
 
 /** Shared hover card for an action cell: planned, rescheduled and actual dates, diff, lead time and reason. */
 const popover = ref(null)
 const content = ref(null)
-let showTimer = null
-let hideTimer = null
-
-function cancelHide() {
-	clearTimeout(hideTimer)
-}
-
-function scheduleHide() {
-	clearTimeout(showTimer)
-	cancelHide()
-	hideTimer = setTimeout(() => popover.value?.hide(), 150)
-}
+const hover = createHoverIntent()
 
 function show(target, row, action) {
-	cancelHide()
-	clearTimeout(showTimer)
-	showTimer = setTimeout(async () => {
+	hover.show(async () => {
 		const next = stepCard(row, action)
 		if (!next) return
 		if (content.value) {
@@ -43,13 +31,13 @@ function show(target, row, action) {
 		}
 		content.value = next
 		popover.value?.show({ currentTarget: target }, target)
-	}, 250)
+	})
 }
 
-onBeforeUnmount(() => {
-	clearTimeout(showTimer)
-	cancelHide()
-})
+const scheduleHide = () => hover.hide(() => popover.value?.hide())
+const cancelHide = hover.cancelHide
+
+onBeforeUnmount(hover.dispose)
 
 defineExpose({ show, scheduleHide })
 </script>
