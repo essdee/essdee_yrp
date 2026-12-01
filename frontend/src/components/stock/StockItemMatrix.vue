@@ -339,6 +339,11 @@ function groupKey(group, index) { return group.itemGroupKey || `${group.primary_
 	font-size: var(--erp-font-size-caption);
 }
 
+.item-matrix--grouped-by-item .item-matrix__group-header strong {
+	font-size: var(--erp-font-size-md);
+	font-weight: 700;
+}
+
 .item-matrix__scroll {
 	max-height: 360px;
 	overflow: auto;

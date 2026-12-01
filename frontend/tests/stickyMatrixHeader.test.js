@@ -77,3 +77,8 @@ test("submitted and cancelled GRN/DC read-only matrices opt into the pinned head
 	assert.match(scroller, /const \{ table, bar \} = parts\(wrap\)\n\t\tif \(!bar\) return/)
 	assert.match(scroller, /if \(!state\.has\(wrap\)\) return/)
 })
+
+test("item-name headers in read-only item matrices use the larger medium font", () => {
+	assert.match(read("components/stock/StockItemMatrix.vue"), /\.item-matrix--grouped-by-item \.item-matrix__group-header strong \{[^}]*font-size: var\(--erp-font-size-md\);[^}]*font-weight: 700;/)
+	assert.match(read("departments/fabric-store/WorkOrderItemMatrix.vue"), /\.work-order-item-group__header strong \{[^}]*font-size: var\(--erp-font-size-md\);[^}]*font-weight: 700;/)
+})

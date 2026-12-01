@@ -259,7 +259,7 @@ function money(value) {
 .work-order-item-group__header > div { display: grid; min-width: 0; gap: 2px; }
 .work-order-item-group__header strong,
 .work-order-item-group__header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-order-item-group__header strong { color: var(--erp-text); font-size: var(--erp-font-size-caption); }
+.work-order-item-group__header strong { color: var(--erp-text); font-size: var(--erp-font-size-md); font-weight: 700; }
 .work-order-item-group__header span { color: var(--erp-text-muted); font-size: var(--erp-font-size-min); font-weight: 700; }
 .work-order-item-group__header > span { flex: 0 0 auto; padding: 3px 7px; background: var(--erp-surface); border: 1px solid var(--erp-border); border-radius: var(--erp-pill-radius); }
 .work-order-item-matrix__table { min-width: 620px; }
