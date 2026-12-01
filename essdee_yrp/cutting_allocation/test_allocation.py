@@ -118,6 +118,18 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 		self.save(self.first, cutting_allocation_qty=12000)
 		self.assertEqual(self.stored(self.first), (3.0, "2026-12-01", "2026-12-04", "2026-12-05"))
 
+	def test_blank_numbers_save_as_zero_and_blank_priority_leaves_the_queue(self):
+		self.allocate_two()
+		self.save(self.first, cutting_allocation_qty=None, cutting_target="")
+		self.save(self.second, cutting_priority=None)
+		self.assertEqual(
+			frappe.db.get_value(
+				TIME_AND_ACTION, self.first, ["cutting_allocation_qty", "cutting_target"], as_dict=True
+			),
+			{"cutting_allocation_qty": 0, "cutting_target": 0},
+		)
+		self.assertEqual(self.stored(self.second)[1:], ("None", "None", "None"))
+
 	def test_moving_to_another_cutting_type_reschedules_the_one_it_left(self):
 		self.allocate_two()
 		self.save(self.first, cutting_type="Manual")
