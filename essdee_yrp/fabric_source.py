@@ -10,7 +10,6 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 from copy import deepcopy
-from decimal import ROUND_DOWN, Decimal
 
 import frappe
 from frappe import _
@@ -35,11 +34,6 @@ ZERO_QTY_EPSILON = 1e-9
 
 def _exceeds_available(requested, available):
 	return flt(requested) - flt(available) > ZERO_QTY_EPSILON
-
-
-def _floor_source_quantity(value, precision=3):
-	unit = Decimal(1).scaleb(-precision)
-	return float(Decimal(str(max(flt(value), 0))).quantize(unit, rounding=ROUND_DOWN))
 
 
 def process_step_key(step):
@@ -85,15 +79,6 @@ def resolve_source_process(ipd, current_process, source_process):
 	return match
 
 
-def _require_immediate_source(ipd, current_process, selected):
-	options = get_source_process_options(ipd, current_process)
-	if not options or selected.get("value") != options[0].get("value"):
-		frappe.throw(
-			_("Versioned cloth execution must use the immediate predecessor process.")
-		)
-	return selected
-
-
 def fill_from_source_grns(
 	qty_rows, *, lot, ipd, current_process, current_work_order, source_process
 ):
@@ -104,7 +89,6 @@ def fill_from_source_grns(
 	zero so the operator explicitly allocates the pool.
 	"""
 	selected = resolve_source_process(ipd, current_process, source_process)
-	versioned_target = _uses_exact_source_pool(current_work_order)
 	availability = get_source_availability(
 		lot=lot,
 		ipd=ipd.name,
@@ -114,142 +98,40 @@ def fill_from_source_grns(
 		current_process=current_process,
 		current_work_order=current_work_order,
 	)
-	mode = availability.get("source_mode")
-	legacy_availability = availability.get("legacy_availability")
-	if versioned_target and mode == "exact":
-		_require_immediate_source(ipd, current_process, selected)
-	elif versioned_target and mode == "mixed":
-		options = get_source_process_options(ipd, current_process)
-		if not options or selected.get("value") != options[0].get("value"):
-			# Earlier legacy steps remain selectable for the one allowed downgrade;
-			# exact keyed stock is only legal from the immediate predecessor.
-			availability = legacy_availability or availability
-			legacy_availability = None
-			mode = "legacy"
-		else:
-			_require_immediate_source(ipd, current_process, selected)
-	net = availability["net"]
-	positive = {variant: qty for variant, qty in net.items() if qty > QTY_TOLERANCE}
-	legacy_positive = {
-		variant: qty
-		for variant, qty in ((legacy_availability or {}).get("net") or {}).items()
-		if qty > QTY_TOLERANCE
+	positive = {
+		variant: qty for variant, qty in availability["net"].items() if qty > QTY_TOLERANCE
 	}
-	if not positive and not legacy_positive:
-		for qty_row in qty_rows:
-			qty_row["prefill"] = 0
-			qty_row["source_available"] = 0
-		return {
-			"value": selected["value"],
-			"process_name": selected["process_name"],
-			"label": selected["label"],
-			"received": flt(
-				sum(availability["received"].values())
-				+ sum((legacy_availability or {}).get("received", {}).values()),
-				3,
-			),
-			"reserved": flt(
-				sum(availability["reserved"].values())
-				+ sum((legacy_availability or {}).get("reserved", {}).values()),
-				3,
-			),
-			"available": 0,
-			"unavailable": True,
-			"unmatched": [],
-			"sources": [],
-		}
-
-	if availability.get("buckets"):
-		from essdee_yrp.fabric_substitution import get_process_conversion_index
-
-		original_rows = deepcopy(qty_rows)
-		variant_info = _variant_info(positive)
-		route_targets = None
-		options = get_source_process_options(ipd, current_process)
-		default_knitting = frappe.db.get_single_value(
-			"SD YRP IPD Settings", "default_knitting_process"
-		)
-		if (
-			default_knitting
-			and selected["process_name"] == default_knitting
-			and options
-			and options[0]["value"] == selected["value"]
-		):
-			route_targets = _knitting_factor_targets(qty_rows, lot, ipd)
-		conversion_index = get_process_conversion_index(
-			lot,
-			process_name=current_process,
-			production_detail=ipd.name,
-		)
-		unmatched = _project_receipt_buckets(
-			qty_rows,
-			availability["buckets"],
-			variant_info,
-			conversion_index=conversion_index,
-			route_targets=route_targets,
-		)
-		for row in qty_rows:
-			row["source_mode"] = "exact"
-		if legacy_positive:
-			legacy_rows = deepcopy(original_rows)
-			legacy_unmatched = _fill_legacy_variant_rows(
-				legacy_rows,
-				legacy_positive,
-				_variant_info(legacy_positive),
-				current_process,
-				selected,
-				mark_mode=True,
-				planned_dias=(legacy_availability or {}).get("planned_dias"),
-			)
-			qty_rows.extend(legacy_rows)
-			unmatched.extend(legacy_unmatched)
-		received_total = sum(availability["received"].values()) + sum(
-			(legacy_availability or {}).get("received", {}).values()
-		)
-		reserved_total = sum(availability["reserved"].values()) + sum(
-			(legacy_availability or {}).get("reserved", {}).values()
-		)
-		return {
-			"value": selected["value"],
-			"process_name": selected["process_name"],
-			"label": selected["label"],
-			"received": flt(received_total, 3),
-			"reserved": flt(reserved_total, 3),
-			"available": flt(sum(positive.values()) + sum(legacy_positive.values()), 3),
-			"unmatched": unmatched,
-			"sources": _source_breakdown(availability["buckets"]),
-			"source_mode": "mixed" if legacy_positive else "exact",
-		}
-	variant_info = _variant_info(positive)
-	unmatched = _fill_legacy_variant_rows(
-		qty_rows,
-		positive,
-		variant_info,
-		current_process,
-		selected,
-		mark_mode=versioned_target,
-		planned_dias=availability.get("planned_dias"),
-	)
-	return {
+	summary = {
 		"value": selected["value"],
 		"process_name": selected["process_name"],
 		"label": selected["label"],
 		"received": flt(sum(availability["received"].values()), 3),
 		"reserved": flt(sum(availability["reserved"].values()), 3),
 		"available": flt(sum(positive.values()), 3),
-		"unmatched": unmatched,
-		"source_mode": "legacy" if versioned_target else None,
 	}
+	if not positive:
+		for qty_row in qty_rows:
+			qty_row["prefill"] = 0
+			qty_row["source_available"] = 0
+		return {**summary, "unavailable": True, "unmatched": []}
+	unmatched = _fill_variant_rows(
+		qty_rows,
+		positive,
+		_variant_info(positive),
+		current_process,
+		selected,
+		planned_dias=availability.get("planned_dias"),
+	)
+	return {**summary, "unmatched": unmatched}
 
 
-def _fill_legacy_variant_rows(
+def _fill_variant_rows(
 	qty_rows,
 	positive,
 	variant_info,
 	current_process,
 	selected,
 	*,
-	mark_mode=False,
 	planned_dias=None,
 ):
 	row_matches = []
@@ -300,8 +182,6 @@ def _fill_legacy_variant_rows(
 				"prefill": 0 if shared else flt(capacity, 3),
 			}
 		)
-		if mark_mode:
-			qty_row["source_mode"] = "legacy"
 
 	_insert_actual_dia_rows(qty_rows, actual_dia_matches, positive, variant_info)
 	return [
@@ -361,146 +241,9 @@ def _actual_dia_row(variant, qty_row, spec, available, info, shared):
 	return row
 
 
-def validate_source_demands(
-	demands,
-	*,
-	lot,
-	ipd,
-	cloth_item,
-	current_process,
-	current_work_order,
-	source_process,
-):
-	"""Resolve the Calculate source; quantities are not checked against GRN stock."""
-	selected = resolve_source_process(ipd, current_process, source_process)
-	if _uses_exact_source_pool(current_work_order):
-		selected_rows = [row for row in demands or [] if flt(row.get("qty")) > ZERO_QTY_EPSILON]
-		bucket_keys = [_row_source_bucket_key(row) for row in selected_rows]
-		if any(bucket_keys) and not all(bucket_keys):
-			frappe.throw(
-				_("Cloth source selection cannot contain mixed keyed and legacy rows.")
-			)
-		if bucket_keys and all(bucket_keys):
-			_require_immediate_source(ipd, current_process, selected)
-			pool = prepare_source_pool(
-				lot,
-				ipd.name,
-				selected["process_name"],
-				for_update=True,
-				exclude_work_order=current_work_order,
-			)
-			if pool.get("source_mode") == "invalid":
-				_throw_source_mode_error("invalid")
-			return {**selected, "source_mode": "exact", "pool": pool}
-		# No submitted row selected an exact bucket; Task 4 persists the one
-		# allowed first-calculation legacy downgrade.
-	return {**selected, "source_mode": "legacy"}
-
-
 def _row_source_bucket_key(row):
 	return row.get("source_bucket_key") or get_row_execution_parameters(row).get(
 		"source_bucket_key"
-	)
-
-
-def get_source_availability(
-	*,
-	lot,
-	ipd,
-	cloth_item,
-	source_process,
-	source_step,
-	current_process,
-	current_work_order,
-):
-	"""Keep legacy Item totals unchanged; version 1 uses exact physical rows."""
-	if not _uses_exact_source_pool(current_work_order):
-		return _get_legacy_source_availability(
-			lot=lot,
-			ipd=ipd,
-			cloth_item=cloth_item,
-			source_process=source_process,
-			source_step=source_step,
-			current_process=current_process,
-			current_work_order=current_work_order,
-		)
-	pool = prepare_source_pool(
-		lot,
-		ipd,
-		source_process,
-		for_update=False,
-	)
-	mode = pool.get("source_mode")
-	if mode == "invalid":
-		_throw_source_mode_error(mode)
-	legacy = None
-	if mode in {"legacy", "mixed"}:
-		legacy = _get_legacy_source_availability(
-			lot=lot,
-			ipd=ipd,
-			cloth_item=cloth_item,
-			source_process=source_process,
-			source_step=source_step,
-			current_process=current_process,
-			current_work_order=current_work_order,
-		)
-	buckets = []
-	for bucket in (pool.get("buckets") or {}).values():
-		bucket = {**bucket, "source_process_step": source_step}
-		buckets.append(bucket)
-	received = defaultdict(float)
-	reserved = defaultdict(float)
-	for bucket in buckets:
-		received[bucket["item_variant"]] += flt(bucket.get("received_stock_qty"), 6)
-		reserved[bucket["item_variant"]] += flt(bucket.get("reserved_stock_qty"), 6)
-	variants = set(received) | set(reserved)
-	exact_result = {
-		"received": {item: flt(quantity, 6) for item, quantity in received.items()},
-		"reserved": {item: flt(quantity, 6) for item, quantity in reserved.items()},
-		"net": {
-			item: flt(max(received[item] - reserved[item], 0), 6)
-			for item in variants
-		},
-		"buckets": buckets,
-		"default_received_type": pool.get("default_received_type"),
-	}
-	exact_available = any(
-		flt(quantity, 6) > ZERO_QTY_EPSILON
-		for quantity in exact_result["net"].values()
-	)
-	legacy_available = any(
-		flt(quantity, 6) > QTY_TOLERANCE
-		for quantity in ((legacy or {}).get("net") or {}).values()
-	)
-	if exact_available and legacy_available:
-		return {
-			**exact_result,
-			"source_mode": "mixed",
-			"legacy_availability": legacy,
-		}
-	if legacy_available:
-		return {**legacy, "source_mode": "legacy"}
-	return {
-		**exact_result,
-		"source_mode": "exact" if exact_available else "none",
-	}
-
-
-def _throw_source_mode_error(mode):
-	if mode == "mixed":
-		frappe.throw(
-			_("Cloth source selection cannot contain mixed keyed and legacy receipts.")
-		)
-	frappe.throw(
-		_("A versioned cloth source receipt is missing its execution identity.")
-	)
-
-
-def _uses_exact_source_pool(work_order):
-	return bool(
-		work_order
-		and frappe.db.has_column("YRP Work Order", "cloth_execution_version")
-		and is_versioned_cloth_work_order(work_order)
 	)
 
 
@@ -656,7 +399,6 @@ def prepare_source_pool(
 			"default_received_type": default_received_type,
 			"dimension_fields": dimension_fields,
 			"physical_knitting_source": physical_knitting_source,
-			"source_mode": "none",
 			"rows": [],
 			"buckets": {},
 		}
@@ -703,9 +445,6 @@ def prepare_source_pool(
 		""",
 		{"grn_names": tuple(grn_names)},
 		as_dict=True,
-	)
-	source_mode = _classify_source_receipts(
-		receipt_rows, default_received_type
 	)
 	candidate_receipts = [
 		row
@@ -773,7 +512,6 @@ def prepare_source_pool(
 		"default_received_type": default_received_type,
 		"dimension_fields": dimension_fields,
 		"physical_knitting_source": physical_knitting_source,
-		"source_mode": source_mode,
 		"rows": keyed_receipts,
 		"buckets": {
 			row["key"]: {
@@ -785,46 +523,11 @@ def prepare_source_pool(
 	}
 
 
-def _is_eligible_exact_receipt(row, default_received_type):
-	return bool(
-		_is_versioned_keyed_receipt(row)
-		and (row.get("received_type") or default_received_type)
-		== default_received_type
-	)
-
-
 def _is_versioned_keyed_receipt(row):
 	return bool(
 		cint(row.get("cloth_execution_version")) == 1
 		and has_fabric_execution_key(row)
 	)
-
-
-def _classify_source_receipts(receipt_rows, default_received_type):
-	modes = set()
-	for row in receipt_rows or []:
-		if (row.get("received_type") or default_received_type) != default_received_type:
-			continue
-		stock_qty = flt(row.get("stock_qty"), 6)
-		if stock_qty <= ZERO_QTY_EPSILON:
-			stock_qty = flt(row.get("quantity"), 6) * _conversion_factor(
-				row.get("item_variant"), row.get("uom")
-			)
-		if stock_qty <= ZERO_QTY_EPSILON:
-			continue
-		versioned = cint(row.get("cloth_execution_version")) == 1
-		keyed = has_fabric_execution_key(row)
-		if versioned and keyed:
-			modes.add("exact")
-		elif not versioned and not keyed:
-			modes.add("legacy")
-		else:
-			modes.add("invalid")
-	if "invalid" in modes:
-		return "invalid"
-	if modes == {"exact", "legacy"}:
-		return "mixed"
-	return next(iter(modes), "none")
 
 
 def _mark_rework_consumption_rows(consumption_rows, *, for_update=False):
@@ -868,7 +571,7 @@ def _mark_rework_consumption_rows(consumption_rows, *, for_update=False):
 		row["is_rework"] = row.get("parent") in rework_parents
 
 
-def _get_legacy_source_availability(
+def get_source_availability(
 	*,
 	lot,
 	ipd,
@@ -879,21 +582,8 @@ def _get_legacy_source_availability(
 	current_work_order,
 ):
 	"""Physical Item Variant quantities: submitted source GRNs minus reservations."""
-	version_filter = (
-		"AND IFNULL(source_wo.cloth_execution_version, 0) = 0"
-		if (
-			frappe.db.has_column("YRP Work Order", "cloth_execution_version")
-			and not _legacy_source_allows_versioned_washing(ipd, source_process)
-		)
-		else ""
-	)
-	target_version_filter = (
-		"AND IFNULL(target_wo.cloth_execution_version, 0) = 0"
-		if frappe.db.has_column("YRP Work Order", "cloth_execution_version")
-		else ""
-	)
 	received_rows = frappe.db.sql(
-		f"""
+		"""
 		SELECT item.item_variant, item.stock_qty, item.quantity, item.uom,
 			receivable.item_variant AS planned_item,
 			receivable.fabric_reference_variant AS route_item
@@ -909,7 +599,6 @@ def _get_legacy_source_availability(
 			AND source_wo.lot = %(lot)s
 			AND source_wo.item = %(cloth_item)s
 			AND source_wo.process_name = %(source_process)s
-			{version_filter}
 		""",
 		{
 			"lot": lot,
@@ -972,7 +661,6 @@ def _get_legacy_source_availability(
 			AND target_wo.lot = %(lot)s
 			AND target_wo.item = %(cloth_item)s
 			AND IFNULL(item.is_calculated, 0) = 1
-			{target_version_filter}
 			{source_filter}
 		""",
 		params,
@@ -990,7 +678,6 @@ def _get_legacy_source_availability(
 			AND target_wo.name != %(current_work_order)s
 			AND target_wo.lot = %(lot)s
 			AND target_wo.item = %(cloth_item)s
-			{target_version_filter}
 			{source_filter}
 		""",
 		params,
@@ -1034,25 +721,6 @@ def get_planned_dias(receipt_rows):
 			if actual and planned and planned != actual:
 				result[row.get("item_variant")].add(planned)
 	return {item: sorted(dias) for item, dias in result.items()}
-
-
-def _legacy_source_allows_versioned_washing(ipd, source_process):
-	if not ipd:
-		return False
-	try:
-		from essdee_yrp.cloth_execution import get_supported_execution_route
-
-		ipd_doc = (
-			ipd
-			if not isinstance(ipd, str)
-			else frappe.get_cached_doc("YRP Item Production Detail", ipd)
-		)
-		route = get_supported_execution_route(ipd_doc)
-	except (frappe.DoesNotExistError, frappe.ValidationError, ImportError):
-		return False
-	return bool(
-		route and source_process == route["washing"].get("process_name")
-	)
 
 
 def _rows_in_stock_uom(rows, quantity_field="qty"):
@@ -1335,165 +1003,6 @@ def _validate_source_bucket_identity(row, bucket, dimension_fields):
 			)
 
 
-def _project_receipt_buckets(
-	qty_rows, buckets, variant_info, conversion_index=None, route_targets=None
-):
-	projected = []
-	unmatched = []
-	remaining_targets = dict(route_targets or {})
-	from essdee_yrp.api.work_order import _variant_attrs
-	from essdee_yrp.fabric_substitution import resolve_process_conversion
-
-	for bucket in buckets:
-		if flt(bucket.get("available_stock_qty"), 6) <= ZERO_QTY_EPSILON:
-			continue
-		variant = variant_info.get(bucket.get("item_variant"))
-		if not variant:
-			unmatched.append(bucket.get("item_variant"))
-			continue
-		matches = []
-		bucket_reference = bucket.get("reference_item_variant") or None
-		has_explicit_bucket_route = bool(
-			bucket_reference
-			and any(
-				(qty_row.get("reference_item_variant") or None) == bucket_reference
-				for qty_row in qty_rows
-			)
-		)
-		for qty_row in qty_rows:
-			row_reference = qty_row.get("reference_item_variant") or None
-			if bucket_reference and row_reference and row_reference != bucket_reference:
-				continue
-			if bucket_reference and not row_reference and has_explicit_bucket_route:
-				continue
-			for input_index, spec in enumerate(qty_row.get("input_specs") or []):
-				if _matches_input(variant, spec, allow_dia_variance=True):
-					matches.append((qty_row, input_index, spec))
-		if not matches:
-			unmatched.append(_variant_label(bucket["item_variant"], variant))
-			continue
-		matches = _matches_with_known_conversion(matches, variant, bucket, conversion_index)
-
-		shared = len(matches) > 1
-		remaining_stock_qty = flt(bucket["available_stock_qty"], 6)
-		for qty_row, input_index, spec in matches:
-			output_qty = flt(qty_row.get("output_qty")) or 1
-			required = flt(spec.get("qty")) * (1 + flt(spec.get("wastage_pct")) / 100)
-			if required <= 0:
-				continue
-			factor = _conversion_factor(bucket["item_variant"], spec.get("uom"))
-			capacity = _floor_source_quantity(
-				(remaining_stock_qty / factor) * output_qty / required, 3
-			)
-			matrix_key = qty_row.get("matrix_key") or qty_row.get("key")
-			if route_targets is not None:
-				target_key = (matrix_key, bucket["item_variant"])
-				target_qty = flt(remaining_targets.get(target_key), 3)
-				if target_qty <= ZERO_QTY_EPSILON:
-					continue
-				prefill = _floor_source_quantity(min(capacity, target_qty), 3)
-				remaining_targets[target_key] = flt(max(target_qty - prefill, 0), 3)
-			else:
-				prefill = 0 if shared else capacity
-			if prefill > ZERO_QTY_EPSILON:
-				remaining_stock_qty = flt(
-					max(remaining_stock_qty - prefill * required / output_qty * factor, 0),
-					6,
-				)
-			elif route_targets is not None:
-				continue
-
-			actual_attrs = variant.get("attrs") or {}
-			planned_item, projected_item = get_projected_items(variant, qty_row, spec)
-			projected_item = resolve_process_conversion(
-				conversion_index,
-				route_item=bucket.get("reference_item_variant"),
-				planned_item=planned_item,
-				projected_item=projected_item,
-			)
-			projected_attrs = _variant_attrs(projected_item)
-			row = deepcopy(qty_row)
-			execution_key = _execution_key(
-				bucket["key"], matrix_key, bucket.get("reference_item_variant")
-			)
-			row.update(
-				{
-					"key": execution_key,
-					"matrix_key": matrix_key,
-					"execution_key": execution_key,
-					"reference_item_variant": bucket.get("reference_item_variant")
-					or qty_row.get("reference_item_variant"),
-					"in_attrs": actual_attrs,
-					"out_attrs": projected_attrs,
-					"projected_item_variant": projected_item,
-					"source_process": bucket.get("source_process"),
-					"source_process_step": bucket.get("source_process_step"),
-					"source_bucket_key": bucket["key"],
-					"source_grn": bucket.get("source_grn"),
-					"source_grn_item": bucket.get("source_grn_item"),
-					"source_grn_row": bucket.get("source_grn_row"),
-					"source_work_order": bucket.get("source_work_order"),
-					"source_supplier": bucket.get("supplier"),
-					"source_item_variant": bucket.get("item_variant"),
-					"source_received": flt(bucket.get("received_stock_qty"), 3),
-					"source_reserved": flt(bucket.get("reserved_stock_qty"), 3),
-					"source_available": capacity,
-					"source_stock_available": flt(bucket.get("available_stock_qty"), 6),
-					"source_stock_per_output": flt(required * factor / output_qty, 9),
-					"source_shared": shared and route_targets is None,
-					"source_pool_key": bucket["key"],
-					"source_input_index": input_index,
-					"prefill": prefill,
-				}
-			)
-			_label_actual_dia(
-				row,
-				(spec.get("attrs") or {}).get(get_dia_attribute()),
-				actual_attrs.get(get_dia_attribute()),
-			)
-			projected.append(row)
-
-	qty_rows[:] = projected
-	return unmatched
-
-
-def get_projected_items(variant, qty_row, spec):
-	"""Return the (planned, projected) output Items for one source variant on one row."""
-	from essdee_yrp.api.work_order import _resolve_variant
-
-	planned_attrs = qty_row.get("out_attrs") or {}
-	projected_attrs = project_output_attributes(
-		variant.get("attrs") or {}, spec.get("attrs") or {}, planned_attrs
-	)
-	output_item = qty_row.get("output_item") or spec.get("item")
-	return (
-		_resolve_variant(output_item, planned_attrs),
-		_resolve_variant(output_item, projected_attrs),
-	)
-
-
-def _matches_with_known_conversion(matches, variant, bucket, conversion_index):
-	"""Drop dia-variance rows whose Lot conversion never produced this bucket's Item.
-
-	A 26 Dia receipt also variance-matches a planned 32 Dia row; the Lot conversion
-	says which planned row it belongs to. All-invalid keeps every match so the stale
-	conversion still fails loudly in resolve_process_conversion.
-	"""
-	from essdee_yrp.fabric_substitution import has_process_conversion
-
-	known = []
-	for match in matches:
-		planned_item, projected_item = get_projected_items(variant, match[0], match[2])
-		if has_process_conversion(
-			conversion_index,
-			route_item=bucket.get("reference_item_variant"),
-			planned_item=planned_item,
-			projected_item=projected_item,
-		):
-			known.append(match)
-	return known or matches
-
-
 def _label_actual_dia(row, planned_dia, actual_dia):
 	if not planned_dia or not actual_dia or planned_dia == actual_dia:
 		return
@@ -1503,207 +1012,15 @@ def _label_actual_dia(row, planned_dia, actual_dia):
 			row[field] = row[field].replace(planned_dia, actual, 1)
 
 
-def _execution_key(bucket_key, matrix_key, reference):
-	from essdee_yrp.api.work_order import _compact_matrix_key
-
-	raw = f"{bucket_key}|{_compact_matrix_key(matrix_key)}|{reference or ''}"
-	return f"fabric-{hashlib.sha1(raw.encode()).hexdigest()[:24]}"
-
-
-def _knitting_factor_targets(qty_rows, lot, ipd):
-	from essdee_yrp.api.work_order import _resolve_variant
-	from essdee_yrp.fabric_substitution import (
-		allocate_route_quantity,
-		get_actual_dia_factors,
-	)
-
-	lot_doc = frappe.get_doc("SD YRP Lot", lot)
-	route_programs = defaultdict(float)
-	for program in lot_doc.get("lot_fabric_programs") or []:
-		if program.get("cloth_item") == ipd.item:
-			route_programs[program.get("reference_item_variant")] += flt(program.get("weight"), 6)
-	targets = defaultdict(float)
-	for qty_row in qty_rows:
-		principal = next(
-			(
-				spec
-				for spec in qty_row.get("input_specs") or []
-				if spec.get("item") == ipd.item and flt(spec.get("qty")) > 0
-			),
-			None,
-		)
-		if not principal:
-			continue
-		planned_item = _resolve_variant(
-			principal["item"], principal.get("attrs") or {}
-		)
-		factors = get_actual_dia_factors(lot_doc, ipd.name, planned_item)
-		reference = qty_row.get("reference_item_variant")
-		# Factors divide by the saved Cloth Program, so scale that same route program.
-		planned_route_qty = (
-			route_programs[reference]
-			if reference
-			else flt(qty_row.get("plan") or qty_row.get("program") or qty_row.get("prefill"))
-		)
-		matrix_key = qty_row.get("matrix_key") or qty_row.get("key")
-		for allocation in allocate_route_quantity(planned_route_qty, factors):
-			targets[(matrix_key, allocation["actual_item"])] += flt(
-				allocation["quantity"], 3
-			)
-	return dict(targets)
-
-
-def _source_breakdown(buckets):
-	return [
-		{
-			"key": row["key"],
-			"grn": row.get("source_grn"),
-			"grn_item": row.get("source_grn_item"),
-			"work_order": row.get("source_work_order"),
-			"supplier": row.get("supplier"),
-			"warehouse": row.get("source_warehouse"),
-			"item_variant": row.get("item_variant"),
-			"reference_item_variant": row.get("reference_item_variant"),
-			"received_type": row.get("received_type"),
-			"stock_dimensions": row.get("stock_dimensions") or {},
-			"received": flt(row.get("received_stock_qty"), 3),
-			"reserved": flt(row.get("reserved_stock_qty"), 3),
-			"available": flt(row.get("available_stock_qty"), 3),
-		}
-		for row in buckets
-		if flt(row.get("available_stock_qty"), 6) > ZERO_QTY_EPSILON
-	]
-
-
-def validate_work_order_source_allocations(work_order):
-	"""Revalidate version-1 exact-source rows whenever the Work Order saves."""
-	if not work_order:
-		return
-	all_rows = list(work_order.get("deliverables") or []) + list(
-		work_order.get("receivables") or []
-	)
-	has_execution_contract = any(_row_has_execution_contract(row) for row in all_rows)
-	if work_order.get("is_rework"):
-		if has_execution_contract:
-			frappe.throw(
-				_("A versioned fabric execution contract cannot be converted to Rework.")
-			)
-		return
-	if not is_versioned_cloth_work_order(work_order):
-		if has_execution_contract:
-			frappe.throw(_("A legacy Work Order cannot consume keyed cloth stock."))
-		return
-	if (
-		int(work_order.get("docstatus") or 0) == 2
-		or not work_order.get("lot")
-		or not work_order.get("production_detail")
-		or not work_order.get("process_name")
+def validate_execution_keys(work_order):
+	"""Keep execution keys off Rework and source-bucket keys on versioned Work Orders."""
+	rows = list(work_order.get("deliverables") or []) + list(work_order.get("receivables") or [])
+	if work_order.get("is_rework") and any(
+		get_row_execution_parameters(row).get("fabric_execution_key") or _row_source_bucket_key(row)
+		for row in rows
 	):
-		return
-	ipd = frappe.get_cached_doc(
-		"YRP Item Production Detail", work_order.production_detail
-	)
-	if not get_source_process_options(ipd, work_order.process_name):
-		return
-	if not has_execution_contract and not any(
-		row.get("is_calculated") for row in work_order.get("deliverables") or []
+		frappe.throw(_("A versioned fabric execution contract cannot be converted to Rework."))
+	if not is_versioned_cloth_work_order(work_order) and any(
+		_row_source_bucket_key(row) for row in rows
 	):
-		# A newly inserted downstream draft is allowed to exist before its first
-		# Calculate. No source identity exists yet, so there is nothing to lock or
-		# revalidate and the one-time legacy downgrade remains reachable.
-		return
-	source_step = work_order.get("fabric_source_process_step")
-	if not source_step:
-		frappe.throw(
-			_("This fabric process has no exact source-process step. Reopen Calculate.")
-		)
-	selected = resolve_source_process(ipd, work_order.process_name, source_step)
-	_require_immediate_source(ipd, work_order.process_name, selected)
-	if work_order.get("fabric_source_process") and work_order.fabric_source_process != selected[
-		"process_name"
-	]:
-		frappe.throw(_("The saved fabric source process changed. Reopen Calculate."))
-	pool = prepare_source_pool(
-		work_order.lot,
-		work_order.production_detail,
-		selected["process_name"],
-		for_update=True,
-		exclude_work_order=work_order.name,
-	)
-	if pool.get("source_mode") == "invalid":
-		_throw_source_mode_error("invalid")
-	receivable_keys = {
-		get_row_execution_parameters(row).get("fabric_execution_key")
-		for row in work_order.get("receivables") or []
-		if (
-			_item_belongs_to_template(row.get("item_variant"), ipd.item)
-			and get_row_execution_parameters(row).get("fabric_execution_key")
-		)
-	}
-	calculated_rows = [
-		row
-		for row in work_order.get("deliverables") or []
-		if row.get("is_calculated") and flt(row.get("qty")) > ZERO_QTY_EPSILON
-	]
-	material_rows = []
-	for row in calculated_rows:
-		if _item_belongs_to_template(row.get("item_variant"), ipd.item):
-			material_rows.append(row)
-		elif (
-			get_row_execution_parameters(row).get("source_bucket_key")
-			or row.get("source_grn_item")
-		):
-			frappe.throw(
-				_("A non-cloth consumable cannot carry exact fabric source lineage.")
-			)
-	linked_keys = set()
-	for row in material_rows:
-		parameters = get_row_execution_parameters(row)
-		execution_key = parameters.get("fabric_execution_key")
-		bucket_key = parameters.get("source_bucket_key")
-		if not row.get("source_grn_item"):
-			frappe.throw(
-				_("A calculated fabric input is missing its exact source GRN row.")
-			)
-		if not execution_key or not bucket_key:
-			frappe.throw(_("An exact source row is missing its execution identity."))
-		stock_qty = flt(row.get("qty"), 6) * _conversion_factor(
-			row.get("item_variant"), row.get("uom")
-		)
-		bucket = consume_source_bucket(pool, bucket_key, stock_qty, check_available=False)
-		expected_execution_key = _execution_key(
-			bucket_key,
-			parameters.get("matrix_key"),
-			bucket.get("reference_item_variant"),
-		)
-		if execution_key != expected_execution_key:
-			frappe.throw(
-				_("The exact source route identity changed. Reopen Calculate.")
-			)
-		linked_keys.add(execution_key)
-		_validate_source_bucket_identity(
-			row, bucket, pool.get("dimension_fields") or []
-		)
-	if receivable_keys != linked_keys:
-		frappe.throw(
-			_(
-				"The calculated fabric outputs and exact source rows no longer match. "
-				"Reopen Calculate."
-			)
-		)
-
-
-def _row_has_execution_contract(row):
-	parameters = get_row_execution_parameters(row)
-	return bool(
-		parameters.get("fabric_execution_key")
-		or parameters.get("source_bucket_key")
-	)
-
-
-def _item_belongs_to_template(item_code, template):
-	if not item_code or not template:
-		return False
-	if item_code == template:
-		return True
-	return frappe.get_cached_value("Item", item_code, "variant_of") == template
+		frappe.throw(_("A legacy Work Order cannot consume keyed cloth stock."))

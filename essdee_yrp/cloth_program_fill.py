@@ -8,8 +8,7 @@ def fill_from_cloth_program(qty_rows, program_rows, cloth_item, dia_attribute, c
 	"""Prefill dyeing rows with the Lot's saved Cloth Program kg, uncapped by stock.
 
 	Each planned Dia × Colour gets its program weight once: on the planned row, or on
-	its actual-Dia substitute row when only the substitute has Knitting stock. Rows
-	tied to an exact GRN row keep their source fill.
+	its actual-Dia substitute row when only the substitute has Knitting stock.
 	"""
 	by_reference, by_attrs = _program_weights(program_rows, cloth_item)
 	for key, rows in _target_groups(qty_rows, dia_attribute, colour_attribute).items():
@@ -39,8 +38,6 @@ def _program_weights(program_rows, cloth_item):
 def _target_groups(qty_rows, dia_attribute, colour_attribute):
 	groups = OrderedDict()
 	for row in qty_rows:
-		if row.get("source_bucket_key"):
-			continue
 		target = row.get("target_attrs") or row.get("out_attrs") or {}
 		key = (
 			row.get("reference_item_variant") or "",

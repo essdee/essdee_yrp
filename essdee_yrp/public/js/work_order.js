@@ -1251,8 +1251,6 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 					manifest.push({
 						fieldname, row: i, key: qr.key,
 						matrix_key: qr.matrix_key || qr.key,
-						source_bucket_key: qr.source_bucket_key || null,
-						source_mode: qr.source_mode || null,
 						out_attrs: qr.out_attrs,
 						colour, label: qr.label, balance: qr.balance, available: qr.available,
 						cloth_qty: is_default_output ? flt(qr.prefill) : 0,
@@ -1271,11 +1269,7 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 				fields.push({
 					fieldtype: "Float", label: visual ? __("Quantity to receive") : label, fieldname,
 					default: qr.prefill || undefined,
-					description: visual ? undefined : planning_description(
-						row,
-						qr,
-						cint(frm.doc.cloth_execution_version) === 1,
-					),
+					description: visual ? undefined : planning_description(row, qr),
 					onchange: row.kind === "knitting" ? () => recompute_knitting(i, fieldname) : undefined,
 				});
 				if (visual) {
@@ -1284,7 +1278,7 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 						available: fabric_available_output(qr),
 						stock_index: visual.stock_index,
 						stock_count: visual.stock_count,
-						source_detail: planning_description(row, qr, cint(frm.doc.cloth_execution_version) === 1),
+						source_detail: planning_description(row, qr),
 					});
 				}
 				push_manifest_entry(qr, j, push_manual_inputs(row, i, qr, j, null, qr.prefill || 0));
@@ -1293,8 +1287,6 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 				manifest.push({
 					fieldname: `qty_${i}_${j}`, row: i, key: qr.key,
 					matrix_key: qr.matrix_key || qr.key,
-					source_bucket_key: qr.source_bucket_key || null,
-					source_mode: qr.source_mode || null,
 					out_attrs: qr.out_attrs,
 					colour: qr.knit_colour || null,
 					label: qr.label,
@@ -1302,10 +1294,6 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 					available: qr.source_available ?? qr.available,
 					source_available: qr.source_available,
 					source_pool_key: qr.source_pool_key,
-					source_grn: qr.source_grn,
-					source_grn_row: qr.source_grn_row,
-					source_stock_available: qr.source_stock_available,
-					source_stock_per_output: qr.source_stock_per_output,
 					reference_item_variant: qr.reference_item_variant || null,
 					source_item_variant: qr.source_item_variant || null,
 					cloth_qty: flt(qr.prefill),
@@ -1428,9 +1416,7 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 						out_attrs: m.out_attrs,
 						qty,
 					};
-					if (m.source_bucket_key) line.source_bucket_key = m.source_bucket_key;
 					if (m.source_item_variant) line.source_item_variant = m.source_item_variant;
-					if (m.source_mode) line.source_mode = m.source_mode;
 					if (frappe.yrp.attribute_value(m.colour)) line.colour = frappe.yrp.attribute_value(m.colour);
 					if (row.manual_io) {
 						if (!inputs.some((input) => input.qty > 0)) {
@@ -1532,17 +1518,8 @@ function render_fabric_dialog(frm, ctx, previous_dialog = null) {
 	});
 }
 
-function planning_description(row, qty_row, show_exact_source = false) {
+function planning_description(row, qty_row) {
 	if (qty_row.source_process) {
-		if (show_exact_source && qty_row.source_bucket_key) {
-			return [
-				qty_row.source_grn || __("Source GRN"),
-				qty_row.source_grn_row ? __("row {0}", [qty_row.source_grn_row]) : null,
-				qty_row.source_stock_available != null
-					? __("{0} Kg available", [flt(qty_row.source_stock_available, 3)])
-					: null,
-			].filter(Boolean).join(" · ");
-		}
 		const message = `${__("Available from {0} GRNs", [qty_row.source_process])}: `
 			+ `${flt(qty_row.source_available || 0, 3)} ${__("Kg")}`;
 		return qty_row.source_shared

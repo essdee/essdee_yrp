@@ -4,14 +4,14 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from essdee_yrp import fabric_source
 from essdee_yrp.api.test_cloth_program import _ensure_item
 from essdee_yrp.api.work_order import _resolve_variant
-from essdee_yrp import fabric_source
 from essdee_yrp.fabric_source import (
 	fill_from_source_grns,
 	get_source_availability,
 	get_source_process_options,
-	validate_source_demands,
+	validate_execution_keys,
 )
 
 
@@ -60,9 +60,8 @@ class TestExactFabricSourceBuckets(TestCase):
 		],
 	)
 	@patch.object(frappe.db, "has_column", return_value=True)
-	@patch("essdee_yrp.fabric_source._legacy_source_allows_versioned_washing", return_value=False)
-	def test_legacy_pool_reserves_submitted_correction_deliverables(self, _allows_washing, _has_column, sql):
-		availability = fabric_source._get_legacy_source_availability(
+	def test_legacy_pool_reserves_submitted_correction_deliverables(self, _has_column, sql):
+		availability = get_source_availability(
 			lot="LOT-1",
 			ipd="IPD-1",
 			cloth_item="CLOTH",
@@ -74,27 +73,6 @@ class TestExactFabricSourceBuckets(TestCase):
 
 		self.assertIn("YRP Work Order Correction", sql.call_args_list[2].args[0])
 		self.assertEqual(availability["net"], {"CLOTH-32": 5})
-
-	@patch.object(frappe.db, "sql", side_effect=[[], [], []])
-	@patch.object(frappe.db, "has_column", return_value=True)
-	@patch("essdee_yrp.fabric_source._legacy_source_allows_versioned_washing", return_value=False)
-	def test_legacy_pool_excludes_versioned_source_receipts(
-		self, _allows_washing, _has_column, sql
-	):
-		fabric_source._get_legacy_source_availability(
-			lot="LOT-1",
-			ipd="IPD-1",
-			cloth_item="CLOTH",
-			source_process="Knitting",
-			source_step="0::Knitting",
-			current_process="Dyeing",
-			current_work_order="LEGACY-WO",
-		)
-
-		self.assertIn("cloth_execution_version", sql.call_args_list[0].args[0])
-		self.assertIn("= 0", sql.call_args_list[0].args[0])
-		self.assertIn("cloth_execution_version", sql.call_args_list[1].args[0])
-		self.assertIn("= 0", sql.call_args_list[1].args[0])
 
 	@patch.object(frappe.db, "add_index")
 	def test_exact_source_consumption_query_has_targeted_index(self, add_index):
@@ -160,26 +138,6 @@ class TestExactFabricSourceBuckets(TestCase):
 			["BATCH-A", "BATCH-B"],
 		)
 		self.assertTrue(all(row["received_type"] == "Accepted" for row in buckets))
-
-	def test_source_receipts_are_classified_as_exact_legacy_or_mixed(self):
-		exact = self._receipt("EXACT", 10)
-		legacy = self._receipt(
-			"LEGACY", 10, cloth_execution_version=0, additional_parameters={}
-		)
-		rejected = self._receipt("REJECTED", 10, received_type="Rejected")
-
-		self.assertEqual(
-			fabric_source._classify_source_receipts([exact, rejected], "Accepted"),
-			"exact",
-		)
-		self.assertEqual(
-			fabric_source._classify_source_receipts([legacy], "Accepted"),
-			"legacy",
-		)
-		self.assertEqual(
-			fabric_source._classify_source_receipts([exact, legacy], "Accepted"),
-			"mixed",
-		)
 
 	@patch.object(frappe.db, "get_single_value", return_value="Accepted")
 	@patch.object(frappe.db, "sql")
@@ -346,7 +304,7 @@ class TestExactFabricSourceBuckets(TestCase):
 		sql.side_effect = reads
 		pool = fabric_source.prepare_source_pool("LOT-1", "IPD-1", "Knitting")
 
-		self.assertEqual(pool["source_mode"], "exact")
+		self.assertEqual([row.source_grn_item for row in pool["rows"]], ["ACCEPTED"])
 
 	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
 	def test_submitted_exact_usage_requires_persisted_source_bucket_key(self, _factor):
@@ -368,92 +326,6 @@ class TestExactFabricSourceBuckets(TestCase):
 				dimension_fields=["lot", "received_type"],
 				physical_knitting_source=True,
 			)
-
-	@patch("essdee_yrp.fabric_substitution.resolve_process_conversion", side_effect=lambda _i, **k: k["projected_item"])
-	@patch("essdee_yrp.api.work_order._variant_attrs", return_value={"Dia": "32", "Colour": "Red"})
-	@patch(
-		"essdee_yrp.api.work_order._resolve_variant",
-		side_effect=lambda _item, attrs: "CLOTH-32-RED" if attrs.get("Dia") == "32" else "CLOTH-36-RED",
-	)
-	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
-	def test_factor_targets_do_not_reuse_one_grn_row_across_routes(
-		self, _factor, _resolve, _attrs, _conversion
-	):
-		rows = [
-			{
-				"key": key,
-				"matrix_key": key,
-				"input_specs": [
-					{
-						"item": "CLOTH",
-						"attrs": {"Dia": "36", "Colour": "Grey"},
-						"qty": 1,
-						"uom": "Kg",
-					}
-				],
-				"output_item": "CLOTH",
-				"output_qty": 1,
-				"out_attrs": {"Dia": "36", "Colour": "Red"},
-			}
-			for key in ("ROUTE-RED-1", "ROUTE-RED-2")
-		]
-		bucket = {
-			"key": "SOURCE-1",
-			"source_grn": "GRN-1",
-			"source_grn_item": "ROW-1",
-			"item_variant": "CLOTH-32-GREY",
-			"available_stock_qty": 100,
-			"received_stock_qty": 100,
-		}
-		targets = {
-			("ROUTE-RED-1", "CLOTH-32-GREY"): 60,
-			("ROUTE-RED-2", "CLOTH-32-GREY"): 60,
-		}
-
-		fabric_source._project_receipt_buckets(
-			rows,
-			[bucket],
-			{
-				"CLOTH-32-GREY": {
-					"item": "CLOTH",
-					"attrs": {"Dia": "32", "Colour": "Grey"},
-				}
-			},
-			route_targets=targets,
-		)
-
-		self.assertEqual([row["prefill"] for row in rows], [60, 40])
-		self.assertEqual(sum(row["prefill"] for row in rows), 100)
-
-	@patch(
-		"essdee_yrp.fabric_substitution.get_actual_dia_factors",
-		return_value=[{"actual_item": "CLOTH-19-GREY", "factor": 0.091463}],
-	)
-	@patch("essdee_yrp.api.work_order._resolve_variant", return_value="CLOTH-19-GREY")
-	@patch("essdee_yrp.fabric_source.frappe.get_doc")
-	def test_factor_targets_scale_the_route_program_used_by_the_factors(
-		self, get_doc, _resolve, _factors
-	):
-		get_doc.return_value = frappe._dict(
-			lot_fabric_programs=[
-				frappe._dict(cloth_item="CLOTH", reference_item_variant="ROUTE-19", weight=328),
-				frappe._dict(cloth_item="OTHER", reference_item_variant="ROUTE-19", weight=50),
-			]
-		)
-		rows = [
-			{
-				"matrix_key": "DYEING-19",
-				"reference_item_variant": "ROUTE-19",
-				"plan": 327.6,
-				"input_specs": [{"item": "CLOTH", "attrs": {"Dia": "19"}, "qty": 1}],
-			}
-		]
-
-		targets = fabric_source._knitting_factor_targets(
-			rows, "LOT-1", frappe._dict(name="IPD-1", item="CLOTH")
-		)
-
-		self.assertEqual(targets, {("DYEING-19", "CLOTH-19-GREY"): 30})
 
 	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
 	def test_fully_exhausted_historical_rows_are_hidden(self, _factor):
@@ -544,148 +416,6 @@ class TestExactFabricSourceBuckets(TestCase):
 		self.assertEqual(dyeing, {"Dia": "32", "Colour": "Red", "GSM": "180"})
 		self.assertEqual(washing, dyeing)
 
-	@patch("essdee_yrp.fabric_substitution.resolve_process_conversion", side_effect=lambda _i, **k: k["projected_item"])
-	@patch("essdee_yrp.api.work_order._variant_attrs", return_value={"Dia": "32", "Colour": "Red"})
-	@patch("essdee_yrp.api.work_order._resolve_variant", return_value="CLOTH-32-RED")
-	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
-	def test_explicit_route_bucket_does_not_also_project_to_blank_route(
-		self, _factor, _resolve, _attrs, _conversion
-	):
-		base = {
-			"matrix_key": "ROUTE",
-			"input_specs": [
-				{
-					"item": "CLOTH",
-					"attrs": {"Dia": "32", "Colour": "Red"},
-					"qty": 1,
-					"uom": "Kg",
-				}
-			],
-			"output_item": "CLOTH",
-			"output_qty": 1,
-			"out_attrs": {"Dia": "32", "Colour": "Red"},
-		}
-		rows = [
-			{**base, "key": "EXPLICIT", "reference_item_variant": "FINAL-RED"},
-			{**base, "key": "BLANK", "matrix_key": "BLANK", "reference_item_variant": None},
-		]
-		bucket = {
-			"key": "SOURCE",
-			"source_grn": "GRN-1",
-			"source_grn_item": "ROW-1",
-			"item_variant": "CLOTH-32-RED",
-			"reference_item_variant": "FINAL-RED",
-			"available_stock_qty": 10,
-			"received_stock_qty": 10,
-		}
-
-		fabric_source._project_receipt_buckets(
-			rows,
-			[bucket],
-			{
-				"CLOTH-32-RED": {
-					"item": "CLOTH",
-					"attrs": {"Dia": "32", "Colour": "Red"},
-				}
-			},
-		)
-
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0]["matrix_key"], "ROUTE")
-
-	@patch("essdee_yrp.fabric_substitution.resolve_process_conversion", side_effect=lambda _i, **k: k["projected_item"])
-	@patch("essdee_yrp.api.work_order._variant_attrs", return_value={"Dia": "32", "Colour": "Red"})
-	@patch("essdee_yrp.api.work_order._resolve_variant", return_value="CLOTH-32-RED")
-	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
-	def test_popup_prefill_rounds_down_without_overconsuming_source(
-		self, _factor, _resolve, _attrs, _conversion
-	):
-		rows = [{
-			"key": "ROUTE",
-			"matrix_key": "ROUTE",
-			"input_specs": [{
-				"item": "CLOTH",
-				"attrs": {"Dia": "32", "Colour": "Grey"},
-				"qty": 1.07,
-				"uom": "Kg",
-			}],
-			"output_item": "CLOTH",
-			"output_qty": 1,
-			"out_attrs": {"Dia": "32", "Colour": "Red"},
-		}]
-		bucket = {
-			"key": "SOURCE",
-			"source_grn": "GRN-1",
-			"source_grn_item": "ROW-1",
-			"item_variant": "CLOTH-32-GREY",
-			"available_stock_qty": 100,
-			"received_stock_qty": 100,
-		}
-
-		fabric_source._project_receipt_buckets(
-			rows,
-			[bucket],
-			{"CLOTH-32-GREY": {"item": "CLOTH", "attrs": {"Dia": "32", "Colour": "Grey"}}},
-		)
-
-		self.assertEqual(rows[0]["prefill"], 93.457)
-		self.assertLessEqual(rows[0]["prefill"] * 1.07, 100)
-
-	@patch("essdee_yrp.fabric_substitution.resolve_process_conversion", side_effect=lambda _i, **k: k["projected_item"])
-	@patch("essdee_yrp.api.work_order._variant_attrs", return_value={"Dia": "14.5 Dia", "Colour": "White"})
-	@patch("essdee_yrp.api.work_order._resolve_variant", return_value="CLOTH-14.5-WHITE")
-	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
-	@patch("essdee_yrp.fabric_source.get_dia_attribute", return_value="Dia")
-	def test_actual_dia_row_is_labelled_with_its_actual_dia(
-		self, _dia, _factor, _resolve, _attrs, _conversion
-	):
-		rows = [{
-			"key": "ROUTE",
-			"matrix_key": "ROUTE",
-			"label": "14 Dia: Greige → White",
-			"row_label": "14 Dia",
-			"input_specs": [{
-				"item": "CLOTH",
-				"attrs": {"Dia": "14 Dia", "Colour": "Greige"},
-				"qty": 1,
-				"uom": "Kg",
-			}],
-			"output_item": "CLOTH",
-			"output_qty": 1,
-			"out_attrs": {"Dia": "14 Dia", "Colour": "White"},
-		}]
-		buckets = [
-			{
-				"key": key,
-				"source_grn": "GRN-1",
-				"source_grn_item": key,
-				"item_variant": variant,
-				"available_stock_qty": 10,
-				"received_stock_qty": 10,
-			}
-			for key, variant in (("ROW-1", "CLOTH-14-GREIGE"), ("ROW-2", "CLOTH-14.5-GREIGE"))
-		]
-
-		fabric_source._project_receipt_buckets(
-			rows,
-			buckets,
-			{
-				"CLOTH-14-GREIGE": {"item": "CLOTH", "attrs": {"Dia": "14 Dia", "Colour": "Greige"}},
-				"CLOTH-14.5-GREIGE": {"item": "CLOTH", "attrs": {"Dia": "14.5 Dia", "Colour": "Greige"}},
-			},
-		)
-
-		self.assertEqual(
-			[(row["label"], row["row_label"]) for row in rows],
-			[
-				("14 Dia: Greige → White", "14 Dia"),
-				(
-					"14.5 Dia (actual, for 14 Dia): Greige → White",
-					"14.5 Dia (actual, for 14 Dia)",
-				),
-			],
-		)
-
 	def test_source_pool_rejects_changed_item_or_dimension(self):
 		bucket = {
 			"source_grn": "GRN-1",
@@ -724,91 +454,6 @@ class TestExactFabricSourceBuckets(TestCase):
 				fabric_source._validate_source_bucket_identity(
 					row, bucket, ["lot", "received_type"]
 				)
-
-	@patch("essdee_yrp.fabric_source._get_legacy_source_availability")
-	@patch("essdee_yrp.fabric_source.is_versioned_cloth_work_order", return_value=False)
-	def test_legacy_availability_response_is_unchanged(self, _is_versioned, legacy):
-		legacy.return_value = {
-			"received": {"CLOTH": 10},
-			"reserved": {"CLOTH": 3},
-			"net": {"CLOTH": 7},
-		}
-		result = get_source_availability(
-			lot="LOT-1",
-			ipd="IPD-1",
-			cloth_item="CLOTH",
-			source_process="Knitting",
-			source_step="0::Knitting",
-			current_process="Dyeing",
-			current_work_order="LEGACY-WO",
-		)
-
-		self.assertEqual(result, legacy.return_value)
-
-	@patch("essdee_yrp.fabric_source._get_legacy_source_availability")
-	@patch("essdee_yrp.fabric_source.prepare_source_pool")
-	@patch("essdee_yrp.fabric_source._uses_exact_source_pool", return_value=True)
-	def test_new_versioned_work_order_can_preview_all_legacy_source(
-		self, _uses_exact, prepare, legacy
-	):
-		prepare.return_value = {"source_mode": "legacy"}
-		legacy.return_value = {
-			"received": {"CLOTH": 10},
-			"reserved": {},
-			"net": {"CLOTH": 10},
-		}
-
-		result = get_source_availability(
-			lot="LOT-1",
-			ipd="IPD-1",
-			cloth_item="CLOTH",
-			source_process="Knitting",
-			source_step="0::Knitting",
-			current_process="Dyeing",
-			current_work_order="NEW-WO",
-		)
-
-		self.assertEqual(result["source_mode"], "legacy")
-		self.assertEqual(result["net"], {"CLOTH": 10})
-
-	@patch("essdee_yrp.fabric_source._get_legacy_source_availability")
-	@patch("essdee_yrp.fabric_source.prepare_source_pool")
-	@patch("essdee_yrp.fabric_source._uses_exact_source_pool", return_value=True)
-	def test_mixed_history_exposes_exact_and_legacy_pools_separately(
-		self, _uses_exact, prepare, legacy
-	):
-		prepare.return_value = {
-			"source_mode": "mixed",
-			"default_received_type": "Accepted",
-			"buckets": {"SOURCE": {
-				"key": "SOURCE",
-				"item_variant": "CLOTH-EXACT",
-				"received_stock_qty": 8,
-				"reserved_stock_qty": 0,
-				"available_stock_qty": 8,
-			}},
-		}
-		legacy.return_value = {
-			"received": {"CLOTH-LEGACY": 5},
-			"reserved": {},
-			"net": {"CLOTH-LEGACY": 5},
-		}
-
-		result = get_source_availability(
-			lot="LOT-1",
-			ipd="IPD-1",
-			cloth_item="CLOTH",
-			source_process="Knitting",
-			source_step="0::Knitting",
-			current_process="Dyeing",
-			current_work_order="NEW-WO",
-		)
-
-		self.assertEqual(result["source_mode"], "mixed")
-		self.assertEqual(result["net"], {"CLOTH-EXACT": 8.0})
-		self.assertEqual(
-			result["legacy_availability"]["net"], {"CLOTH-LEGACY": 5}
-		)
 
 	@patch("essdee_yrp.fabric_source._conversion_factor", return_value=1)
 	def test_submitted_rework_usage_does_not_poison_exact_bucket(self, _factor):
@@ -849,156 +494,6 @@ class TestExactFabricSourceBuckets(TestCase):
 		self.assertIn("ORDER BY name", query)
 		self.assertIn("FOR UPDATE", query)
 		self.assertTrue(rows[0].is_rework)
-
-	@patch("essdee_yrp.fabric_source.prepare_source_pool")
-	@patch("essdee_yrp.fabric_source.get_source_process_options", return_value=[{"value": "0::Knitting", "process_name": "Knitting"}])
-	@patch.object(frappe, "get_cached_doc", return_value=frappe._dict(name="IPD-1", item="CLOTH"))
-	def test_uncalculated_versioned_draft_does_not_lock_or_require_source(
-		self, _get_cached_doc, _options, prepare
-	):
-		work_order = frappe._dict(
-			name="WO-NEW",
-			docstatus=0,
-			is_rework=0,
-			cloth_execution_version=1,
-			lot="LOT-1",
-			production_detail="IPD-1",
-			process_name="Dyeing",
-			deliverables=[],
-			receivables=[],
-		)
-
-		fabric_source.validate_work_order_source_allocations(work_order)
-
-		prepare.assert_not_called()
-
-	@patch("essdee_yrp.fabric_source.get_source_process_options")
-	def test_versioned_source_must_be_immediate_predecessor(self, options):
-		options.return_value = [
-			{"value": "1::Dyeing", "process_name": "Dyeing"},
-			{"value": "0::Knitting", "process_name": "Knitting"},
-		]
-		with self.assertRaisesRegex(frappe.ValidationError, "immediate predecessor"):
-			fabric_source._require_immediate_source(
-				frappe._dict(name="IPD-1"),
-				"Washing",
-				{"value": "0::Knitting", "process_name": "Knitting"},
-			)
-
-	@patch("essdee_yrp.fabric_source._legacy_source_allows_versioned_washing", return_value=True)
-	@patch.object(frappe.db, "sql", side_effect=[[], [], []])
-	@patch.object(frappe.db, "has_column", return_value=True)
-	def test_legacy_process_after_washing_can_still_read_washing_receipts(
-		self, _has_column, sql, _allows_washing
-	):
-		fabric_source._get_legacy_source_availability(
-			lot="LOT-1",
-			ipd="IPD-1",
-			cloth_item="CLOTH",
-			source_process="Washing",
-			source_step="2::Washing",
-			current_process="Compacting",
-			current_work_order="LEGACY-COMPACTING",
-		)
-
-		self.assertNotIn("source_wo.cloth_execution_version", sql.call_args_list[0].args[0])
-
-	def test_version_zero_work_order_rejects_keyed_source_rows(self):
-		work_order = frappe._dict(
-			docstatus=0,
-			is_rework=0,
-			cloth_execution_version=0,
-			deliverables=[frappe._dict(
-				item_variant="CLOTH-32-GREY",
-				qty=1,
-				additional_parameters={"source_bucket_key": "SOURCE"},
-			)],
-			receivables=[],
-		)
-		with self.assertRaisesRegex(frappe.ValidationError, "legacy Work Order"):
-			fabric_source.validate_work_order_source_allocations(work_order)
-
-	@patch("essdee_yrp.fabric_source._item_belongs_to_template", side_effect=lambda item, template: item.startswith("CLOTH"))
-	@patch("essdee_yrp.fabric_source.prepare_source_pool")
-	@patch("essdee_yrp.fabric_source.resolve_source_process")
-	@patch("essdee_yrp.fabric_source.get_source_process_options")
-	@patch.object(frappe, "get_cached_doc")
-	def test_validator_ignores_bom_consumables_and_binds_key_to_route(
-		self, get_cached_doc, options, resolve, prepare, _belongs
-	):
-		get_cached_doc.return_value = frappe._dict(name="IPD-1", item="CLOTH")
-		options.return_value = [{"value": "0::Knitting", "process_name": "Knitting"}]
-		resolve.return_value = {"value": "0::Knitting", "process_name": "Knitting"}
-		bucket = {
-			"key": "SOURCE",
-			"source_grn": "GRN-1",
-			"source_grn_item": "ROW-1",
-			"item_variant": "CLOTH-32-GREY",
-			"reference_item_variant": "ROUTE-ITEM",
-			"received_stock_qty": 10,
-			"available_stock_qty": 10,
-			"remaining_stock_qty": 10,
-			"stock_dimensions": {},
-		}
-		prepare.return_value = {
-			"source_mode": "exact",
-			"dimension_fields": [],
-			"buckets": {"SOURCE": bucket},
-		}
-		execution_key = fabric_source._execution_key("SOURCE", "MATRIX", "ROUTE-ITEM")
-		parameters = {
-			"fabric_execution_key": execution_key,
-			"matrix_key": "MATRIX",
-			"source_bucket_key": "SOURCE",
-		}
-		work_order = frappe._dict(
-			name="WO-1",
-			docstatus=0,
-			is_rework=0,
-			cloth_execution_version=1,
-			lot="LOT-1",
-			production_detail="IPD-1",
-			process_name="Dyeing",
-			fabric_source_process="Knitting",
-			fabric_source_process_step="0::Knitting",
-			deliverables=[
-				frappe._dict(
-					item_variant="CLOTH-32-GREY",
-					qty=10,
-					uom="Kg",
-					is_calculated=1,
-					source_grn="GRN-1",
-					source_grn_item="ROW-1",
-					additional_parameters=parameters,
-				),
-				frappe._dict(
-					item_variant="DYE-CHEMICAL",
-					qty=1,
-					uom="Kg",
-					is_calculated=1,
-				),
-			],
-			receivables=[frappe._dict(
-				item_variant="CLOTH-32-RED",
-				qty=10,
-				is_calculated=1,
-				additional_parameters=parameters,
-			)],
-		)
-		with patch("essdee_yrp.fabric_source._conversion_factor", return_value=1):
-			fabric_source.validate_work_order_source_allocations(work_order)
-
-		work_order.deliverables[0].additional_parameters = {
-			**parameters,
-			"fabric_execution_key": "fabric-wrong-route",
-		}
-		bucket["remaining_stock_qty"] = 10
-		with (
-			patch("essdee_yrp.fabric_source._conversion_factor", return_value=1),
-			self.assertRaisesRegex(frappe.ValidationError, "route identity"),
-		):
-			fabric_source.validate_work_order_source_allocations(work_order)
-
 
 class TestFabricSourceFill(TestCase):
 	def _fill(self, rows, availability, variants):
@@ -1132,66 +627,25 @@ class TestFabricSourceFill(TestCase):
 		self.assertEqual([qty_row["matrix_key"] for qty_row in actual], ["24 Dia:Red", "24 Dia:Navy"])
 		self.assertEqual(len({qty_row["key"] for qty_row in rows}), len(rows))
 
-	@patch("essdee_yrp.fabric_source._uses_exact_source_pool", return_value=True)
-	@patch("essdee_yrp.fabric_source.resolve_source_process")
-	def test_calculate_rejects_only_a_mixed_submitted_selection(
-		self, resolve, _uses_exact
-	):
-		resolve.return_value = {"value": "0::Knitting", "process_name": "Knitting"}
-		with self.assertRaisesRegex(frappe.ValidationError, "mixed keyed and legacy"):
-			validate_source_demands(
-				[
-					{"item_variant": "CLOTH-EXACT", "qty": 1, "source_bucket_key": "SOURCE"},
-					{"item_variant": "CLOTH-LEGACY", "qty": 1},
-				],
-				lot="LOT-1",
-				ipd=frappe._dict(name="IPD-1"),
-				cloth_item="CLOTH",
-				current_process="Dyeing",
-				current_work_order="WO-NEW",
-				source_process="0::Knitting",
-			)
-
-	@patch("essdee_yrp.fabric_source.prepare_source_pool")
-	@patch("essdee_yrp.fabric_source._require_immediate_source")
-	@patch("essdee_yrp.fabric_source._uses_exact_source_pool", return_value=True)
-	@patch("essdee_yrp.fabric_source.resolve_source_process")
-	def test_calculate_uses_exact_selection_even_when_lot_history_is_mixed(
-		self, resolve, _uses_exact, _immediate, prepare
-	):
-		resolve.return_value = {"value": "0::Knitting", "process_name": "Knitting"}
-		prepare.return_value = {"source_mode": "mixed", "buckets": {}}
-
-		result = validate_source_demands(
-			[{"item_variant": "CLOTH-EXACT", "qty": 1, "source_bucket_key": "SOURCE"}],
-			lot="LOT-1",
-			ipd=frappe._dict(name="IPD-1"),
-			cloth_item="CLOTH",
-			current_process="Dyeing",
-			current_work_order="WO-NEW",
-			source_process="0::Knitting",
+class TestExecutionKeyOwnership(TestCase):
+	def _work_order(self, version, *, is_rework=0, **keys):
+		row = frappe._dict(additional_parameters=frappe.as_json(keys) if keys else None)
+		return frappe._dict(
+			cloth_execution_version=version, is_rework=is_rework, deliverables=[row], receivables=[]
 		)
 
-		self.assertEqual(result["source_mode"], "exact")
-		prepare.assert_called_once()
+	def test_item_and_lot_work_order_keeps_its_execution_contract(self):
+		validate_execution_keys(self._work_order(0))
+		validate_execution_keys(self._work_order(0, f="fabric-1"))
 
-	@patch("essdee_yrp.fabric_source.get_source_availability")
-	@patch("essdee_yrp.fabric_source.resolve_source_process")
-	def test_calculate_does_not_check_source_availability(self, resolve, availability):
-		resolve.return_value = {"value": "0::Knitting", "process_name": "Knitting"}
+	def test_source_bucket_keys_stay_on_versioned_work_orders(self):
+		validate_execution_keys(self._work_order(1, f="fabric-1", s="fabric-source-1"))
+		with self.assertRaisesRegex(frappe.ValidationError, "legacy Work Order"):
+			validate_execution_keys(self._work_order(0, f="fabric-1", s="fabric-source-1"))
 
-		result = validate_source_demands(
-			[{"item_variant": "Greige-32", "qty": 90, "uom": "Kg"}],
-			lot="LOT-1",
-			ipd=frappe._dict(name="IPD-1"),
-			cloth_item="Test Cloth",
-			current_process="Dyeing",
-			current_work_order="WO-2",
-			source_process="0::Knitting",
-		)
-
-		self.assertEqual(result["source_mode"], "legacy")
-		availability.assert_not_called()
+	def test_keyed_rows_cannot_become_rework(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Rework"):
+			validate_execution_keys(self._work_order(0, is_rework=1, f="fabric-1"))
 
 
 class TestFabricSourceTransactions(IntegrationTestCase):
@@ -1361,197 +815,40 @@ class TestFabricSourceTransactions(IntegrationTestCase):
 		)
 		self.assertEqual(available["net"], {self.variant: 120})
 
+	def test_item_and_lot_pool_counts_versioned_receipts_and_reservations(self):
+		source_grn = self._source_receipt(self.suffix, 50)
+		frappe.db.set_value("YRP Work Order", source_grn.against_id, "cloth_execution_version", 1)
+		target = self._work_order(
+			f"_Test Keyed Reserved WO {self.suffix}", "Dyeing", self.item, 1, source="Knitting"
+		)
+		frappe.db.set_value("YRP Work Order", target.name, "cloth_execution_version", 1)
+		reserved = frappe.new_doc("YRP Work Order Deliverables")
+		reserved.name = f"_Test Keyed Reserved WOD {self.suffix}"
+		reserved.parent = target.name
+		reserved.parenttype = "YRP Work Order"
+		reserved.parentfield = "deliverables"
+		reserved.item_variant = self.variant
+		reserved.qty = 20
+		reserved.uom = "Kg"
+		reserved.is_calculated = 1
+		reserved.db_insert()
+
+		available = get_source_availability(
+			lot=self.lot,
+			ipd=self.ipd,
+			cloth_item=self.item,
+			source_process="Knitting",
+			source_step="0::Knitting",
+			current_process="Dyeing",
+			current_work_order=self.current,
+		)
+
+		self.assertEqual(available["received"], {self.variant: 50})
+		self.assertEqual(available["reserved"], {self.variant: 20})
+		self.assertEqual(available["net"], {self.variant: 30})
+
 
 class TestMergedFabricSources(TestCase):
-	def test_factor_targets_prefill_each_colour_and_actual_dia_once(self):
-		rows = [
-			{
-				"key": "BLACK", "output_item": "Test Cloth", "output_qty": 1,
-				"reference_item_variant": "FINAL-BLACK",
-				"input_specs": [{
-					"item": "Test Cloth", "attrs": {"Dia": "18 Dia", "Colour": "Greige"},
-					"qty": 1,
-				}],
-				"out_attrs": {"Dia": "18 Dia", "Colour": "Black"},
-			},
-			{
-				"key": "NAVY", "output_item": "Test Cloth", "output_qty": 1,
-				"reference_item_variant": "FINAL-NAVY",
-				"input_specs": [{
-					"item": "Test Cloth", "attrs": {"Dia": "18 Dia", "Colour": "Greige"},
-					"qty": 1,
-				}],
-				"out_attrs": {"Dia": "18 Dia", "Colour": "Navy"},
-			},
-		]
-		buckets = [
-			{
-				"key": "GRNI-22::-", "item_variant": "CLOTH-22-GREIGE",
-				"available_stock_qty": 60, "received_stock_qty": 60,
-				"source_grn": "GRN-1", "source_grn_item": "GRNI-22",
-			},
-			{
-				"key": "GRNI-24::-", "item_variant": "CLOTH-24-GREIGE",
-				"available_stock_qty": 30, "received_stock_qty": 30,
-				"source_grn": "GRN-1", "source_grn_item": "GRNI-24",
-			},
-		]
-		variant_info = {
-			"CLOTH-22-GREIGE": {
-				"item": "Test Cloth", "attrs": {"Dia": "22 Dia", "Colour": "Greige"},
-			},
-			"CLOTH-24-GREIGE": {
-				"item": "Test Cloth", "attrs": {"Dia": "24 Dia", "Colour": "Greige"},
-			},
-		}
-		targets = {
-			("BLACK", "CLOTH-22-GREIGE"): 24,
-			("BLACK", "CLOTH-24-GREIGE"): 12,
-			("NAVY", "CLOTH-22-GREIGE"): 36,
-			("NAVY", "CLOTH-24-GREIGE"): 18,
-		}
-
-		def resolve(_item, attrs):
-			return f"{attrs.get('Dia')}-{attrs.get('Colour')}"
-
-		def attrs(variant):
-			dia, colour = variant.split("-", 1)
-			return {"Dia": dia, "Colour": colour}
-
-		with (
-			patch("essdee_yrp.api.work_order._resolve_variant", side_effect=resolve),
-			patch("essdee_yrp.api.work_order._variant_attrs", side_effect=attrs),
-			patch("essdee_yrp.fabric_source._conversion_factor", return_value=1),
-			patch("essdee_yrp.fabric_source.get_dia_attribute", return_value="Dia"),
-		):
-			unmatched = fabric_source._project_receipt_buckets(
-				rows, buckets, variant_info, route_targets=targets
-			)
-
-		self.assertEqual(unmatched, [])
-		self.assertTrue(all(row["source_stock_available"] > 0 for row in rows))
-		self.assertTrue(all(row["source_stock_per_output"] > 0 for row in rows))
-		self.assertEqual(
-			{
-				(row["matrix_key"], row["source_item_variant"]): row["prefill"]
-				for row in rows
-			},
-			{
-				("BLACK", "CLOTH-22-GREIGE"): 24,
-				("BLACK", "CLOTH-24-GREIGE"): 12,
-				("NAVY", "CLOTH-22-GREIGE"): 36,
-				("NAVY", "CLOTH-24-GREIGE"): 18,
-			},
-		)
-
-
-	def test_factor_targets_do_not_reuse_one_exact_grn_row_across_routes(self):
-		rows = [
-			{
-				"key": "NAVY", "output_item": "Test Cloth", "output_qty": 1,
-				"input_specs": [{
-					"item": "Test Cloth",
-					"attrs": {"Dia": "26 Dia", "Colour": "Greige"},
-					"qty": 1,
-				}],
-				"out_attrs": {"Dia": "26 Dia", "Colour": "Navy"},
-			},
-			{
-				"key": "GREY", "output_item": "Test Cloth", "output_qty": 1,
-				"input_specs": [{
-					"item": "Test Cloth",
-					"attrs": {"Dia": "26 Dia", "Colour": "Greige"},
-					"qty": 1,
-				}],
-				"out_attrs": {"Dia": "26 Dia", "Colour": "Grey"},
-			},
-		]
-		buckets = [
-			{
-				"key": "GRNI-1::-", "item_variant": "CLOTH-30-GREIGE",
-				"available_stock_qty": 10, "received_stock_qty": 10,
-				"source_grn": "GRN-1", "source_grn_item": "GRNI-1",
-			},
-			{
-				"key": "GRNI-2::-", "item_variant": "CLOTH-30-GREIGE",
-				"available_stock_qty": 20, "received_stock_qty": 20,
-				"source_grn": "GRN-2", "source_grn_item": "GRNI-2",
-			},
-		]
-		variant_info = {
-			"CLOTH-30-GREIGE": {
-				"item": "Test Cloth",
-				"attrs": {"Dia": "30 Dia", "Colour": "Greige"},
-			},
-		}
-		targets = {
-			("NAVY", "CLOTH-30-GREIGE"): 18,
-			("GREY", "CLOTH-30-GREIGE"): 12,
-		}
-
-		def resolve(_item, attrs):
-			return f"{attrs.get('Dia')}-{attrs.get('Colour')}"
-
-		def attrs(variant):
-			dia, colour = variant.split("-", 1)
-			return {"Dia": dia, "Colour": colour}
-
-		with (
-			patch("essdee_yrp.api.work_order._resolve_variant", side_effect=resolve),
-			patch("essdee_yrp.api.work_order._variant_attrs", side_effect=attrs),
-			patch("essdee_yrp.fabric_source._conversion_factor", return_value=1),
-			patch("essdee_yrp.fabric_source.get_dia_attribute", return_value="Dia"),
-		):
-			unmatched = fabric_source._project_receipt_buckets(
-				rows, buckets, variant_info, route_targets=targets
-			)
-
-		self.assertEqual(unmatched, [])
-		self.assertEqual(len(rows), 3)
-		source_totals = {}
-		route_totals = {}
-		for row in rows:
-			source_totals[row["source_grn_item"]] = (
-				source_totals.get(row["source_grn_item"], 0) + row["prefill"]
-			)
-			route_totals[row["matrix_key"]] = (
-				route_totals.get(row["matrix_key"], 0) + row["prefill"]
-			)
-		self.assertEqual(source_totals, {"GRNI-1": 10, "GRNI-2": 20})
-		self.assertEqual(route_totals, {"NAVY": 18, "GREY": 12})
-
-
-	def test_source_breakdown_hides_fully_exhausted_historical_rows(self):
-		buckets = [
-			{
-				"key": "OLD-GRN-ITEM::-",
-				"source_grn": "OLD-GRN",
-				"received_stock_qty": 5,
-				"reserved_stock_qty": 5,
-				"available_stock_qty": 0,
-			},
-			{
-				"key": "MIN-PRECISION-GRN-ITEM::-",
-				"source_grn": "MIN-PRECISION-GRN",
-				"received_stock_qty": 0.001,
-				"reserved_stock_qty": 0,
-				"available_stock_qty": 0.001,
-			},
-			{
-				"key": "ACTIVE-GRN-ITEM::-",
-				"source_grn": "ACTIVE-GRN",
-				"received_stock_qty": 9,
-				"reserved_stock_qty": 4,
-				"available_stock_qty": 5,
-			},
-		]
-
-		self.assertEqual(
-			[row["key"] for row in fabric_source._source_breakdown(buckets)],
-			["MIN-PRECISION-GRN-ITEM::-", "ACTIVE-GRN-ITEM::-"],
-		)
-
-
 	def test_compatible_multi_fabric_source_summaries_are_combined(self):
 		from essdee_yrp.api.work_order import _merge_source_context
 
@@ -1562,7 +859,6 @@ class TestMergedFabricSources(TestCase):
 				"received": 10,
 				"reserved": 2,
 				"available": 8,
-				"sources": [{"key": "GRNI-1::-"}],
 				"unmatched": ["Variant A"],
 			},
 			{
@@ -1571,7 +867,6 @@ class TestMergedFabricSources(TestCase):
 				"received": 20,
 				"reserved": 5,
 				"available": 15,
-				"sources": [{"key": "GRNI-2::-"}],
 				"unmatched": ["Variant A", "Variant B"],
 			},
 		)
@@ -1579,12 +874,7 @@ class TestMergedFabricSources(TestCase):
 		self.assertEqual(merged["received"], 30)
 		self.assertEqual(merged["reserved"], 7)
 		self.assertEqual(merged["available"], 23)
-		self.assertEqual(
-			[source["key"] for source in merged["sources"]],
-			["GRNI-1::-", "GRNI-2::-"],
-		)
 		self.assertEqual(merged["unmatched"], ["Variant A", "Variant B"])
-
 
 	def test_incompatible_multi_fabric_source_steps_are_rejected(self):
 		from essdee_yrp.api.work_order import _merge_source_context
@@ -1597,7 +887,6 @@ class TestMergedFabricSources(TestCase):
 				{"value": "1::Knitting"},
 			)
 
-
 	def test_multi_fabric_merge_is_unavailable_when_either_fabric_has_no_stock(self):
 		from essdee_yrp.api.work_order import _merge_source_context
 
@@ -1606,7 +895,6 @@ class TestMergedFabricSources(TestCase):
 			"received": 10,
 			"reserved": 2,
 			"available": 8,
-			"sources": [{"key": "GRNI-1::-"}],
 		}
 		unavailable = {
 			"value": "0::Knitting",
@@ -1614,7 +902,6 @@ class TestMergedFabricSources(TestCase):
 			"reserved": 0,
 			"available": 0,
 			"unavailable": True,
-			"sources": [],
 		}
 
 		for first, second in (
@@ -1625,118 +912,3 @@ class TestMergedFabricSources(TestCase):
 				merged = _merge_source_context(first, second)
 				self.assertTrue(merged["unavailable"])
 				self.assertEqual(merged["available"], 8)
-
-
-def _cloth_row(key, dia, in_colour, out_colour):
-	return {
-		"key": key,
-		"matrix_key": key,
-		"label": f"{dia}: {in_colour} → {out_colour}",
-		"output_item": "CLOTH",
-		"output_qty": 1,
-		"input_specs": [{
-			"item": "CLOTH",
-			"attrs": {"Dia": dia, "Colour": in_colour},
-			"qty": 1,
-			"uom": "Kg",
-		}],
-		"out_attrs": {"Dia": dia, "Colour": out_colour},
-	}
-
-
-def _cloth_bucket(variant, qty):
-	return {
-		"key": f"SRC-{variant}",
-		"source_grn": "GRN-1",
-		"source_grn_item": f"GRNI-{variant}",
-		"item_variant": variant,
-		"available_stock_qty": qty,
-		"received_stock_qty": qty,
-	}
-
-
-def _cloth_info(*variants):
-	return {
-		variant: {
-			"item": "CLOTH",
-			"attrs": {"Dia": variant.split("|")[0], "Colour": variant.split("|")[1]},
-		}
-		for variant in variants
-	}
-
-
-class TestActualDiaConversionRouting(TestCase):
-	"""A dia-variance bucket only feeds the planned rows its Lot conversion allows."""
-
-	def _project(self, rows, buckets, info, index):
-		def resolve(_item, attrs):
-			return f"{attrs.get('Dia')}|{attrs.get('Colour')}"
-
-		def attrs(variant):
-			dia, colour = variant.split("|")
-			return {"Dia": dia, "Colour": colour}
-
-		with (
-			patch("essdee_yrp.api.work_order._resolve_variant", side_effect=resolve),
-			patch("essdee_yrp.api.work_order._variant_attrs", side_effect=attrs),
-			patch("essdee_yrp.fabric_source._conversion_factor", return_value=1),
-			patch("essdee_yrp.fabric_source.get_dia_attribute", return_value="Dia"),
-		):
-			return fabric_source._project_receipt_buckets(
-				rows, buckets, info, conversion_index=index
-			)
-
-	def test_identity_process_keeps_each_received_dia(self):
-		rows = [
-			_cloth_row("identity:0", "26 Dia", "Black", "Black"),
-			_cloth_row("identity:1", "32 Dia", "Black", "Black"),
-		]
-		buckets = [
-			_cloth_bucket("26 Dia|Black", 1.1),
-			_cloth_bucket("30 Dia|Black", 1.0),
-			_cloth_bucket("32 Dia|Black", 7.0),
-		]
-		index = {
-			("", "26 Dia|Black"): {"26 Dia|Black": 1.1},
-			("", "32 Dia|Black"): {"30 Dia|Black": 1.0, "32 Dia|Black": 7.0},
-		}
-
-		unmatched = self._project(
-			rows, buckets, _cloth_info("26 Dia|Black", "30 Dia|Black", "32 Dia|Black"), index
-		)
-
-		self.assertEqual(unmatched, [])
-		self.assertEqual(
-			[
-				(row["matrix_key"], row["source_item_variant"], row["projected_item_variant"], row["prefill"])
-				for row in rows
-			],
-			[
-				("identity:0", "26 Dia|Black", "26 Dia|Black", 1.1),
-				("identity:1", "30 Dia|Black", "30 Dia|Black", 1.0),
-				("identity:1", "32 Dia|Black", "32 Dia|Black", 7.0),
-			],
-		)
-		self.assertEqual(rows[1]["label"], "30 Dia (actual, for 32 Dia): Black → Black")
-
-	def test_dyeing_actual_dia_still_projects_through_planned_row(self):
-		rows = [_cloth_row("BLACK", "32 Dia", "Greige", "Black")]
-		index = {("", "32 Dia|Black"): {"30 Dia|Black": 1.0, "32 Dia|Black": 7.0}}
-
-		unmatched = self._project(
-			rows, [_cloth_bucket("30 Dia|Greige", 1.0)], _cloth_info("30 Dia|Greige"), index
-		)
-
-		self.assertEqual(unmatched, [])
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0]["projected_item_variant"], "30 Dia|Black")
-		self.assertEqual(rows[0]["prefill"], 1.0)
-
-	def test_stale_conversion_still_fails_loudly(self):
-		rows = [_cloth_row("identity:1", "32 Dia", "Black", "Black")]
-		index = {("", "32 Dia|Black"): {"32 Dia|Black": 7.0}}
-
-		with self.assertRaisesRegex(frappe.ValidationError, "out of date"):
-			self._project(
-				rows, [_cloth_bucket("30 Dia|Black", 1.0)], _cloth_info("30 Dia|Black"), index
-			)

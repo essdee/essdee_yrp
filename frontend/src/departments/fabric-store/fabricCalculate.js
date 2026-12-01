@@ -190,9 +190,7 @@ function buildManualEntry(entry) {
 function buildEntry(entry, manual) {
 	const line = { key: entry.key, matrix_key: entry.matrix_key || entry.key, out_attrs: entry.out_attrs, qty: roundQuantity(quantity(entry.qty)) }
 	if (entry.colour) line.colour = entry.colour
-	if (entry.source_bucket_key) line.source_bucket_key = entry.source_bucket_key
 	if (entry.source_item_variant) line.source_item_variant = entry.source_item_variant
-	if (entry.source_mode) line.source_mode = entry.source_mode
 	if (manual) line.inputs = entry.inputs.map((input) => ({ key: input.key, qty: roundQuantity(quantity(input.qty)) }))
 	return line
 }
@@ -219,12 +217,6 @@ export function fabricPlanningHint(row, entry) {
 }
 
 function fabricSourceHint(entry) {
-	if (entry.source_bucket_key) {
-		const parts = [entry.source_grn || "Source GRN"]
-		if (entry.source_grn_row) parts.push(`row ${entry.source_grn_row}`)
-		if (entry.source_stock_available != null) parts.push(`${displayQuantity(entry.source_stock_available)} Kg available`)
-		return parts.join(" · ")
-	}
 	const hint = `Available from ${entry.source_process} GRNs: ${displayQuantity(entry.source_available)} Kg`
 	return entry.source_shared ? `${hint} · Shared input — allocate it across these rows` : hint
 }

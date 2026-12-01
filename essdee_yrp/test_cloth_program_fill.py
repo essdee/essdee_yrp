@@ -78,7 +78,3 @@ class TestFillFromClothProgram(TestCase):
 		program = _program("12 Dia", "Black", 46)
 		program.reference_item_variant = ""
 		self.assertEqual(_fill([row], [program]), [46])
-
-	def test_exact_grn_row_rows_keep_their_source_fill(self):
-		rows = [_qty_row("Black", "12 Dia", 274, source_bucket_key="bucket-1", prefill=30)]
-		self.assertEqual(_fill(rows, [_program("12 Dia", "Black", 46)]), [30])

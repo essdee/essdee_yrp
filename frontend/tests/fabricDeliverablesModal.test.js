@@ -31,7 +31,7 @@ async function renderPanel(row, sourceProcess = {}, hydrated = null) {
 			fabricColourError, fabricContractError, fabricContractLists, fabricEntryError, fabricEntryLabel, fabricPlanningHint, fabricYarnTotals, fabricClothTotal,
 			discardAction() {}, submit() {}, requestVisibility() {}, refreshFabricSource() {}, apply() {}, discardAndClose() {},
 			attributeText: (attrs) => Object.values(attrs || {}).join(" · "),
-			number: (value) => String(value || 0), sourcePreview: () => "",
+			number: (value) => String(value || 0),
 		},
 	}
 	const app = Vue.createSSRApp(Root)

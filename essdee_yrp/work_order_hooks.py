@@ -51,14 +51,10 @@ def validate(doc, method=None):
 		# by the hook above, after controller.before_insert had no value to stamp.
 		stamp_cloth_execution_version(doc)
 	validate_fabric_execution_immutable(doc)
-	# Draft reservations must still be current when their execution contract is
-	# saved. Submitted lifecycle updates are protected by immutability and are
-	# rechecked by the DC/GRN authority instead of trapping a valid submitted WO
-	# after another Work Order consumes later stock.
 	if int(doc.get("docstatus") or 0) == 0:
-		from essdee_yrp.fabric_source import validate_work_order_source_allocations
+		from essdee_yrp.fabric_source import validate_execution_keys
 
-		validate_work_order_source_allocations(doc)
+		validate_execution_keys(doc)
 
 
 def before_update_after_submit(doc, method=None):

@@ -52,7 +52,6 @@
 					<div v-else class="work-order-fabric-row__routes">
 						<section v-for="entry in row.entries" :key="entry.input_key" class="work-order-fabric-row__route">
 							<strong>{{ fabricEntryLabel(entry) }}</strong>
-							<small v-if="sourcePreview(entry)">{{ sourcePreview(entry) }}</small>
 							<small v-if="fabricPlanningHint(row, entry)" class="work-order-fabric-row__hint">{{ fabricPlanningHint(row, entry) }}</small>
 							<div class="work-order-fabric-row__quantities">
 								<label>
@@ -374,11 +373,6 @@ function hydrateGarmentMatrix(context) {
 function setAllGarmentRows(selected) { for (const row of garmentMatrixRows.value) row.selected = selected }
 function garmentRowTotal(row) { if (!row.selected) return 0; return garmentPrimaryValues.value.reduce((total, value) => total + Number(row.values?.[value]?.qty || 0), 0) }
 function garmentColumnTotal(value) { return garmentMatrixRows.value.reduce((total, row) => total + (row.selected ? Number(row.values?.[value]?.qty || 0) : 0), 0) }
-function sourcePreview(entry) {
-	if (!entry.source_grn && !entry.source_stock_available && !entry.source_shared) return ""
-	const demand = Number(entry.qty || 0) * Number(entry.source_stock_per_output || 1)
-	return `${entry.source_grn || "Shared source"} · Required ${number(demand)} · Available ${number(entry.source_stock_available)}${entry.source_shared ? " · Shared availability: allocate across rows" : ""}`
-}
 function attributeText(attributes) { return Object.entries(attributes || {}).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "").map(([key, value]) => `${key}: ${value}`).join(" · ") || "—" }
 function reworkContext(row) { return [...new Set([row.role, row.received_type, ...Object.values(row.dimensions || {})].filter(Boolean))].join(" · ") || "—" }
 function primaryValues(group) { return group.primary_attribute_values?.length ? group.primary_attribute_values : ["default"] }

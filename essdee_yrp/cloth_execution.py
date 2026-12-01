@@ -1,7 +1,6 @@
 """Version boundary and qualification helpers for the P0 cloth execution flow."""
 
 import frappe
-from frappe import _
 from frappe.utils import cint
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import (
@@ -58,7 +57,7 @@ def _is_colour_dyeing_step(step, default_dyeing_process):
 
 
 def stamp_cloth_execution_version(doc, method=None):
-	"""Stamp only newly inserted Work Orders in the supported route prefix."""
+	"""Stamp new Default Knitting Work Orders; later processes use item + lot stock."""
 	del method
 	if (
 		cint(doc.get("cloth_execution_version"))
@@ -68,7 +67,7 @@ def stamp_cloth_execution_version(doc, method=None):
 		return
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", doc.production_detail)
 	route = get_supported_execution_route(ipd)
-	if route and doc.get("process_name") in {row["process_name"] for row in route.values()}:
+	if route and doc.get("process_name") == route["knitting"]["process_name"]:
 		doc.cloth_execution_version = CLOTH_EXECUTION_VERSION
 
 
@@ -101,32 +100,6 @@ def get_row_execution_parameters(row):
 
 def has_fabric_execution_key(row):
 	return bool(get_row_execution_parameters(row).get("fabric_execution_key"))
-
-
-def resolve_downstream_execution_version(work_order, source_rows, *, first_calculation):
-	"""Close the legacy/versioned boundary before writing calculated rows."""
-	version = cint(work_order.get("cloth_execution_version"))
-	keyed = [has_fabric_execution_key(row) for row in (source_rows or [])]
-	if not version:
-		if any(keyed):
-			frappe.throw(
-				_("A legacy Work Order cannot consume a versioned cloth execution source.")
-			)
-		return 0
-	if not keyed:
-		return version
-	if any(keyed) and not all(keyed):
-		frappe.throw(
-			_("Cloth source selection cannot contain mixed keyed and legacy rows.")
-		)
-	if all(keyed):
-		return CLOTH_EXECUTION_VERSION
-	if first_calculation:
-		work_order.cloth_execution_version = 0
-		return 0
-	frappe.throw(
-		_("A versioned Work Order cannot be recalculated from legacy cloth sources.")
-	)
 
 
 def is_versioned_cloth_work_order(doc_or_name):

@@ -382,6 +382,39 @@ class TestExactSourceDeliveryChallanConcurrency(FrappeTestCase):
 		finally:
 			self._cleanup_fixture(fixture)
 
+	def test_existing_keyed_dc_ignores_new_item_and_lot_work_orders(self):
+		fixture = self._insert_fixture(quantities=(6,))
+		target = frappe.get_doc("YRP Work Order", fixture.target_work_order)
+		item_lot_work_order = frappe.copy_doc(target)
+		item_lot_work_order.name = f"{target.name}-ITEM-LOT"
+		item_lot_work_order.cloth_execution_version = 0
+		item_lot_work_order.docstatus = 1
+		item_lot_work_order.db_insert()
+		consumed = frappe.copy_doc(target.deliverables[0])
+		consumed.name = f"{fixture.deliverable}-ITEM-LOT"
+		consumed.parent = item_lot_work_order.name
+		consumed.source_grn = None
+		consumed.source_grn_item = None
+		consumed.additional_parameters = None
+		consumed.pending_quantity = 0
+		consumed.docstatus = 1
+		consumed.db_insert()
+		commit_connection()
+		try:
+			with self._dc_patches():
+				frappe.get_doc("YRP Delivery Challan", fixture.delivery_challans[0]).submit()
+				commit_connection()
+			self.assertEqual(
+				frappe.db.get_value("YRP Work Order Deliverables", fixture.deliverable, "pending_quantity"),
+				4,
+			)
+		finally:
+			frappe.db.rollback()
+			frappe.db.delete("YRP Work Order Deliverables", {"name": consumed.name})
+			frappe.db.delete("YRP Work Order", {"name": item_lot_work_order.name})
+			commit_connection()
+			self._cleanup_fixture(fixture)
+
 	def test_source_grn_cancel_and_exact_dc_submit_serialize_on_the_lot(self):
 		fixture = self._insert_fixture(quantities=(4,))
 		barrier = threading.Barrier(2)

@@ -19,6 +19,7 @@ from frappe import _
 from frappe.utils import cint, cstr, flt
 from yrp.attribute_links import value as _attribute_value
 
+from essdee_yrp.cloth_execution import get_supported_execution_route
 from essdee_yrp.cloth_program_fill import fill_from_cloth_program
 from essdee_yrp.dyeing_receivable_fill import fill_from_dyeing_receivables
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import (
@@ -551,14 +552,9 @@ def _compact_matrix_key(matrix_key):
 	return f"matrix-{hashlib.sha1(value.encode()).hexdigest()[:24]}"
 
 
-def _execution_parameters(execution_key, matrix_key, source_bucket_key=None):
+def _execution_parameters(execution_key, matrix_key):
 	"""Serialize execution metadata within ``additional_parameters`` (Data 140)."""
-	values = {
-		"f": cstr(execution_key),
-		"m": _compact_matrix_key(matrix_key),
-	}
-	if source_bucket_key:
-		values["s"] = cstr(source_bucket_key)
+	values = {"f": cstr(execution_key), "m": _compact_matrix_key(matrix_key)}
 	encoded = json.dumps(values, separators=(",", ":"))
 	if len(encoded) > 140:
 		frappe.throw(_("Fabric execution metadata exceeds the Work Order field limit."))
@@ -805,10 +801,6 @@ def _merge_source_context(current, incoming):
 		merged[fieldname] = flt(
 			flt(current.get(fieldname)) + flt(incoming.get(fieldname)), 3
 		)
-	merged["sources"] = [
-		*(current.get("sources") or []),
-		*(incoming.get("sources") or []),
-	]
 	merged["unmatched"] = list(dict.fromkeys([
 		*(current.get("unmatched") or []),
 		*(incoming.get("unmatched") or []),
@@ -1576,34 +1568,10 @@ def _get_work_order_selection_context(lot, process_name, check_permission=False)
 	}
 
 
-def _exact_source_bucket(source, line, matrix_key, reference_item_variant):
-	from essdee_yrp.fabric_source import _execution_key
-
-	pool = (source.get("selected") or {}).get("pool") or {}
-	bucket_key = line.get("source_bucket_key")
-	bucket = (pool.get("buckets") or {}).get(bucket_key)
-	if not bucket:
-		frappe.throw(_("The selected source GRN row is no longer available. Reopen Calculate."))
-	if (
-		not pool.get("physical_knitting_source")
-		and reference_item_variant
-		and (bucket.get("reference_item_variant") or None)
-		!= (reference_item_variant or None)
-	):
-		frappe.throw(_("The exact source route changed. Reopen Calculate."))
-	expected_key = _execution_key(
-		bucket_key, matrix_key, bucket.get("reference_item_variant")
-	)
-	if line.get("key") != expected_key:
-		frappe.throw(_("The exact source route identity changed. Reopen Calculate."))
-	return bucket, expected_key
-
-
-def _source_principal(group, matrix, ipd, bucket):
+def _source_principal(group, matrix, ipd, item_variant):
 	"""Resolve the one matrix input represented by an actual source receipt."""
 	from essdee_yrp.fabric_source import _matches_input
 
-	item_variant = bucket.get("item_variant")
 	variant = {
 		"item": frappe.get_cached_value("Item", item_variant, "variant_of") or item_variant,
 		"attrs": _variant_attrs(item_variant),
@@ -1618,15 +1586,15 @@ def _source_principal(group, matrix, ipd, bucket):
 			matches.append((index, inp))
 	if len(matches) != 1:
 		frappe.throw(
-			_("Source GRN item {0} does not resolve to one matrix input. Reopen Calculate.").format(
-				bucket.get("source_grn_item")
+			_("Source item {0} does not resolve to one matrix input. Reopen Calculate.").format(
+				item_variant
 			)
 		)
 	return matches[0]
 
 
-def _legacy_source_variant(line):
-	"""Received Item of a legacy actual-Dia line; older clients send it only in the row key."""
+def _source_variant(line):
+	"""Received Item of an actual-Dia line; older clients send it only in the row key."""
 	if line.get("source_item_variant"):
 		return line["source_item_variant"]
 	key, matrix_key = line.get("key") or "", line.get("matrix_key") or ""
@@ -1635,55 +1603,17 @@ def _legacy_source_variant(line):
 	return None
 
 
-def _project_legacy_actual_dia(group, matrix, ipd, source_variant, out_combo):
-	"""Return the matrix input index and output attrs for a legacy actual-Dia source."""
+def _project_actual_dia(group, matrix, ipd, source_variant, out_combo):
+	"""Return the matrix input index and output attrs for an actual-Dia source."""
 	from essdee_yrp.fabric_source import project_output_attributes
 
-	index, source_input = _source_principal(
-		group, matrix, ipd, {"item_variant": source_variant, "source_grn_item": source_variant}
-	)
+	index, source_input = _source_principal(group, matrix, ipd, source_variant)
 	out_attrs = project_output_attributes(
 		_variant_attrs(source_variant),
 		source_input.get("attrs") or {},
 		out_combo.get("attrs") or {},
 	)
 	return index, out_attrs
-
-
-def _project_exact_output(
-	lot,
-	ipd,
-	process_name,
-	route_item,
-	output_item,
-	planned_input_attrs,
-	planned_output_attrs,
-	actual_attrs,
-):
-	from essdee_yrp.fabric_source import project_output_attributes
-	from essdee_yrp.fabric_substitution import (
-		get_process_conversion_index,
-		resolve_process_conversion,
-	)
-
-	projected_attrs = project_output_attributes(
-		actual_attrs, planned_input_attrs, planned_output_attrs
-	)
-	planned_item = _resolve_variant(output_item, planned_output_attrs)
-	projected_item = _resolve_variant(output_item, projected_attrs)
-	index = get_process_conversion_index(
-		lot,
-		process_name=process_name,
-		production_detail=ipd.name,
-		for_update=True,
-	)
-	projected_item = resolve_process_conversion(
-		index,
-		route_item=route_item,
-		planned_item=planned_item,
-		projected_item=projected_item,
-	)
-	return projected_item, _variant_attrs(projected_item)
 
 
 @frappe.whitelist()
@@ -1726,9 +1656,6 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 				"by Rework. Calculate Fabric Deliverables is not available for rework."
 			)
 		)
-	first_calculation = not any(
-		row.get("is_calculated") for row in wo.get("deliverables") or []
-	) and not bool(wo.get("receivables"))
 	from essdee_yrp.cloth_execution import is_versioned_cloth_work_order
 
 	versioned_execution = is_versioned_cloth_work_order(wo)
@@ -1756,7 +1683,7 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 	process_excess = flt(proc.get("default_excess"))
 
 	deliverables, receivables = [], []
-	source_demands = {}
+	selected_source = None
 	matrix_cache = {}
 	uom_cache = {}
 
@@ -1776,7 +1703,7 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 				)
 			frappe.throw(_("Unknown Lot fabric row {0}.").format(entry.get("fabric_row")))
 		ipd = frappe.get_cached_doc("YRP Item Production Detail", fabric.production_detail)
-		from essdee_yrp.fabric_source import get_source_process_options
+		from essdee_yrp.fabric_source import get_source_process_options, resolve_source_process
 
 		source_options = get_source_process_options(ipd, wo.process_name)
 		if source_options and not source_process:
@@ -1786,47 +1713,13 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					"Reopen Calculate to refresh its source GRNs."
 				).format(wo.process_name)
 			)
+		keyed_contract = versioned_execution and not source_process
 		if source_process:
-			source = source_demands.setdefault(
-				ipd.name,
-				{
-					"ipd": ipd,
-					"cloth_item": fabric.cloth_item,
-					"rows": [],
-					"selected": None,
-					"selection_mode": None,
-				},
+			selected_source = resolve_source_process(ipd, wo.process_name, source_process)
+			route = get_supported_execution_route(ipd)
+			keyed_contract = bool(
+				route and wo.process_name in {step["process_name"] for step in route.values()}
 			)
-			positive_lines = [
-				line
-				for line in entry.get("entries") or []
-				if flt(line.get("qty")) > 0
-			]
-			bucket_keys = [line.get("source_bucket_key") for line in positive_lines]
-			if any(bucket_keys) and not all(bucket_keys):
-				frappe.throw(_("Cloth source selection cannot contain mixed keyed and legacy rows."))
-			selection_mode = "exact" if bucket_keys and all(bucket_keys) else "legacy"
-			if source["selection_mode"] and source["selection_mode"] != selection_mode:
-				frappe.throw(_("Cloth source selection cannot contain mixed keyed and legacy rows."))
-			source["selection_mode"] = selection_mode
-			if selection_mode == "exact" and source["selected"] is None:
-				from essdee_yrp.fabric_source import validate_source_demands
-
-				source["selected"] = validate_source_demands(
-					[
-						{
-							"qty": line.get("qty"),
-							"source_bucket_key": line.get("source_bucket_key"),
-						}
-						for line in positive_lines
-					],
-					lot=lot.name,
-					ipd=ipd,
-					cloth_item=fabric.cloth_item,
-					current_process=wo.process_name,
-					current_work_order=wo.name,
-					source_process=source_process,
-				)
 		kind = _step_kind(ipd, get_fabric_step(ipd, wo.process_name))
 		identity_row = get_identity_process_row(ipd, wo.process_name) if kind == "identity" else None
 		if not kind:
@@ -1875,69 +1768,16 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 				reference = identity_qty_row.get("reference_item_variant")
 				input_variant = _resolve_variant(treated_item, out_attrs)
 				output_variant = input_variant
-				source_bucket = None
-				parameters = None
-				source = source_demands.get(ipd.name)
-				if source and source.get("selection_mode") == "exact":
-					from yrp.stock.utils import get_conversion_factor
-
-					from essdee_yrp.fabric_source import consume_source_bucket
-
-					line_reference = line.get("reference_item_variant") or reference
-					source_bucket, execution_key = _exact_source_bucket(
-						source, line, matrix_key, line_reference
-					)
-					reference = source_bucket.get("reference_item_variant") or reference
-					input_variant = source_bucket["item_variant"]
-					output_variant, out_attrs = _project_exact_output(
-						lot.name,
-						ipd,
-						wo.process_name,
-						reference,
-						treated_item,
-						identity_qty_row.get("in_attrs") or {},
-						identity_qty_row.get("out_attrs") or {},
-						_variant_attrs(input_variant),
-					)
-					factor = flt(
-						(get_conversion_factor(input_variant, treated_uom) or {}).get(
-							"conversion_factor"
-						)
-					) or 1
-					consume_source_bucket(
-						source["selected"]["pool"],
-						line.get("source_bucket_key"),
-						qty * factor,
-						check_available=False,
-					)
-					parameters = _execution_parameters(
-						execution_key, matrix_key, line.get("source_bucket_key")
-					)
 				principal = {
 					"item_variant": input_variant,
 					"qty": qty,
 					"uom": treated_uom,
 					"pending_quantity": qty,
-					"received_type": (
-						source_bucket.get("received_type") if source_bucket else default_received_type
-					),
+					"received_type": default_received_type,
 					"is_calculated": 1,
 					"fabric_reference_variant": reference,
 				}
-				if parameters:
-					principal["additional_parameters"] = parameters
-				if source_bucket:
-					principal.update(
-						{
-							"source_grn": source_bucket.get("source_grn"),
-							"source_grn_item": source_bucket.get("source_grn_item"),
-							"set_combination": source_bucket.get("set_combination"),
-							**(source_bucket.get("stock_dimensions") or {}),
-						}
-					)
 				deliverables.append(principal)
-				if source_process:
-					source_demands[ipd.name]["rows"].append(principal)
 				recv_qty = flt(qty * recv_factor, 3)
 				receivable = {
 					"item_variant": output_variant,
@@ -1946,19 +1786,12 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					"pending_quantity": recv_qty,
 					"fabric_reference_variant": reference,
 				}
-				if parameters:
-					receivable["additional_parameters"] = parameters
 				receivables.append(receivable)
 				identity_bom_demands.append(
 					{
 						"attrs": out_attrs,
 						"qty": qty,
 						"reference_item_variant": reference or output_variant,
-						"additional_parameters": (
-							_execution_parameters(execution_key, matrix_key)
-							if parameters
-							else None
-						),
 					}
 				)
 			_append_bom_deliverables(
@@ -2048,43 +1881,22 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 			# Actual Dia, but that must not rewrite the route reference itself.
 			if not reference_item_variant:
 				reference_item_variant = _resolve_variant(recv_item, out_attrs)
-			source = source_demands.get(ipd.name)
-			source_bucket = None
 			source_input_index = None
-			legacy_source_variant = None
+			source_variant = None
 			execution_key = None
 			parameters = None
-			if source and source.get("selection_mode") == "exact":
-				source_bucket, execution_key = _exact_source_bucket(
-					source, line, matrix_key, reference_item_variant
+			if source_process and _source_variant(line):
+				source_variant = _source_variant(line)
+				source_input_index, out_attrs = _project_actual_dia(
+					group, matrix, ipd, source_variant, out_combo
 				)
-				source_input_index, source_input = _source_principal(
-					group, matrix, ipd, source_bucket
-				)
-				_projected_item, out_attrs = _project_exact_output(
-					lot.name,
-					ipd,
-					wo.process_name,
-					reference_item_variant,
-					recv_item,
-					source_input.get("attrs") or {},
-					out_combo.get("attrs") or {},
-					_variant_attrs(source_bucket["item_variant"]),
-				)
-				parameters = _execution_parameters(
-					execution_key, matrix_key, line.get("source_bucket_key")
-				)
-			elif source and _legacy_source_variant(line):
-				legacy_source_variant = _legacy_source_variant(line)
-				source_input_index, out_attrs = _project_legacy_actual_dia(
-					group, matrix, ipd, legacy_source_variant, out_combo
-				)
-			elif versioned_execution and not source_process:
+			if keyed_contract:
 				execution_key = _fabric_execution_key(
 					fabric.name,
 					matrix_key,
 					reference_item_variant,
 					line_colour,
+					*([source_variant] if source_variant else []),
 				)
 				parameters = _execution_parameters(execution_key, matrix_key)
 			reference_attrs = _variant_attrs(reference_item_variant) if reference_item_variant else out_attrs
@@ -2113,7 +1925,6 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 						inp.get("uom"),
 						reference_item_variant or "",
 						execution_key or "",
-						"",
 					)
 					aggregated.setdefault(
 						key,
@@ -2126,64 +1937,25 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					aggregated[key]["qty"] += flt(inp["qty"])
 			else:
 				for input_index, inp in enumerate(group.get("input") or []):
-					from yrp.stock.utils import get_conversion_factor
-
 					input_item = inp.get("item") or matrix.input_item or ipd.item
 					inp_qty = flt(inp.get("qty")) * scale * (
 						1 + flt(inp.get("wastage_pct")) / 100.0
 					)
-					is_source_input = bool(
-						source_bucket and input_index == source_input_index
-					)
-					if is_source_input:
-						variant = source_bucket["item_variant"]
-					elif legacy_source_variant and input_index == source_input_index:
-						variant = legacy_source_variant
+					if source_variant and input_index == source_input_index:
+						variant = source_variant
 					else:
 						variant = _resolve_variant(input_item, inp.get("attrs") or {})
-					source_item = source_bucket.get("source_grn_item") if is_source_input else ""
-					row_parameters = parameters if (is_source_input or not source_process) else None
 					key = (
 						variant,
 						inp.get("uom"),
 						reference_item_variant or "",
-						execution_key if row_parameters else "",
-						source_item or "",
+						execution_key or "",
 					)
 					aggregated.setdefault(
 						key,
-						{
-							"item": input_item,
-							"qty": 0.0,
-							"additional_parameters": row_parameters,
-							"source_grn": source_bucket.get("source_grn") if is_source_input else None,
-							"source_grn_item": source_item or None,
-							"source_received_type": (
-								source_bucket.get("received_type") if is_source_input else None
-							),
-							"source_set_combination": (
-								source_bucket.get("set_combination") if is_source_input else None
-							),
-							"source_stock_dimensions": (
-								source_bucket.get("stock_dimensions") if is_source_input else None
-							),
-						},
+						{"item": input_item, "qty": 0.0, "additional_parameters": parameters},
 					)
 					aggregated[key]["qty"] += inp_qty
-					if is_source_input:
-						from essdee_yrp.fabric_source import consume_source_bucket
-
-						factor = flt(
-							(get_conversion_factor(variant, inp.get("uom")) or {}).get(
-								"conversion_factor"
-							)
-						) or 1
-						consume_source_bucket(
-							source["selected"]["pool"],
-							line.get("source_bucket_key"),
-							inp_qty * factor,
-							check_available=False,
-						)
 
 			# The receivable is the STEP's output item (a mid-chain conversion —
 			# grey yarn -> dyed yarn — produces the dyed yarn, NOT the Lot's cloth).
@@ -2214,40 +1986,20 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 		):
 			next(iter(aggregated.values()))["qty"] = yarn_override
 
-		for (
-			variant,
-			uom,
-			reference_item_variant,
-			_execution_key_value,
-			_source_item,
-		), data in aggregated.items():
+		for (variant, uom, reference_item_variant, _execution_key_value), data in aggregated.items():
 			qty = flt(data["qty"], 3)
 			principal = {
 				"item_variant": variant,
 				"qty": qty,
 				"uom": uom or _default_uom(data["item"]),
 				"pending_quantity": qty,
-				"received_type": data.get("source_received_type") or default_received_type,
+				"received_type": default_received_type,
 				"is_calculated": 1,
 				"fabric_reference_variant": reference_item_variant or None,
 			}
 			if data.get("additional_parameters"):
 				principal["additional_parameters"] = data["additional_parameters"]
-			if data.get("source_grn_item"):
-				principal.update(
-					{
-						"source_grn": data.get("source_grn"),
-						"source_grn_item": data.get("source_grn_item"),
-						"set_combination": data.get("source_set_combination"),
-						**(data.get("source_stock_dimensions") or {}),
-					}
-				)
 			deliverables.append(principal)
-			if source_process and (
-				source_demands[ipd.name].get("selection_mode") == "legacy"
-				or principal.get("source_grn_item")
-			):
-				source_demands[ipd.name]["rows"].append(principal)
 
 		# Item BOM rows are process consumables in addition to the matrix's
 		# principal input. Calculate them per finished-route demand so hidden
@@ -2265,64 +2017,18 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 	if not deliverables:
 		frappe.throw(_("Enter a quantity greater than zero for at least one row."))
 
-	return _save_calculated_fabric_rows(
-		wo,
-		lot,
-		deliverables,
-		receivables,
-		source_demands=source_demands,
-		source_process=source_process,
-		first_calculation=first_calculation,
-	)
+	return _save_calculated_fabric_rows(wo, deliverables, receivables, selected_source=selected_source)
 
 
-def _save_calculated_fabric_rows(
-	wo,
-	lot,
-	deliverables,
-	receivables,
-	*,
-	source_demands,
-	source_process,
-	first_calculation,
-):
+def _save_calculated_fabric_rows(wo, deliverables, receivables, *, selected_source):
 	"""Normalize, consolidate, and persist calculated Work Order rows."""
 	# Base YRP now treats transaction UOM as Item master data. Preserve the
 	# engine's physical stock quantity before Work Order validation overwrites
 	# each row's UOM (for example, 20 Pieces -> 2 Boxes at factor 10).
 	_normalize_generated_uom_rows(deliverables)
 	_normalize_generated_uom_rows(receivables)
-
-	selected_source = None
-	if source_process:
-		from essdee_yrp.cloth_execution import resolve_downstream_execution_version
-		from essdee_yrp.fabric_source import validate_source_demands
-
-		source_rows = []
-		source_modes = set()
-		for source in source_demands.values():
-			selected = source.get("selected")
-			if selected is None:
-				selected = validate_source_demands(
-					source["rows"],
-					lot=lot.name,
-					ipd=source["ipd"],
-					cloth_item=source["cloth_item"],
-					current_process=wo.process_name,
-					current_work_order=wo.name,
-					source_process=source_process,
-				)
-			source["selected"] = selected
-			selected_source = selected
-			source_modes.add(selected.get("source_mode"))
-			source_rows.extend(source["rows"])
-		if len(source_modes) > 1:
-			frappe.throw(_("Cloth source selection cannot contain mixed keyed and legacy rows."))
-		resolve_downstream_execution_version(
-			wo,
-			source_rows,
-			first_calculation=first_calculation,
-		)
+	if selected_source:
+		wo.cloth_execution_version = 0
 
 	from essdee_yrp.cloth_execution import is_versioned_cloth_work_order
 
