@@ -1,8 +1,24 @@
 import { moveColumnLabel, orderColumns } from "../../../../components/reports/columnLayout.js"
+import { emptyView, filterCount, parseView } from "./sheetFilters.js"
 
-/** A viewer's sheet layout: column key `order`, `visibility` overrides by key and `frozen` keys. */
+export const MIN_COLUMN_WIDTH = 60
+const LABEL_CHAR_PX = 9.2
+const GROUP_CHAR_PX = 8.6
+const CELL_PADDING_PX = 20
+const MENU_BUTTON_PX = 22
+
+const longestWord = (text) => Math.max(0, ...String(text || "").split(/\s+/).map((word) => word.length))
+
+/** Narrowest width that keeps a header's longest word on one line at 1.1× text (headers wrap only between words), never below MIN_COLUMN_WIDTH. */
+export function headerMinWidth(column) {
+	const label = longestWord(column.label) * LABEL_CHAR_PX + CELL_PADDING_PX + MENU_BUTTON_PX
+	const group = longestWord(column.group) * GROUP_CHAR_PX + CELL_PADDING_PX
+	return Math.max(MIN_COLUMN_WIDTH, Math.ceil(Math.max(label, group)))
+}
+
+/** A viewer's sheet layout: column key `order`, `visibility` overrides by key, `frozen` keys, resized `widths` in px by key, the `filters` and `sorts` of sheetFilters.js, and `showCompleted`. */
 export function emptySheetLayout() {
-	return { order: [], visibility: {}, frozen: [] }
+	return { order: [], visibility: {}, frozen: [], widths: {}, ...emptyView(), showCompleted: false }
 }
 
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -13,12 +29,22 @@ export function parseSheetLayout(saved) {
 		order: Array.isArray(saved.order) ? saved.order.map(String) : [],
 		visibility: isPlainObject(saved.visibility) ? saved.visibility : {},
 		frozen: Array.isArray(saved.frozen) ? saved.frozen.map(String) : [],
+		widths: isPlainObject(saved.widths)
+			? Object.fromEntries(Object.entries(saved.widths).filter(([, width]) => Number.isFinite(width) && width >= MIN_COLUMN_WIDTH))
+			: {},
+		...parseView(saved),
+		showCompleted: saved.showCompleted === true,
 	}
 }
 
 export function isLayoutCustomized(layout) {
-	return Boolean(layout.order.length || Object.keys(layout.visibility).length || layout.frozen.length)
+	return Boolean(layout.order.length || Object.keys(layout.visibility).length || layout.frozen.length || Object.keys(layout.widths).length)
 }
+
+/** Column layout reset that keeps the filters, sorts and Show completed. */
+export const resetColumns = (layout) => ({ ...emptySheetLayout(), filters: layout.filters, sorts: layout.sorts, showCompleted: layout.showCompleted })
+
+export const hasSavedSheetState = (layout) => isLayoutCustomized(layout) || Boolean(filterCount(layout.filters) || layout.sorts.length || layout.showCompleted)
 
 export const isColumnVisible = (column, layout) => layout.visibility[column.key] ?? !column.defaultHidden
 
@@ -27,10 +53,15 @@ export function orderedColumns(columns, layout) {
 	return orderColumns(columns, layout.order, { labelOf: (column) => column.key })
 }
 
-/** Visible columns to render: frozen ones first, each flagged `frozen`, the last of them `lastFrozen`. */
+/** Visible columns to render at their resized widths, never below their `minWidth` (headerMinWidth): frozen ones first, each flagged `frozen`, the last of them `lastFrozen`. */
 export function arrangeColumns(columns, layout) {
 	const frozen = new Set(layout.frozen)
-	const visible = orderedColumns(columns, layout).filter((column) => isColumnVisible(column, layout))
+	const visible = orderedColumns(columns, layout)
+		.filter((column) => isColumnVisible(column, layout))
+		.map((column) => {
+			const minWidth = headerMinWidth(column)
+			return { ...column, minWidth, width: Math.max(minWidth, layout.widths[column.key] ?? column.width) }
+		})
 	const pinned = visible.filter((column) => frozen.has(column.key))
 	const rest = visible.filter((column) => !frozen.has(column.key))
 	return [
@@ -66,4 +97,8 @@ export function setVisible(layout, key, visible) {
 export function setFrozen(layout, key, frozen) {
 	const rest = layout.frozen.filter((entry) => entry !== key)
 	return { ...layout, frozen: frozen ? [...rest, key] : rest }
+}
+
+export function setWidth(layout, key, width) {
+	return { ...layout, widths: { ...layout.widths, [key]: Math.max(MIN_COLUMN_WIDTH, Math.round(width)) } }
 }

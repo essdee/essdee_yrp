@@ -3,12 +3,14 @@
 import frappe
 from frappe import _
 
+from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
 
 DETAIL = "SD YRP Time and Action Detail"
 ACTION_MASTER = "SD YRP Action Master"
 ROW_FIELDS = (
 	"name",
+	"against",
 	"lot",
 	"item",
 	"sizes",
@@ -27,8 +29,19 @@ ROW_FIELDS = (
 	"production_order",
 	"assigned_person_name",
 	"cutting_qty",
+	*CUTTING_FIELDS,
 )
 STEP_FIELDS = ("lead_time", "planned", "rescheduled", "actual", "diff", "reason")
+STAGE_LABELS = {
+	"fabric receiving": "Fabric not received",
+	"fabric receipt including collar": "Fabric not received",
+	"file receipt and sample evaluation": "File not received",
+	"cutting": "In cutting",
+	"emblishment": "In embellishment",
+	"sewing": "In sewing",
+	"ironning and packing": "In ironing",
+	"dispatch": "Ready for dispatch",
+}
 
 
 @frappe.whitelist()
@@ -43,7 +56,14 @@ def get_time_and_action_sheet(
 		frappe.throw(_("Not permitted to read Time and Action"), frappe.PermissionError)
 	masters = frappe.parse_json(masters) if isinstance(masters, str) else masters
 	records = get_sheet_query(masters, status, search, season).run(as_dict=True)
-	return group_sheet_rows(records)
+	payload = group_sheet_rows(records)
+	queue_starts = get_queue_starts()
+	for row in payload["rows"]:
+		row["is_cutting_start"] = row["name"] in queue_starts
+	return {
+		**payload,
+		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write")),
+	}
 
 
 def get_sheet_query(masters=None, status=None, search=None, season=None):
@@ -68,6 +88,7 @@ def get_sheet_query(masters=None, status=None, search=None, season=None):
 		.left_join(action_master)
 		.on(action_master.name == parent.master)
 		.select(
+			parent.against,
 			parent.against_id.as_("lot"),
 			parent.item,
 			parent.sizes,
@@ -86,6 +107,7 @@ def get_sheet_query(masters=None, status=None, search=None, season=None):
 			lot.production_order,
 			lot.assigned_person_name,
 			lot.total_cutting_qty.as_("cutting_qty"),
+			*(parent[field] for field in CUTTING_FIELDS),
 			detail.action,
 			detail.lead_time,
 			detail.date.as_("planned"),
@@ -118,8 +140,58 @@ def group_sheet_rows(records: list[dict]) -> dict:
 		)
 		row["steps"][record.action] = {field: record.get(field) for field in STEP_FIELDS}
 		sequences.setdefault(record.name, []).append(record.action)
+	for row in rows.values():
+		row["stage"] = get_stage(row["steps"])
+		row["is_completed"] = is_last_action_done(sequences[row["name"]], row["steps"])
 	steps = [{"action": action} for action in merge_step_order(sequences.values())]
 	return {"steps": steps, "rows": list(rows.values())}
+
+
+def is_last_action_done(sequence: list[str], steps: dict) -> bool:
+	"""A T&A is completed once its last action (by idx), whatever its name, has an actual date."""
+	return bool(sequence and steps[sequence[-1]].get("actual"))
+
+
+def get_completed_lots(lots) -> set[str]:
+	"""Lots whose every non-Frozen Lot T&A has an actual date on its last action; the /web grids hide them by default."""
+	owners = get_lot_time_and_actions(lots) if lots else {}
+	if not owners:
+		return set()
+	details = frappe.get_all(
+		DETAIL,
+		filters={"parenttype": TIME_AND_ACTION, "parent": ["in", list(owners)]},
+		fields=["parent", "action", "actual_date as actual"],
+		order_by="parent asc, idx asc",
+	)
+	last = {}
+	for detail in details:
+		last[detail.parent] = detail.actual
+	done_by_lot = {}
+	for name, lot in owners.items():
+		done_by_lot.setdefault(lot, []).append(bool(last.get(name)))
+	return {lot for lot, done in done_by_lot.items() if all(done)}
+
+
+def get_lot_time_and_actions(lots) -> dict:
+	return dict(
+		frappe.get_all(
+			TIME_AND_ACTION,
+			filters={"against": LOT, "against_id": ["in", list(lots)], "status": ["!=", "Frozen"]},
+			fields=["name", "against_id"],
+			as_list=True,
+		)
+	)
+
+
+def get_stage(steps: dict) -> str:
+	"""Delivery plan status: `Dispatched` once DISPATCH has an actual date, else the stage of the first action without one."""
+	by_key = {" ".join(action.split()).lower(): step for action, step in steps.items()}
+	if by_key.get("dispatch", {}).get("actual"):
+		return "Dispatched"
+	pending = next((action for action, step in steps.items() if not step["actual"]), None)
+	if not pending:
+		return "Completed"
+	return STAGE_LABELS.get(" ".join(pending.split()).lower(), f"Waiting for {pending}")
 
 
 def merge_step_order(sequences) -> list[str]:

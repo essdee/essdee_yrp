@@ -752,6 +752,7 @@ override_doctype_class = {
 	"YRP Item Production Detail": "essdee_yrp.overrides.item_production_detail.EssdeeItemProductionDetail",
 	"YRP Purchase Invoice": "essdee_yrp.overrides.purchase_invoice.EssdeePurchaseInvoice",
 	"YRP Work Order": "essdee_yrp.overrides.work_order.EssdeeWorkOrder",
+	"YRP Work Station": "essdee_yrp.overrides.work_station.EssdeeWorkStation",
 }
 
 # Overriding Methods

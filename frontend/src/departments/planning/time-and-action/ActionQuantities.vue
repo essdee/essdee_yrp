@@ -1,5 +1,5 @@
 <template>
-	<component :is="block ? 'div' : 'span'" ref="trigger" class="ta-qty-trigger" :class="{ 'ta-qty-trigger--block': block }" tabindex="0" aria-haspopup="dialog" :aria-label="`${action}: ${process} quantities by colour and size`" @mouseenter="open" @mouseleave="scheduleHide" @focus="open" @blur="scheduleHide"><slot /></component>
+	<component :is="block ? 'div' : 'span'" ref="trigger" class="ta-qty-trigger" :class="{ 'ta-qty-trigger--block': block }" tabindex="0" aria-haspopup="dialog" :aria-label="`${action}: ${process} quantities by colour and size`" @mouseenter="hover.show(open)" @mouseleave="scheduleHide" @focus="open" @blur="scheduleHide"><slot /></component>
 	<Popover ref="popover" class="ta-qty-popover">
 		<div class="ta-qty" role="dialog" :aria-label="`${action} quantities`" @mouseenter="cancelHide" @mouseleave="scheduleHide">
 			<header class="ta-qty__head"><strong>{{ action }}</strong><span>{{ process }}<template v-if="entry.result?.lot"> · Lot {{ entry.result.lot }}</template></span></header>
@@ -45,6 +45,7 @@ import { formatNumber, sizeTable, statusTone } from "../../../utils/lotProcessFl
 import LotSizeTable from "../lot/flow/LotSizeTable.vue"
 import LotToneLegend from "../lot/flow/LotToneLegend.vue"
 import { QUANTITY_LABELS, percentOfCut, quantityGrid, quantityLines, usedSizes } from "./actionQuantities.js"
+import { createHoverIntent } from "./hoverIntent.js"
 import "../../../styles/lotProcessFlow.css"
 
 /** Hover or focus pop-up of a process action: the Lot page's colour × size table of cut, delivered and received; loaded once per action. */
@@ -58,7 +59,7 @@ const trigger = ref(null)
 const popover = ref(null)
 const entry = computed(() => getEntry(props.timeAndAction, props.action))
 const result = computed(() => entry.value.result)
-let hideTimer = null
+const hover = createHoverIntent()
 
 const sizes = computed(() => usedSizes(result.value?.sizes, result.value?.rows))
 const table = computed(() => sizeTable(quantityGrid(result.value?.rows), sizes.value, quantityLines(result.value?.is_cutting), QUANTITY_LABELS))
@@ -88,16 +89,10 @@ function hide() {
 	popover.value?.hide()
 }
 
-function scheduleHide() {
-	cancelHide()
-	hideTimer = setTimeout(hide, 150)
-}
+const scheduleHide = () => hover.hide(hide)
+const cancelHide = hover.cancelHide
 
-function cancelHide() {
-	clearTimeout(hideTimer)
-}
-
-onBeforeUnmount(cancelHide)
+onBeforeUnmount(hover.dispose)
 </script>
 
 <style scoped>

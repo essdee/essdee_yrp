@@ -2,7 +2,7 @@
 	<Button label="Columns" icon="pi pi-sliders-h" size="small" severity="secondary" outlined aria-haspopup="dialog" @click="popover.toggle($event)" />
 	<Popover ref="popover" class="ta-columns-popover">
 		<div class="ta-columns" role="dialog" aria-label="Sheet columns">
-			<p class="ta-columns__hint">Tick to show, lock to freeze on the left, drag to reorder.</p>
+			<p class="ta-columns__hint">Tick to show, lock to freeze on the left, drag to reorder. Drag a header's right edge to resize.</p>
 			<InputText v-model="query" size="small" placeholder="Find a column" aria-label="Find a column" />
 			<ol class="ta-columns__list">
 				<li

@@ -45,7 +45,7 @@ test("action name is a hover and focus trigger for process actions only, loaded 
 	const api = source("api/timeAndAction.js")
 	assert.match(table, /<ActionQuantities v-if="row.process_name" :time-and-action="timeAndAction" :action="row.action" :process="row.process_name">/)
 	assert.match(editor, /<TimeAndActionTable :time-and-action="name"/)
-	assert.match(popup, /tabindex="0"[^>]*@mouseenter="open" @mouseleave="scheduleHide" @focus="open" @blur="scheduleHide"/)
+	assert.match(popup, /tabindex="0"[^>]*@mouseenter="hover\.show\(open\)" @mouseleave="scheduleHide" @focus="open" @blur="scheduleHide"/)
 	assert.match(popup, /if \(!entry.value.result && !entry.value.loading\) load\(entry.value\)/)
 	assert.match(popup, /pi pi-spin pi-spinner/)
 	assert.match(popup, /<LotSizeTable /)
