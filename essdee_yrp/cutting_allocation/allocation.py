@@ -18,6 +18,7 @@ INPUT_FIELDS = (
 	"cutting_allocation_qty",
 	"fixed_cutting_start_date",
 )
+NUMBER_FIELDS = ("cutting_priority", "cutting_target", "cutting_allocation_qty")
 SNAPSHOT_FIELDS = (
 	"cutting_duration",
 	"planned_cutting_start_date",
@@ -140,13 +141,13 @@ def reschedule_changed(doc):
 
 
 def save_inputs(name: str, values: dict) -> list[dict]:
-	"""Save cutting inputs of one T&A (without touching `modified`) and return the rescheduled rows."""
+	"""Save cutting inputs of one T&A (without touching `modified`) and return the rescheduled rows; a blank number is 0."""
 	validate_inputs(values)
 	previous_type = frappe.db.get_value(TIME_AND_ACTION, name, "cutting_type")
 	frappe.db.set_value(
 		TIME_AND_ACTION,
 		name,
-		{field: value or None for field, value in values.items()},
+		{field: flt(value) if field in NUMBER_FIELDS else value or None for field, value in values.items()},
 		update_modified=False,
 	)
 	current_type = values["cutting_type"] if "cutting_type" in values else previous_type
