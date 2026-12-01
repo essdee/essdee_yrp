@@ -69,6 +69,10 @@ MRP_ROLE_GRANTS = {
 		role: (*ENTRY, "submit", "cancel", "amend") for role in ("System Manager", "T & A Admin", "T & A Manager")
 	},
 	"SD YRP Action Master Template": {role: ENTRY for role in ("System Manager", "T & A Admin", "T & A Manager")},
+	# Planning's Finishing Allocation tab on the Time and Action page.
+	"SD YRP Finishing Allocation": {"Production Planner": ENTRY},
+	# Planning's Leave Allocation tab edits each Work Station's leave days.
+	"YRP Work Station": {"Production Planner": (*VIEW, "write")},
 	# Planning's Rework Details clears rework stock; rows come from the GRN submit hook.
 	"SD YRP GRN Rework Item": {"Production Planner": (*VIEW, "write")},
 	# Planning's read-only Purchase Order section.

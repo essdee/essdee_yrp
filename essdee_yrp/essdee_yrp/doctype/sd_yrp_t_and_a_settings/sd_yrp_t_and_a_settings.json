@@ -13,7 +13,10 @@
   "revising_days_limit",
   "assigned_person_editer_role",
   "t_and_a_admin_role",
-  "step_editor_role"
+  "step_editor_role",
+  "cutting_holiday_list",
+  "machine_cutting_work_station",
+  "manual_cutting_work_station"
  ],
  "fields": [
   {
@@ -66,13 +69,34 @@
    "fieldtype": "Link",
    "label": "T&A Step Editor Role",
    "options": "Role"
+  },
+  {
+   "fieldname": "cutting_holiday_list",
+   "fieldtype": "Link",
+   "label": "Cutting Holiday List",
+   "options": "Holiday List",
+   "description": "Holidays of the T&A Cutting Allocation dates. Blank uses the Company default Holiday List."
+  },
+  {
+   "fieldname": "machine_cutting_work_station",
+   "fieldtype": "Link",
+   "label": "Machine Cutting Work Station",
+   "options": "YRP Work Station",
+   "description": "Machine cutting dates skip this Work Station's leave days. Blank uses the Cutting Holiday List."
+  },
+  {
+   "fieldname": "manual_cutting_work_station",
+   "fieldtype": "Link",
+   "label": "Manual Cutting Work Station",
+   "options": "YRP Work Station",
+   "description": "Manual cutting dates skip this Work Station's leave days. Blank uses the Cutting Holiday List."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-16 21:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP T and A Settings",

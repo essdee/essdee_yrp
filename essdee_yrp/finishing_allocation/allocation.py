@@ -1,0 +1,153 @@
+"""Finishing Allocation rules: row validation, the one schedule computation, and the read shape."""
+
+from collections import defaultdict
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate
+
+from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
+from essdee_yrp.finishing_allocation.sources import get_lot_facts
+from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
+from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
+from essdee_yrp.time_and_action.sheet import get_completed_lots
+
+ALLOCATION = "SD YRP Finishing Allocation"
+ALLOCATION_ROW = "SD YRP Finishing Allocation Row"
+SNAPSHOT_FIELDS = ("planned_qty", "duration", "start_date", "end_date", "revised_dispatch_date")
+EDITABLE_FIELDS = ("lot", "quantity", "target", "accessory_details", "remarks")
+
+
+def validate_rows(doc):
+	for row in doc.rows:
+		if flt(row.target) <= 0:
+			frappe.throw(
+				_("Row {0}: Target of Lot {1} must be greater than zero.").format(
+					row.idx, frappe.bold(row.lot)
+				)
+			)
+		if row.quantity and row.quantity < 0:
+			frappe.throw(_("Row {0}: Split Quantity cannot be negative.").format(row.idx))
+	for lot, rows in get_lot_rows(doc).items():
+		if sum(1 for row in rows if not row.quantity) > 1:
+			frappe.throw(
+				_("Lot {0} is on more than one row. Set a Split Quantity on every row but one.").format(
+					frappe.bold(lot)
+				)
+			)
+
+
+def get_lot_rows(doc) -> dict:
+	"""{lot: rows} across this allocation and every other allocation, for split checks."""
+	lots = {row.lot for row in doc.rows}
+	by_lot = defaultdict(list)
+	for row in doc.rows:
+		by_lot[row.lot].append(row)
+	if lots:
+		for row in frappe.get_all(
+			ALLOCATION_ROW,
+			filters={"parenttype": ALLOCATION, "parent": ["!=", doc.name or ""], "lot": ["in", list(lots)]},
+			fields=["lot", "quantity"],
+		):
+			by_lot[row.lot].append(row)
+	return by_lot
+
+
+def get_calendar(doc):
+	if doc.get("work_station"):
+		return get_work_station_calendar(doc.work_station)
+	return get_holiday_calendar(doc.holiday_list) if doc.holiday_list else get_company_holidays()
+
+
+def get_planned_quantities(doc, facts) -> tuple[list, set]:
+	"""Planned qty per row: its Split Quantity, else the Lot's planned qty less the other rows' split quantities.
+	Also the Lots whose split quantities add up to more than planned."""
+	split_totals = {lot: sum(flt(row.quantity) for row in rows) for lot, rows in get_lot_rows(doc).items()}
+	quantities, excess = [], set()
+	for row in doc.rows:
+		lot_planned = flt(facts.get(row.lot, {}).get("lot_planned_qty"))
+		if split_totals[row.lot] > lot_planned:
+			excess.add(row.lot)
+		quantities.append(flt(row.quantity) or max(lot_planned - split_totals[row.lot], 0))
+	return quantities, excess
+
+
+def schedule_allocation(doc, facts=None) -> list[dict]:
+	"""Every row's planned qty and dates from live Lot facts; the single owner of Finishing Allocation dates."""
+	facts = get_lot_facts([row.lot for row in doc.rows]) if facts is None else facts
+	quantities, excess = get_planned_quantities(doc, facts)
+	calendar = get_calendar(doc)
+	inputs = [
+		ScheduleRow(
+			quantity,
+			flt(row.target),
+			bool(facts.get(row.lot, {}).get("is_done")),
+			getdate(row.start_date) if row.start_date else None,
+			getdate(row.end_date) if row.end_date else None,
+			getdate(row.revised_dispatch_date) if row.revised_dispatch_date else None,
+		)
+		for row, quantity in zip(doc.rows, quantities, strict=True)
+	]
+	results = schedule_rows(inputs, doc.start_date, calendar)
+	return [
+		{
+			"planned_qty": quantity,
+			"duration": result.duration,
+			"start_date": result.start_date,
+			"end_date": result.end_date,
+			"revised_dispatch_date": result.revised_dispatch_date,
+			"slip": get_slip(result.revised_dispatch_date, row.frozen_dispatch_date, calendar),
+			"split_excess": row.lot in excess,
+		}
+		for row, quantity, result in zip(doc.rows, quantities, results, strict=True)
+	]
+
+
+def apply_schedule(doc):
+	"""Write the computed snapshot onto every row; the /web tab flags splits that exceed the planned qty."""
+	if not doc.rows:
+		return
+	for row, values in zip(doc.rows, schedule_allocation(doc), strict=True):
+		row.update({field: values[field] for field in SNAPSHOT_FIELDS})
+
+
+def get_allocation_view(doc) -> dict:
+	"""The allocation with live-computed rows, as the /web tab shows it."""
+	facts = get_lot_facts([row.lot for row in doc.rows])
+	completed = get_completed_lots(list(facts))
+	scheduled = schedule_allocation(doc, facts) if doc.rows else []
+	rows = []
+	for row, values in zip(doc.rows, scheduled, strict=True):
+		lot_facts = facts.get(row.lot) or frappe._dict()
+		rows.append(
+			{
+				"name": row.name,
+				**{field: row.get(field) for field in EDITABLE_FIELDS},
+				"quantity": row.quantity or None,
+				**values,
+				"frozen_dispatch_date": row.frozen_dispatch_date,
+				"style": lot_facts.item,
+				"is_done": bool(lot_facts.is_done),
+				"is_completed": row.lot in completed,
+				"status": lot_facts.status,
+				"fp_status": lot_facts.fp_status,
+				"finishing_plan": lot_facts.finishing_plan,
+				"work_order": lot_facts.work_order,
+				"work_order_status": lot_facts.work_order_status,
+				"work_order_unit": lot_facts.work_order_unit,
+				"work_order_unit_name": lot_facts.work_order_unit_name,
+				"mrp_status": lot_facts.mrp_status,
+				"time_and_action": lot_facts.time_and_action,
+				"next_action": lot_facts.next_action,
+			}
+		)
+	return {
+		"name": doc.name,
+		"unit": doc.unit,
+		"unit_name": doc.unit_name,
+		"start_date": doc.start_date,
+		"holiday_list": doc.holiday_list,
+		"work_station": doc.get("work_station"),
+		"modified": str(doc.modified),
+		"rows": rows,
+	}
