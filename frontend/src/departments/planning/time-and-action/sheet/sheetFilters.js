@@ -81,12 +81,17 @@ export function columnValues(column, rows, accessor = defaultAccessor) {
 	return values.sort((a, b) => (a === "" ? 1 : b === "" ? -1 : collator.compare(a, b)))
 }
 
-/** `next` rows in the order of the `shown` rows (matched by `name`), rows not shown before appended; keeps a held view stable while editing. */
+/** `next` rows in the order of the `shown` rows (matched by `name`); a row not shown before goes right after the row it follows in `next` (a new split balance row lands under its row). Keeps a held view stable while editing. */
 export function keepOrder(shown, next) {
 	const byName = new Map(next.map((row) => [row.name, row]))
-	const kept = shown.filter((row) => byName.has(row.name)).map((row) => byName.get(row.name))
+	const result = shown.filter((row) => byName.has(row.name)).map((row) => byName.get(row.name))
 	const shownNames = new Set(shown.map((row) => row.name))
-	return [...kept, ...next.filter((row) => !shownNames.has(row.name))]
+	next.forEach((row, index) => {
+		if (shownNames.has(row.name)) return
+		const after = index ? result.indexOf(next[index - 1]) : -1
+		result.splice(index && after < 0 ? result.length : after + 1, 0, row)
+	})
+	return result
 }
 
 const isCompletedRow = (row) => Boolean(row.is_completed)

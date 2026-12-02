@@ -8,6 +8,7 @@ from essdee_yrp.finishing_allocation.allocation import (
 	ALLOCATION_ROW,
 	EDITABLE_FIELDS,
 	get_allocation_view,
+	merge_lot_rows,
 )
 from essdee_yrp.finishing_allocation.sources import DONE_STATUSES, FINISHING_PLAN
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
@@ -79,6 +80,43 @@ def move_row(
 	insert_row(target_doc, values, int(index))
 	target_doc.save()
 	return {"source": get_allocation_view(source_doc), "target": get_allocation_view(target_doc)}
+
+
+@frappe.whitelist(methods=["POST"])
+def merge_back(
+	name: str,
+	modified: str,
+	row: str,
+	others: dict | str | None = None,
+	rows: list | str | None = None,
+) -> dict:
+	"""Undo a split: every row of `row`'s Lot, in every unit, becomes the Lot's first row in this unit.
+	`others` maps each other allocation to the `modified` the user saw; `rows` are pending edits saved with it."""
+	doc = get_latest(name, modified)
+	if rows is not None:
+		set_rows(doc, frappe.parse_json(rows) if isinstance(rows, str) else rows)
+	acting = next((item for item in doc.rows if item.name == row), None)
+	if not acting:
+		frappe.throw(_("Row {0} is not in {1}. Reload and try again.").format(row, doc.unit_name or name))
+	others = (frappe.parse_json(others) if isinstance(others, str) else others) or {}
+	updated = []
+	for other in get_other_allocations(acting.lot, name):
+		other_doc = get_latest(other, others.get(other))
+		merge_lot_rows(other_doc, acting.lot, keep_first=False)
+		other_doc.save()
+		updated.append(get_allocation_view(other_doc))
+	merge_lot_rows(doc, acting.lot)
+	doc.save()
+	return {"allocation": get_allocation_view(doc), "others": updated}
+
+
+def get_other_allocations(lot, name) -> list:
+	return frappe.get_all(
+		ALLOCATION_ROW,
+		filters={"parenttype": ALLOCATION, "lot": lot, "parent": ["!=", name]},
+		pluck="parent",
+		distinct=True,
+	)
 
 
 @frappe.whitelist(methods=["POST"])

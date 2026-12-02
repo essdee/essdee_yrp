@@ -1,12 +1,13 @@
 export const AUTOSAVE_DELAY = 800
 export const CUTTING_TYPES = ["Machine", "Manual"]
 
-/** The Winter machine / Winter Manual sheet columns; inputs are edited in place, the rest is computed by the server; `blankZero`: 0 is stored for a blank.
+/** The Winter machine / Winter Manual sheet columns; inputs are edited in place, the rest is read or computed by the server; `blankZero`: 0 is stored for a blank.
+ * Cutting Qty is the Lot's actual cut qty; Cutting Duration = Planned Qty ÷ Target.
  * Planned Cutting Start is typed only on the queue's first T&A (`is_cutting_start`) and saved as `fixed_cutting_start_date`. */
 export const CUTTING_COLUMNS = [
 	{ key: "cutting_type", label: "Cutting Type", width: 118, editable: true, input: "select" },
 	{ key: "cutting_priority", label: "Cutting Priority", width: 110, kind: "number", blankZero: true, editable: true, input: "number" },
-	{ key: "cutting_allocation_qty", label: "Cutting Allocation Qty", width: 108, kind: "number", blankZero: true, editable: true, input: "number" },
+	{ key: "cutting_qty", label: "Cutting Qty", width: 108, kind: "number" },
 	{ key: "cutting_target", label: "Cutting Target / Day", width: 108, kind: "number", blankZero: true, editable: true, input: "number" },
 	{ key: "cutting_duration", label: "Cutting Duration", width: 104, kind: "duration", blankZero: true },
 	{ key: "planned_cutting_start_date", label: "Planned Cutting Start", width: 150, kind: "date", input: "date", startInput: true, saveAs: "fixed_cutting_start_date" },

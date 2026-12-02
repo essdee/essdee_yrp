@@ -3,10 +3,11 @@ from frappe.utils import getdate
 
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.finishing_dates import (
-	apply_packing_goods_received_note,
-	is_packing_threshold_met,
+	DISPATCH_ACTION,
+	apply_finishing_plan,
+	get_threshold_date,
 )
-from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
+from essdee_yrp.time_and_action.test_rules import save_actuals, set_window
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
 	make_lot,
@@ -16,11 +17,15 @@ from essdee_yrp.time_and_action.testing import (
 
 TIME_AND_ACTION = "SD YRP Time and Action"
 GROUP = "Ironing and Packing"
-PROCESSES = {"TA-TEST-YARN": "Ironing", "TA-TEST-TRIMS": "Packing", "TA-TEST-KNIT": GROUP}
-POSTING_DATE = "2026-11-05"
+SEWING = "TA-TEST-SEW"
+PACKING = "TA-TEST-PACK"
+STEPS = [(SEWING, 1), (PACKING, 1), (DISPATCH_ACTION, 1)]
+DEPENDENCIES = {PACKING: [SEWING], DISPATCH_ACTION: [PACKING]}
 
 
 class TestFinishingActualDate(TimeAndActionTestCase):
+	"""Ironing + Packing from the GRN behind Dispatched; Dispatch at 90 % of the packed pieces dispatched."""
+
 	def setUp(self):
 		self.work_order = frappe.db.get_value("YRP Work Order", {"process_name": GROUP}, "name")
 		if not self.work_order:
@@ -28,70 +33,108 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 		use_company_holidays([], "2025-01-01", "2028-12-31")
 		set_window(3650, 3650)
 		frappe.db.set_single_value("SD YRP MRP Settings", "ta_actual_date_percentage", 90)
+		frappe.db.set_single_value("SD YRP MRP Settings", "partially_dispatched_percentage", 90)
 		master = make_master(STEPS, DEPENDENCIES)
-		for action, process_name in PROCESSES.items():
-			frappe.db.set_value("SD YRP Action", action, "process_name", process_name)
+		frappe.db.set_value("SD YRP Action", PACKING, "process_name", GROUP)
 		self.lot = make_lot()
 		self.name = create_time_and_action("SD YRP Lot", self.lot, master.name, "2026-11-02")
+		save_actuals(self.name, {SEWING: "2026-11-01"})
 
-	def plan(self, packed_boxes):
+	def add_packing_grn(self, posting_date, **values):
+		doc = frappe.get_doc(
+			{
+				"doctype": "YRP Goods Received Note",
+				"against": "YRP Work Order",
+				"against_id": self.work_order,
+				"lot": self.lot,
+				"posting_date": posting_date,
+				"includes_packing": 1,
+				"from_finishing": 1,
+				"is_return": 0,
+				"docstatus": 1,
+				**values,
+			}
+		)
+		doc.name = f"TA-TEST-GRN-{frappe.generate_hash(length=8)}"
+		doc.db_insert()
+
+	def plan(self, dispatches, packed_boxes=10):
+		"""`dispatches`: [(posting_date, pieces) or (posting_date, pieces, cancelled)]; 10 pieces a box."""
 		doc = frappe.new_doc("SD YRP Finishing Plan")
 		doc.update({"lot": self.lot, "work_order": self.work_order, "pieces_per_box": 10})
 		doc.append("finishing_plan_details", {"item_variant": "TA-TEST-M", "cutting_qty": 100})
 		doc.append("finishing_plan_grn_details", {"item_variant": "TA-TEST-M", "quantity": packed_boxes})
+		for index, (posting_date, pieces, *cancelled) in enumerate(dispatches, start=1):
+			doc.append(
+				"finishing_plan_dispatch_logs",
+				{
+					"idx": index,
+					"posting_date": posting_date,
+					"dispatch_pieces": pieces,
+					"cancelled": cancelled[0] if cancelled else 0,
+				},
+			)
 		return doc
 
-	def apply(self, packed_boxes, cancelled=False, **grn):
-		grn = frappe._dict({"includes_packing": 1, "posting_date": POSTING_DATE, **grn})
-		apply_packing_goods_received_note(self.plan(packed_boxes), grn, cancelled)
+	def apply(self, dispatches, packed_boxes=10):
+		apply_finishing_plan(self.plan(dispatches, packed_boxes))
+		return self.actual_dates()
 
 	def actual_dates(self):
 		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
 		return {row.action: row.actual_date and str(getdate(row.actual_date)) for row in doc.details}
 
-	def test_threshold_met_dates_ironing_packing_and_group_alike(self):
-		self.apply(9)
-		dates = self.actual_dates()
-		for action in PROCESSES:
-			self.assertEqual(dates[action], POSTING_DATE)
-		self.assertIsNone(dates["TA-TEST-CUT"])
+	def test_packing_is_the_last_grn_before_the_dispatch_that_made_it_dispatched(self):
+		self.add_packing_grn("2026-11-03")
+		self.add_packing_grn("2026-11-05")
+		self.add_packing_grn("2026-11-10")
+		dates = self.apply([("2026-11-06", 50), ("2026-11-08", 45)])
+		self.assertEqual(dates[PACKING], "2026-11-05")
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-08")
 
-	def test_below_threshold_sets_nothing(self):
-		self.apply(8)
-		self.assertFalse(any(self.actual_dates().values()))
+	def test_not_dispatched_yet_dates_nothing(self):
+		self.add_packing_grn("2026-11-03")
+		dates = self.apply([("2026-11-06", 85)])
+		self.assertIsNone(dates[PACKING])
+		self.assertIsNone(dates[DISPATCH_ACTION])
 
-	def test_return_grn_does_not_set(self):
-		self.apply(9, is_return=1)
-		self.assertFalse(any(self.actual_dates().values()))
+	def test_dispatch_is_dated_when_ninety_percent_of_packed_pieces_is_dispatched(self):
+		self.add_packing_grn("2026-11-03")
+		dates = self.apply([("2026-11-06", 80), ("2026-11-07", 9), ("2026-11-09", 1)], packed_boxes=10)
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-09")
+		dates = self.apply([("2026-11-06", 80), ("2026-11-07", 9), ("2026-11-09", 1)], packed_boxes=9)
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-07")
 
-	def test_cancel_that_drops_below_clears(self):
-		self.apply(9)
-		self.apply(9, cancelled=True)
-		self.assertEqual(self.actual_dates()["TA-TEST-TRIMS"], POSTING_DATE)
-		self.apply(5, cancelled=True)
-		self.assertFalse(any(self.actual_dates().values()))
+	def test_cancel_moves_to_the_next_qualifying_dispatch_then_clears(self):
+		self.add_packing_grn("2026-11-03")
+		self.apply([("2026-11-06", 92), ("2026-11-09", 5)])
+		self.assertEqual(self.actual_dates()[DISPATCH_ACTION], "2026-11-06")
+		dates = self.apply([("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5)])
+		self.assertEqual(dates[PACKING], "2026-11-03")
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-09")
+		dates = self.apply([("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5, 1)])
+		self.assertIsNone(dates[PACKING])
+		self.assertIsNone(dates[DISPATCH_ACTION])
 
-	def test_feature_off_sets_nothing(self):
+	def test_manual_dispatch_date_is_untouched(self):
+		self.add_packing_grn("2026-11-03")
+		save_actuals(self.name, {PACKING: "2026-11-04", DISPATCH_ACTION: "2026-11-20"})
+		dates = self.apply([("2026-11-06", 95)])
+		self.assertEqual(dates[PACKING], "2026-11-04")
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-20")
+
+	def test_feature_off_dates_nothing(self):
 		frappe.db.set_single_value("SD YRP MRP Settings", "ta_actual_date_percentage", None)
-		self.apply(10)
-		self.assertFalse(any(self.actual_dates().values()))
-
-	def test_manual_date_is_untouched(self):
-		save_actuals(self.name, {"TA-TEST-YARN": "2026-11-03"})
-		self.apply(9)
-		self.assertEqual(self.actual_dates()["TA-TEST-YARN"], "2026-11-03")
-		self.assertEqual(self.actual_dates()["TA-TEST-TRIMS"], POSTING_DATE)
-		self.apply(0, cancelled=True)
-		dates = self.actual_dates()
-		self.assertEqual(dates["TA-TEST-YARN"], "2026-11-03")
-		self.assertIsNone(dates["TA-TEST-TRIMS"])
+		self.add_packing_grn("2026-11-03")
+		self.assertIsNone(self.apply([("2026-11-06", 95)])[DISPATCH_ACTION])
 
 
-class TestPackingThreshold(TimeAndActionTestCase):
-	def test_threshold(self):
-		self.assertTrue(is_packing_threshold_met(90, 100, 90))
-		self.assertTrue(is_packing_threshold_met(120, 100, 90))
-		self.assertFalse(is_packing_threshold_met(89, 100, 90))
+class TestThresholdDate(TimeAndActionTestCase):
+	def test_first_dispatch_reaching_the_percentage(self):
+		dispatches = [(getdate("2026-11-01"), 50), (getdate("2026-11-02"), 40), (getdate("2026-11-03"), 10)]
+		self.assertEqual(get_threshold_date(dispatches, 100, 90), getdate("2026-11-02"))
+		self.assertEqual(get_threshold_date(dispatches, 100, 91), getdate("2026-11-03"))
+		self.assertIsNone(get_threshold_date(dispatches, 200, 90))
 
-	def test_no_cutting_total_is_never_met(self):
-		self.assertFalse(is_packing_threshold_met(10, 0, 90))
+	def test_no_base_quantity_is_never_met(self):
+		self.assertIsNone(get_threshold_date([(getdate("2026-11-01"), 10)], 0, 90))

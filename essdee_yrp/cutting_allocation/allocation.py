@@ -15,10 +15,9 @@ INPUT_FIELDS = (
 	"cutting_type",
 	"cutting_priority",
 	"cutting_target",
-	"cutting_allocation_qty",
 	"fixed_cutting_start_date",
 )
-NUMBER_FIELDS = ("cutting_priority", "cutting_target", "cutting_allocation_qty")
+NUMBER_FIELDS = ("cutting_priority", "cutting_target")
 SNAPSHOT_FIELDS = (
 	"cutting_duration",
 	"planned_cutting_start_date",
@@ -38,8 +37,8 @@ def get_cutting_calendar(cutting_type: str):
 
 
 def to_cutting_row(row) -> CuttingRow:
-	"""Blank Allocation Qty is the T&A Qty (the sheet's Qty = Planned QTY)."""
-	return CuttingRow(flt(row.cutting_allocation_qty) or flt(row.qty), flt(row.cutting_target))
+	"""Duration = the T&A's Planned Qty / Target."""
+	return CuttingRow(flt(row.qty), flt(row.cutting_target))
 
 
 def get_queue_start(queued):
@@ -162,9 +161,5 @@ def validate_inputs(values: dict):
 		)
 	if values.get("cutting_type") and values["cutting_type"] not in CUTTING_TYPES:
 		frappe.throw(_("Cutting Type must be Machine or Manual."))
-	for field, label in (
-		("cutting_target", _("Cutting Target")),
-		("cutting_allocation_qty", _("Cutting Allocation Qty")),
-	):
-		if flt(values.get(field)) < 0:
-			frappe.throw(_("{0} cannot be negative.").format(label))
+	if flt(values.get("cutting_target")) < 0:
+		frappe.throw(_("{0} cannot be negative.").format(_("Cutting Target")))

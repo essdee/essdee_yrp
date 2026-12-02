@@ -113,20 +113,24 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 		self.save(self.manual, cutting_type="Manual", cutting_priority=1, cutting_target=4000)
 		self.assertEqual(self.stored(self.manual), (2.0, "None", "None", "None"))
 
-	def test_blank_allocation_qty_uses_the_time_and_action_qty_and_a_set_one_wins(self):
+	def test_duration_is_the_planned_qty_over_the_target(self):
 		self.allocate_two()
-		self.save(self.first, cutting_allocation_qty=12000)
+		frappe.db.set_value(TIME_AND_ACTION, self.first, "qty", 12000)
+		self.save(self.first, cutting_target=4000)
 		self.assertEqual(self.stored(self.first), (3.0, "2026-12-01", "2026-12-04", "2026-12-05"))
+
+	def test_allocation_qty_is_no_longer_an_input(self):
+		self.assertRaises(frappe.ValidationError, self.save, self.first, cutting_allocation_qty=12000)
 
 	def test_blank_numbers_save_as_zero_and_blank_priority_leaves_the_queue(self):
 		self.allocate_two()
-		self.save(self.first, cutting_allocation_qty=None, cutting_target="")
+		self.save(self.first, cutting_priority="", cutting_target="")
 		self.save(self.second, cutting_priority=None)
 		self.assertEqual(
 			frappe.db.get_value(
-				TIME_AND_ACTION, self.first, ["cutting_allocation_qty", "cutting_target"], as_dict=True
+				TIME_AND_ACTION, self.first, ["cutting_priority", "cutting_target"], as_dict=True
 			),
-			{"cutting_allocation_qty": 0, "cutting_target": 0},
+			{"cutting_priority": 0, "cutting_target": 0},
 		)
 		self.assertEqual(self.stored(self.second)[1:], ("None", "None", "None"))
 
@@ -148,9 +152,8 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 	def test_only_allocation_inputs_are_saved(self):
 		self.assertRaises(frappe.ValidationError, self.save, self.first, status="Completed")
 
-	def test_target_and_quantity_cannot_be_negative(self):
+	def test_target_cannot_be_negative(self):
 		self.assertRaises(frappe.ValidationError, self.save, self.first, cutting_target=-1)
-		self.assertRaises(frappe.ValidationError, self.save, self.first, cutting_allocation_qty=-5)
 
 	def test_needs_write_permission(self):
 		with patch.object(web.frappe, "has_permission", return_value=False):
@@ -177,6 +180,7 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 			(row["cutting_type"], row["cutting_priority"], row["cutting_target"]), ("Machine", 2, 4000)
 		)
 		self.assertEqual(str(row["planned_cutting_end_date"]), "2026-12-06")
+		self.assertNotIn("cutting_allocation_qty", row)
 
 	def test_sheet_says_whether_the_user_can_edit_the_cutting_allocation(self):
 		self.assertTrue(get_time_and_action_sheet(masters=[self.master.name])["can_edit_cutting"])

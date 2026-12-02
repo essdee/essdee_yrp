@@ -23,14 +23,19 @@ function autosave(reply = (name, values) => ({ rows: [{ name, ...values }] })) {
 	return { saver, calls, saved, errors }
 }
 
-test("columns follow the sheet: type, priority, qty, target, duration, start, end, dispatch; no fixed start column", () => {
+test("columns follow the sheet: type, priority, read-only cutting qty, target, duration, start, end, dispatch; no fixed start column", () => {
 	assert.deepEqual(CUTTING_COLUMNS.map((column) => column.key), [
-		"cutting_type", "cutting_priority", "cutting_allocation_qty", "cutting_target", "cutting_duration",
+		"cutting_type", "cutting_priority", "cutting_qty", "cutting_target", "cutting_duration",
 		"planned_cutting_start_date", "planned_cutting_end_date", "planned_cutting_dispatch_date",
 	])
 	assert.deepEqual(CUTTING_COLUMNS.filter((column) => column.editable).map((column) => column.key), [
-		"cutting_type", "cutting_priority", "cutting_allocation_qty", "cutting_target",
+		"cutting_type", "cutting_priority", "cutting_target",
 	])
+	const cuttingQty = CUTTING_COLUMNS.find((column) => column.key === "cutting_qty")
+	assert.equal(cuttingQty.label, "Cutting Qty")
+	assert.equal(isCuttingInput(cuttingQty, { is_cutting_start: true }), false)
+	assert.equal(cellText(cuttingQty, { cutting_qty: 2018 }), "2,018")
+	assert.equal(getSheetColumns([]).filter((column) => column.key === "cutting_qty").length, 1)
 	const keys = getSheetColumns([{ action: "CUTTING" }]).map((column) => column.key)
 	assert.ok(keys.indexOf("cutting_type") > keys.indexOf("qty") && keys.indexOf("cutting_type") < keys.indexOf("CUTTING::planned"))
 })
@@ -175,6 +180,7 @@ test("the sheet edits cutting inputs in place only with write access, and the up
 	const source = (path) => readFileSync(new URL(`../src/departments/planning/time-and-action/${path}`, import.meta.url), "utf8")
 	assert.match(source("sheet/SheetGrid.vue"), /<CuttingCell v-if="canEdit && isCuttingInput\(column, row\)"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /:can-edit="canEditCutting"/)
+	assert.match(source("sheet/CuttingSheetView.vue"), /:can-edit="canEdit"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /role="status" aria-live="polite"/)
 	assert.match(source("TimeAndActionEditor.vue"), /<CuttingAllocationCard :data="data"/)
 	assert.doesNotMatch(source("cutting-allocation/CuttingCell.vue") + source("cutting-allocation/CuttingAllocationCard.vue"), /\stitle=/)

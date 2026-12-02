@@ -63,12 +63,31 @@ def get_cutting_process(work_order) -> str | None:
 	return frappe.db.get_value("YRP Item Production Detail", work_order.production_detail, "cutting_process")
 
 
+LOT_ORDER_DETAIL = "SD YRP Lot Order Detail"
+CUT_ROW_FILTERS = {"parenttype": "SD YRP Lot", "parentfield": "lot_order_details"}
+
+
 def get_cut_rows(lot: str) -> list:
 	return frappe.get_all(
-		"SD YRP Lot Order Detail",
-		filters={"parent": lot, "parenttype": "SD YRP Lot", "parentfield": "lot_order_details"},
+		LOT_ORDER_DETAIL,
+		filters={"parent": lot, **CUT_ROW_FILTERS},
 		fields=["item_variant", "set_combination", "cut_qty"],
 	)
+
+
+def get_lot_cut_quantities(lots) -> dict[str, float]:
+	"""{lot: cut qty}: the sum of `get_cut_rows` cut quantities, for many Lots in one query."""
+	if not lots:
+		return {}
+	return {
+		row.parent: flt(row.cut_qty)
+		for row in frappe.get_all(
+			LOT_ORDER_DETAIL,
+			filters={"parent": ["in", list(lots)], **CUT_ROW_FILTERS},
+			fields=["parent", {"SUM": "cut_qty", "as": "cut_qty"}],
+			group_by="parent",
+		)
+	}
 
 
 def get_calculated_rows(lot: str, process_names: list[str]) -> list:

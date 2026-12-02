@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 
 import {
-	ALLOCATION_COLUMNS, mrpTone, moveRow, rowCard, rowPayload, slipText, slipTone, statusTone, unitTotals, visibleRows, workOrderUnitWarning,
+	ALLOCATION_COLUMNS, clearedSplitRow, isEditingInput, isSplitRow, mergeBackCard, mrpTone, moveRow, reorderBlockedText, rowCard, rowPayload, slipText, slipTone, statusTone, unitTotals, visibleRows, workOrderUnitWarning,
 } from "../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js"
 
 const rows = [
-	{ name: "a", lot: "L1", target: 12000, planned_qty: 24000, is_done: true, end_date: "2026-10-01", status: "Done" },
-	{ name: "b", lot: "L2", target: 12000, planned_qty: 6000, end_date: "2026-12-01", status: "Ready to Pack" },
-	{ name: "c", lot: "L3", target: 6000, quantity: 3000, planned_qty: 3000, end_date: "2026-12-03", status: "No Work Order · CUTTING" },
+	{ name: "a", lot: "L1", target: 12000, planned_qty: 24000, is_done: true, end_date: "2026-10-01", status: "Dispatched" },
+	{ name: "b", lot: "L2", target: 12000, planned_qty: 6000, end_date: "2026-12-01", status: "In sewing" },
+	{ name: "c", lot: "L3", target: 6000, quantity: 3000, planned_qty: 3000, end_date: "2026-12-03", status: "No T&A" },
 ]
 
 test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, remarks, target, duration, dates, freeze, status", () => {
@@ -19,6 +19,21 @@ test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, rem
 		"target", "duration", "start_date", "end_date", "revised_dispatch_date", "frozen_dispatch_date", "status",
 	])
 	assert.deepEqual(ALLOCATION_COLUMNS.filter((column) => column.editable).map((column) => column.key), ["accessory_details", "quantity", "remarks", "target"])
+	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "planned_qty").label, "Quantity")
+})
+
+test("a focused drag handle does not hold the row order; only a focused input does", () => {
+	const body = { contains: (element) => Boolean(element?.inBody) }
+	assert.equal(isEditingInput(body, { inBody: true, matches: (selector) => selector.includes("input") }), true)
+	assert.equal(isEditingInput(body, { inBody: true, matches: () => false }), false)
+	assert.equal(isEditingInput(body, { inBody: false, matches: () => true }), false)
+	assert.equal(isEditingInput(null, null), false)
+})
+
+test("reordering says plainly why it is off", () => {
+	assert.equal(reorderBlockedText({ canWrite: true, sorts: [] }), "")
+	assert.equal(reorderBlockedText({ canWrite: true, sorts: [{ key: "lot" }] }), "Drag to reorder is off while the rows are sorted. Clear the sort to reorder.")
+	assert.equal(reorderBlockedText({ canWrite: false, sorts: [] }), "")
 })
 
 test("done rows are hidden unless asked for", () => {
@@ -48,6 +63,7 @@ test("chip tones", () => {
 	assert.equal(mrpTone("Not updated"), "danger")
 	assert.equal(mrpTone("No PPO"), "muted")
 	assert.equal(statusTone(rows[0]), "success")
+	assert.equal(statusTone({ status: "Completed" }), "success")
 	assert.equal(statusTone(rows[1]), "info")
 	assert.equal(statusTone(rows[2]), "warning")
 })
@@ -76,6 +92,8 @@ test("hover card lists dates as DD-MM-YYYY", () => {
 	assert.equal(lines["Frozen dispatch"], "30-11-2026 (+2 working days)")
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], frozen_dispatch_date: "2026-11-30", slip: -1 }).lines.map((line) => [line.label, line.value]))["Frozen dispatch"], "30-11-2026 (−1 working day)")
 	assert.equal(lines.Duration, "0.50 days")
+	assert.equal(lines.Quantity, "6,000 · Lot qty")
+	assert.equal(Object.fromEntries(rowCard({ ...rows[1], is_cutting_completed: true }).lines.map((line) => [line.label, line.value])).Quantity, "6,000 · Cutting qty (cutting completed)")
 })
 
 test("the finishing grid freezes chosen columns first, keeps the drag handle out of the column chooser", async () => {
@@ -116,4 +134,78 @@ test("only the first open row's Start is typed; a new unit has no start date fie
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
 	assert.ok(!tab.includes("First start date") && !table.includes("First start date"))
+})
+
+test("split and balance rows offer Merge back; a plain row does not", () => {
+	assert.equal(isSplitRow({ quantity: 1000 }), true)
+	assert.equal(isSplitRow({ quantity: null, is_balance: true }), true)
+	assert.equal(isSplitRow({ quantity: null, is_balance: false }), false)
+	assert.equal(isSplitRow({ quantity: 0 }), false)
+	const card = mergeBackCard({ lot: "L9" })
+	assert.equal(card.title, "Merge back")
+	assert.deepEqual(card.lines.map((line) => line.label), ["Lot", "Result", "Removes"])
+})
+
+test("clearing a saved Split Qty (blank or 0) marks the row for merge back", () => {
+	const saved = [{ name: "a", quantity: 1000 }, { name: "b", quantity: null }, { name: "c", quantity: 500 }]
+	assert.equal(clearedSplitRow(saved, [{ name: "a", quantity: 1000 }, { name: "b", quantity: "" }, { name: "c", quantity: 600 }]), null)
+	assert.equal(clearedSplitRow(saved, [{ name: "a", quantity: "" }, { name: "b" }, { name: "c", quantity: 500 }]).name, "a")
+	assert.equal(clearedSplitRow(saved, [{ name: "a", quantity: 1000 }, { name: "b" }, { name: "c", quantity: 0 }]).name, "c")
+	assert.equal(clearedSplitRow(saved, [{ name: "new", quantity: "" }]), null)
+})
+
+test("the tab merges back through the merge endpoint, from the action and from a cleared Split Qty", () => {
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
+	assert.match(tab, /@merge="\(row\) => mergeBack\(unit, row.name\)"/)
+	assert.match(tab, /createAllocationSaves\(/)
+	assert.match(cell, /class="fa-merge"/)
+	assert.doesNotMatch(cell, /\stitle=/)
+})
+
+function splitUnit(name, lot) {
+	const rows = [{ name: `${name}-1`, lot, quantity: 1000 }, { name: `${name}-2`, lot, quantity: null, is_balance: true }]
+	return { allocation: { name, modified: "m0", rows }, rows: rows.map((row) => ({ ...row })), saving: false, merging: false, version: 0, extra: {}, timer: null, inflight: null, error: "" }
+}
+
+test("two units clearing a Split Qty at once both merge, one after the other, without waiting on each other", async () => {
+	const { createAllocationSaves } = await import("../src/departments/planning/time-and-action/finishing-allocation/allocationSaves.js")
+	const units = [splitUnit("A", "LA"), splitUnit("B", "LB")]
+	const calls = []
+	let running = 0
+	const merge = async (allocation, row, others) => {
+		running += 1
+		assert.equal(running, 1, "merges never overlap")
+		calls.push({ name: allocation.name, row, others })
+		await new Promise((resolve) => setTimeout(resolve, 15))
+		running -= 1
+		const merged = { name: allocation.name, modified: `${allocation.modified}+`, rows: [{ name: row, lot: allocation.rows[0].lot, quantity: null }] }
+		return { allocation: merged, others: [] }
+	}
+	const saves = createAllocationSaves({ units: () => units, save: async () => assert.fail("a cleared split must not plain-save"), merge, delay: 5 })
+	units[0].rows[0].quantity = ""
+	saves.queueSave(units[0])
+	await new Promise((resolve) => setTimeout(resolve, 2))
+	units[1].rows[0].quantity = 0
+	saves.queueSave(units[1])
+	const settled = Promise.all(units.map(saves.settle))
+	const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("merge saves hung")), 1000))
+	await Promise.race([settled, timeout])
+	assert.deepEqual(calls.map((call) => [call.name, call.row]), [["A", "A-1"], ["B", "B-1"]])
+	assert.deepEqual(calls[1].others, { A: "m0+" })
+	for (const unit of units) {
+		assert.equal(unit.error, "")
+		assert.equal(unit.saving, false)
+		assert.deepEqual(unit.rows.map((row) => row.name), [`${unit.allocation.name}-1`])
+	}
+})
+
+test("a merge result drops the rows the server removed even while the user has newer edits", async () => {
+	const { createAllocationSaves } = await import("../src/departments/planning/time-and-action/finishing-allocation/allocationSaves.js")
+	const unit = splitUnit("A", "LA")
+	unit.rows.push({ name: "", lot: "NEW", quantity: null })
+	unit.version = 2
+	const saves = createAllocationSaves({ units: () => [unit], save: null, merge: null })
+	saves.applyResult(unit, { name: "A", modified: "m1", rows: [{ name: "A-1", lot: "LA", quantity: null }] }, 1)
+	assert.deepEqual(unit.rows.map((row) => row.name), ["A-1", ""])
 })

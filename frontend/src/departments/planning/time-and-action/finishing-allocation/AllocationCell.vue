@@ -4,6 +4,8 @@
 	<span v-else-if="column.key === 'lot'" class="fa-lot">
 		<DocumentLink doctype="SD YRP Lot" :name="row.lot" />
 		<span v-if="row.quantity" class="fa-tag">split</span>
+		<span v-else-if="row.is_balance" class="fa-tag">balance</span>
+		<button v-if="canWrite && isSplitRow(row)" type="button" class="fa-merge" :aria-label="`Merge back ${row.lot}`" @click="emit('merge')" @mouseenter.stop="emit('merge-hover', $event.currentTarget)" @mouseleave.stop="emit('merge-leave')"><i class="pi pi-arrow-down-left-and-arrow-up-right-to-center" aria-hidden="true" />Merge</button>
 		<span v-if="row.split_excess" class="fa-tag fa-tag--danger">over plan</span>
 		<span v-if="warning" class="fa-tag fa-tag--warning">{{ warning }}</span>
 	</span>
@@ -37,9 +39,9 @@
 import DateField from "../../../../components/common/DateField.vue"
 import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
-import { formatDuration, formatQty, mrpTone, slipText, slipTone, statusTone } from "./finishingAllocation.js"
+import { formatDuration, formatQty, isSplitRow, mrpTone, slipText, slipTone, statusTone } from "./finishingAllocation.js"
 
-/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); the first open row's Start emits `start-date`. */
+/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); the first open row's Start emits `start-date`; a split Lot's row offers Merge back (`merge`). */
 const props = defineProps({
 	column: { type: Object, required: true },
 	row: { type: Object, required: true },
@@ -48,7 +50,7 @@ const props = defineProps({
 	canWrite: { type: Boolean, default: false },
 	isStartRow: { type: Boolean, default: false },
 })
-const emit = defineEmits(["edited", "start-date"])
+const emit = defineEmits(["edited", "start-date", "merge", "merge-hover", "merge-leave"])
 
 function typedStart(value) {
 	props.row.start_date = value
@@ -67,6 +69,9 @@ function edited(raw) {
 .fa-muted { color: var(--erp-text-muted); }
 .fa-lot { display: flex; min-width: 0; overflow: hidden; align-items: center; gap: 4px; }
 .fa-tag { padding: 0 6px; border-radius: var(--erp-pill-radius); background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-size: 11px; line-height: 17px; }
+.fa-merge { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid var(--erp-border); border-radius: var(--erp-pill-radius); background: var(--erp-surface); color: var(--erp-accent-ink); font: inherit; font-size: 11px; line-height: 15px; cursor: pointer; }
+.fa-merge .pi { font-size: 9px; }
+.fa-merge:hover, .fa-merge:focus-visible { border-color: var(--erp-accent); background: var(--erp-accent-soft); outline: none; }
 .fa-tag--danger { background: var(--erp-danger-soft); color: var(--erp-danger); }
 .fa-tag--warning { background: var(--erp-warning-soft); color: var(--erp-attention-text); }
 .fa-chip { display: inline-block; max-width: 100%; overflow: hidden; padding: 1px 8px; border-radius: var(--erp-pill-radius); font-size: 12px; line-height: 18px; text-overflow: ellipsis; vertical-align: middle; }

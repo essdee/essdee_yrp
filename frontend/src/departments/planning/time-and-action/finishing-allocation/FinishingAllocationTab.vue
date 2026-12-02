@@ -26,6 +26,7 @@
 			@sorts="updateLayout({ ...layout, sorts: $event })"
 			@resize="(key, width) => updateLayout(setWidth(layout, key, width))"
 			@edited="queueSave(unit)"
+			@merge="(row) => mergeBack(unit, row.name)"
 			@reorder="(row, beforeRow) => reorder(unit, row, beforeRow)"
 			@move="(target) => move(unit, target)"
 			@start-date="(value) => setStartDate(unit, value)"
@@ -51,7 +52,7 @@ import { useConfirm } from "primevue/useconfirm"
 import { computed, onActivated, reactive, ref } from "vue"
 
 import {
-	addAllocationLots, createAllocation, freezeDispatchDates, getAllocations, moveAllocationRow, saveAllocation,
+	addAllocationLots, createAllocation, freezeDispatchDates, getAllocations, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
 } from "../../../../api/finishingAllocation.js"
 import LinkField from "../../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../../components/common/WorkspaceLoadError.vue"
@@ -60,12 +61,12 @@ import { completedCount, filterCount } from "../sheet/sheetFilters.js"
 import { moveColumn, setFrozen, setVisible, setWidth } from "../sheet/sheetLayout.js"
 import { useSheetLayout } from "../sheet/useSheetLayout.js"
 import AddLotsDialog from "./AddLotsDialog.vue"
-import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow, rowPayload } from "./finishingAllocation.js"
+import { createAllocationSaves } from "./allocationSaves.js"
+import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow } from "./finishingAllocation.js"
 import UnitAllocationTable from "./UnitAllocationTable.vue"
 
 /** Finishing Allocation tab: one card per unit; edits save after a short pause and the server returns recomputed dates. Column layout, filters, sorts and Show completed are saved per user. */
 const SAVE_DELAY_MS = 600
-const EDITABLE = ["lot", "quantity", "target", "accessory_details", "remarks"]
 const confirm = useConfirm()
 const units = ref([])
 const canWrite = ref(false)
@@ -83,7 +84,7 @@ const viewLabel = computed(() => {
 })
 const adding = reactive({ visible: false, unit: null, defaultTarget: 12000, busy: false, error: "" })
 
-const toUnit = (allocation) => reactive({ allocation, rows: allocation.rows.map((row) => ({ ...row })), saving: false, version: 0, extra: {}, timer: null, inflight: null, error: "" })
+const toUnit = (allocation) => reactive({ allocation, rows: allocation.rows.map((row) => ({ ...row })), saving: false, merging: false, version: 0, extra: {}, timer: null, inflight: null, error: "" })
 
 async function load() {
 	loading.value = true
@@ -100,48 +101,12 @@ async function load() {
 	}
 }
 
-/** Take the server's rows; when the user edited meanwhile, keep their order and editable values and take only computed fields. */
-function applyResult(unit, allocation, version) {
-	unit.allocation = allocation
-	unit.error = ""
-	if (unit.version === version) {
-		unit.rows = allocation.rows.map((row) => ({ ...row }))
-		return
-	}
-	const server = new Map(allocation.rows.map((row) => [row.name, row]))
-	unit.rows = unit.rows.map((row) => ({ ...(server.get(row.name) || row), ...pick(row) }))
-}
-
-const pick = (row) => Object.fromEntries(EDITABLE.map((field) => [field, row[field]]))
-
-function queueSave(unit, extra = {}) {
-	Object.assign(unit.extra, extra)
-	unit.version += 1
-	clearTimeout(unit.timer)
-	unit.timer = setTimeout(() => flush(unit), SAVE_DELAY_MS)
-}
-
-async function flush(unit) {
-	clearTimeout(unit.timer)
-	unit.timer = null
-	if (unit.saving) return
-	const version = unit.version
-	const extra = unit.extra
-	unit.extra = {}
-	unit.saving = true
-	unit.inflight = saveAllocation(unit.allocation, { rows: rowPayload(unit.rows), ...extra })
-		.then((allocation) => applyResult(unit, allocation, version))
-		.catch((reason) => { unit.error = reason?.message || "Could not save. Reload to see the latest rows." })
-		.finally(() => { unit.saving = false })
-	await unit.inflight
-	if (unit.version !== version && !unit.error) await flush(unit)
-}
-
-/** Finish any pending or running save before another call uses the allocation's modified stamp. */
-async function settle(unit) {
-	if (unit.timer) await flush(unit)
-	else if (unit.saving) await unit.inflight
-}
+const { applyResult, queueSave, settle, mergeBack } = createAllocationSaves({
+	units: () => units.value,
+	save: saveAllocation,
+	merge: mergeBackAllocationRow,
+	delay: SAVE_DELAY_MS,
+})
 
 function reorder(unit, row, beforeRow) {
 	unit.rows = moveRow(unit.rows, row, beforeRow)
