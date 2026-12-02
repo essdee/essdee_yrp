@@ -986,6 +986,34 @@ class WorkOrderBillingTest(unittest.TestCase):
 			},
 		)
 
+	def test_work_order_without_production_detail_bills_its_receivables(self):
+		grn_items = [
+			self._grn_item("CLOTH-18-GREIGE", 18.3, colour=None, idx=1),
+			self._grn_item("CLOTH-22-GREIGE", 19.6, colour=None, idx=2),
+		]
+		for row in grn_items:
+			row.update(set_combination=None, uom="Kg", ref_doctype="YRP Work Order Receivables")
+			row.ref_docname = f"RECEIVABLE-{row.idx}"
+		fixture = self._fixture(grn_items=grn_items)
+		work_order, _grn, _process, _ipd, cost, _gstin = fixture
+		work_order.update(production_detail=None, process_name="Sewing", work_order_calculated_items=[])
+		work_order.receivables.append(
+			frappe._dict(name="RECEIVABLE-3", item_variant="CLOTH-22-GREIGE", qty=188.9, cost=16)
+		)
+		for receivable, quantity in zip(work_order.receivables, (18.3, 19.6, 188.9), strict=True):
+			receivable.update(qty=quantity, pending_quantity=0 if quantity < 100 else quantity, cost=16)
+		cost.process_cost_values = [frappe._dict(min_order_qty=0, price=16)]
+
+		payload = self._build(fixture)
+
+		self.assertEqual(payload["warnings"], [])
+		self.assertAlmostEqual(payload["total_quantity"], 37.9)
+		self.assertEqual(
+			[(row["item_variant"], round(row["quantity"], 3)) for row in payload["wo_items"]],
+			[("CLOTH-18-GREIGE", 18.3), ("CLOTH-22-GREIGE", 19.6)],
+		)
+		self.assertEqual({row["rate"] for row in payload["items"]}, {16})
+
 	def test_zero_quantity_tier_group_is_not_a_commercial_line(self):
 		fixture = self._fixture(
 			calculated=[
