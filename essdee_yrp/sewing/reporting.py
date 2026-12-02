@@ -286,7 +286,7 @@ def _assemble_status(snapshot, calculated, attributes, settings, default_receive
 		aql = flt(values.get(settings.sewing_plan_inspection_type))
 		values["Line Stock"] = line - flt(values.get(settings.sewing_input_qty_type))
 		values["Stock"] = values["Checking Stock"] = values["checking_stock"] = checking - line
-		values["GRN Pending"] = line - flt(values.get("GRN Qty"))
+		values["GRN Pending"] = flt(values.get("Delivered Qty")) - flt(values.get("GRN Qty"))
 		for name, aggregate in (("fi_date", min), ("input_date", min), ("last_output_date", max)):
 			values[name] = aggregate(dates[key][name]) if dates[key][name] else None
 		values["running_days"] = (
