@@ -399,7 +399,18 @@ class TestDeskWebReports(IntegrationTestCase):
 				self.assertEqual("dc_report" in reports, department in (*STOCK_DEPARTMENTS, "accounts"))
 				self.assertEqual("jobwork_issued_items" in reports, department in ("purchase", "accessory-store", "fabric-store", "accounts"))
 				self.assertEqual(department_report_capabilities(department, False), {})
-			self.assertEqual(set(department_report_capabilities("accounts", True)), {key.replace("-", "_") for key, _ in PLACEMENT_REPORTS} | {"grn_report", "dc_report", "purchase_order_itemwise", "lot_consumption_report", "purchase_audit_report"})
+			self.assertEqual(set(department_report_capabilities("accounts", True)), {key.replace("-", "_") for key, _ in PLACEMENT_REPORTS} | {"grn_report", "dc_report", "purchase_order_itemwise", "lot_consumption_report", "purchase_audit_report", "fg_stock_with_lot"})
+
+	def test_fg_stock_with_lot_is_an_accounts_desk_report(self):
+		from essdee_yrp.desk_web_reports import department_report_capabilities
+
+		entry = get_web_reports()["fg-stock-with-lot"]
+		self.assertEqual((entry.kind, entry.report, entry.background), ("frappe_report", "SD YRP FG Stock With Lot", "always"))
+		self.assertEqual(entry.filters, {"filter_date": "Date", "warehouse": ("Link", "Supplier")})
+		with patch("essdee_yrp.desk_web_reports.can_run_desk_report", return_value=True):
+			for department in (*STOCK_DEPARTMENTS, "accounts", "sales", "pd", "hr", "planning"):
+				with self.subTest(department=department):
+					self.assertEqual("fg_stock_with_lot" in department_report_capabilities(department, True), department == "accounts")
 
 	def test_accounts_issued_report_keeps_existing_report_area_gate(self):
 		from essdee_yrp.accounts.web_capabilities import get_capabilities

@@ -43,6 +43,8 @@ MRP_ROLE_GRANTS = {
 		"Accounts User": QA_VIEW,
 	},
 	"YRP Purchase Invoice": {"Merch User": (*ENTRY, "delete"), "Brand QA Manager": VIEW},
+	# Accounts Reports runs FG Stock With Lot; Accounts User already reads it.
+	"SD YRP FG Stock Entry": {"Accounts Manager": ("read", "report")},
 	# Not a production row: Purchase users reached it there through Stock/Accounts User.
 	"YRP Excel Sticker Print": {"Purchase User": ("read", "write", "create", "submit", "print")},
 	# Quality department cards that open Planning, PD and Merch pages read-only.

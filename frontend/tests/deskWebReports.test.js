@@ -33,6 +33,7 @@ const placementReports = [
 	["non-grn-received-items", "sd_yrp_non_grn_received_items", "SD YRP Non-GRN Received Items", ["purchase", "accessory-store", "fabric-store", "accounts"]],
 	["lot-wise-stock-ageing", "sd_yrp_lot_wise_stock_ageing", "SD YRP Lot Wise Stock Ageing", ["purchase", "accessory-store", "fabric-store", "accounts"]],
 	["stock-ageing", "yrp_stock_ageing", "YRP Stock Ageing", ["purchase", "accessory-store", "fabric-store", "accounts"]],
+	["fg-stock-with-lot", "sd_yrp_fg_stock_with_lot", "SD YRP FG Stock With Lot", ["accounts"]],
 ]
 
 for (const [key, , name, visibleDepartments] of [...stockReports, ...issuedReports, ...placementReports]) {
@@ -152,6 +153,7 @@ test("stock report location lookups use Suppliers and Desk date calculations sur
 		["lot-wise-stock-ageing", ["warehouse"]],
 		["stock-ageing", ["warehouse"]],
 		["purchase-order-itemwise", ["supplier", "delivery_location"]],
+		["fg-stock-with-lot", ["warehouse"]],
 	]) {
 		for (const fieldname of fields) assert.equal(deskReportConfig[key].filters.find(field => field.fieldname === fieldname).options, "Supplier")
 	}

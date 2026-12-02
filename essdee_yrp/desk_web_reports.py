@@ -31,6 +31,7 @@ DESK_REPORTS = {
 	"purchase_order_itemwise": ("Purchase Order Itemwise", "SD YRP Purchase Order Itemwise"),
 	"lot_consumption_report": ("Lot Consumption Report", "SD YRP Lot Consumption Report"),
 	"purchase_audit_report": ("Purchase Audit Report", "SD YRP Purchase Audit Report"),
+	"fg_stock_with_lot": ("FG Stock With Lot", "SD YRP FG Stock With Lot"),
 }
 # Base columns for saved layouts; the report pivots one Date/Result pair per inspection.
 RFT_MAX_INSPECTIONS = 50
@@ -95,7 +96,7 @@ def department_report_capabilities(department, allowed):
 	if department in ("purchase", "fabric-store", "accessory-store", "accounts"):
 		keys.append("lot_consumption_report")
 	if department == "accounts":
-		keys.append("purchase_audit_report")
+		keys.extend(("purchase_audit_report", "fg_stock_with_lot"))
 	reports = {
 		key: {"label": _(DESK_REPORTS[key][0]), "can_read": True, "can_report": True}
 		for key in keys if can_run_desk_report(DESK_REPORTS[key][1])
@@ -126,6 +127,9 @@ def get_reports():
 	from yrp.yrp_stock.report.yrp_stock_ageing.yrp_stock_ageing import get_columns as ageing_columns
 
 	from essdee_yrp.essdee_yrp.report.sd_yrp_dc_report.sd_yrp_dc_report import get_columns as dc_columns
+	from essdee_yrp.essdee_yrp.report.sd_yrp_fg_stock_with_lot.sd_yrp_fg_stock_with_lot import (
+		getColumns as fg_stock_columns,
+	)
 	from essdee_yrp.essdee_yrp.report.sd_yrp_grn_report.sd_yrp_grn_report import get_columns as grn_columns
 	from essdee_yrp.essdee_yrp.report.sd_yrp_grn_summary.sd_yrp_grn_summary import (
 		get_columns as summary_columns,
@@ -203,6 +207,10 @@ def get_reports():
 			"item_variant": ("Link", "Item"), "item_group": ("MultiSelectList", "Item Group"),
 			"received_type": ("Link", "YRP Received Type"),
 		}, PURCHASE_AUDIT_COLUMNS),
+		# Desk runs it as a prepared report; it also reads the legacy SMS database.
+		_desk_entry("fg-stock-with-lot", "SD YRP FG Stock With Lot", {
+			"filter_date": "Date", "warehouse": ("Link", "Supplier"),
+		}, fg_stock_columns(), background="always"),
 		_desk_entry("lot-consumption-report", "SD YRP Lot Consumption Report", {
 			"lot": ("Link", "SD YRP Lot"), "start_date": "Date", "end_date": "Date",
 			"item_group": ("Link", "Item Group"),
