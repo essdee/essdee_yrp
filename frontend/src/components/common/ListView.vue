@@ -531,6 +531,7 @@ import {
 } from "./listColumns.js"
 import {
 	TEMPLATE_ITEM_FILTER,
+	isProductItemFilterField,
 	expandTemplateItemFilters,
 	hasChildTableFilter,
 	parentGroupBy,
@@ -727,7 +728,7 @@ function sortFilterFields(fields) {
 
 function templateItemFilterField(field) {
 	return field.fieldtype === "Link" && field.options === "Item"
-		? { ...field, link_filters: templateItemLinkFilters(field.link_filters) }
+		? { ...field, link_filters: templateItemLinkFilters(field.link_filters, { productsOnly: isProductItemFilterField(field, props.doctype) }) }
 		: field
 }
 
