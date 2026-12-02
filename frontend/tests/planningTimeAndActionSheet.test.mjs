@@ -107,7 +107,7 @@ test("resized widths are kept in the layout, never below the minimum, and cleare
 })
 
 test("a column is never narrower than its longest header word, nor than the 60px floor", () => {
-	assert.equal(headerMinWidth({ label: "Cutting Allocation Qty" }), Math.ceil(10 * 9.2 + 42))
+	assert.equal(headerMinWidth({ label: "Cutting Target / Day" }), Math.ceil(7 * 9.2 + 42))
 	assert.equal(headerMinWidth({ label: "#" }), MIN_COLUMN_WIDTH)
 	assert.ok(headerMinWidth({ label: "Diff", group: "Fabric receiving" }) >= Math.ceil(9 * 8.6 + 20))
 	const allocation = { key: "cutting_allocation_qty", label: "Cutting Allocation Qty", width: 108 }
@@ -189,15 +189,16 @@ test("headers wrap instead of truncating and their right edge resizes into the s
 	assert.match(grid, /class="ta-sheet-resize"[^>]*@pointerdown\.stop\.prevent="startResize\(\$event, column\)"/)
 	assert.match(grid, /useColumnResize\(\(\) => props\.columns, \(key, width\) => emit\("resize", key, width\)\)/)
 	assert.match(grid, /frozenOffsets\(sizedColumns\.value\)/)
-	assert.match(sheetSource("sheet/TimeAndActionSheet.vue"), /@resize="resizeColumn"/)
+	assert.match(sheetSource("sheet/CuttingSheetView.vue"), /@resize="resizeColumn"/)
 })
 
 test("Status filters the loaded rows by their live stage (multi-select, empty = all); T&A State keeps the document-state filter", () => {
 	const page = sheetSource("sheet/TimeAndActionSheet.vue")
-	assert.match(page, /<MultiSelectField v-model="stages" :options="stageOptions"[^>]*label="Status" placeholder="All statuses"/)
+	const view = sheetSource("sheet/CuttingSheetView.vue")
+	assert.match(view, /<MultiSelectField v-model="stages" :options="stageOptions"[^>]*label="Status" placeholder="All statuses"/)
 	assert.match(page, /<span class="common-field__label erp-field-label">T&A State<\/span>\s*<Select v-model="filters\.status" :options="STATE_OPTIONS"/)
-	assert.match(page, /const stageOptions = computed\(\(\) => columnValues\(\{ key: "stage" \}, liveRows\.value\)\.filter\(Boolean\)/)
-	assert.match(page, /stages\.value\.length \? liveRows\.value\.filter\(\(row\) => stages\.value\.includes\(row\.stage\)\) : liveRows\.value/)
+	assert.match(view, /const stageOptions = computed\(\(\) => columnValues\(\{ key: "stage" \}, liveRows\.value\)\.filter\(Boolean\)/)
+	assert.match(view, /stages\.value\.length \? liveRows\.value\.filter\(\(row\) => stages\.value\.includes\(row\.stage\)\) : liveRows\.value/)
 	assert.match(page, /\.ta-page-tabs \{ margin-bottom: var\(--erp-space-4\); \}/)
 })
 

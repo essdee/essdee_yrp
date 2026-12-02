@@ -3,7 +3,17 @@ from frappe.utils import getdate
 
 from essdee_yrp.finishing_allocation import web
 from essdee_yrp.finishing_allocation.sources import DONE_STATUSES, is_done_status
-from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_lot, use_company_holidays
+from essdee_yrp.time_and_action.create import create_time_and_action
+from essdee_yrp.time_and_action.sheet import get_lot_stages
+from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
+from essdee_yrp.time_and_action.testing import (
+	TimeAndActionTestCase,
+	add_cut_rows,
+	add_cutting_plan,
+	make_lot,
+	make_master,
+	use_company_holidays,
+)
 
 UNITS = ("FA-TEST-UNIT-A", "FA-TEST-UNIT-B")
 
@@ -177,7 +187,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 			doc.name, str(doc.modified), start_date="2026-12-07", rows=frappe.as_json(payload_rows(doc))
 		)
 		self.assertTrue(result["rows"][0]["is_done"])
-		self.assertEqual(result["rows"][0]["status"], "Done")
+		self.assertEqual(result["rows"][0]["status"], get_lot_stages([plan.lot]).get(plan.lot, "No T&A"))
 		self.assertEqual(
 			tuple(
 				str(result["rows"][0][field]) for field in ("start_date", "end_date", "revised_dispatch_date")
@@ -213,3 +223,125 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		self.assertEqual([row["is_completed"] for row in result["rows"]], [False, False])
 		result = web.save_allocation(created["name"], result["modified"], start_date="2026-12-01")
 		self.assertEqual([str(row["start_date"]) for row in result["rows"]], ["2026-12-01", "2026-12-04"])
+
+	def split(self, doc, quantity, index=0):
+		rows = payload_rows(doc)
+		rows[index]["quantity"] = quantity
+		result = web.save_allocation(doc.name, str(doc.modified), rows=frappe.as_json(rows))
+		return result, frappe.get_doc("SD YRP Finishing Allocation", doc.name)
+
+	def test_split_on_a_lot_adds_its_balance_row_right_after(self):
+		lot = planned_lot(2018)
+		doc = make_allocation(
+			UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}, {"lot": self.small, "target": 1000}]
+		)
+		result, doc = self.split(doc, 1000)
+		self.assertEqual(
+			[(row["lot"], row["quantity"], row["planned_qty"]) for row in result["rows"]],
+			[(lot, 1000, 1000), (lot, None, 1018), (self.small, None, 1200)],
+		)
+		self.assertEqual([row["is_balance"] for row in result["rows"]], [False, True, False])
+		self.assertEqual(frappe.db.get_value("SD YRP Lot", lot, "total_planned_qty"), 2018)
+		self.assertEqual(str(result["rows"][1]["start_date"]), "2026-12-03")
+
+	def test_editing_a_split_adjusts_the_balance_row_and_drops_it_at_zero(self):
+		lot = planned_lot(2018)
+		doc = make_allocation(UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}])
+		result, doc = self.split(doc, 1000)
+		balance = result["rows"][1]["name"]
+		result, doc = self.split(doc, 1500)
+		self.assertEqual(
+			[(row["name"] == balance, row["planned_qty"]) for row in result["rows"]],
+			[(False, 1500), (True, 518)],
+		)
+		result, doc = self.split(doc, 2018)
+		self.assertEqual(
+			[(row["quantity"], row["planned_qty"], row["is_balance"]) for row in result["rows"]],
+			[(None, 2018, False)],
+		)
+
+	def split_2018(self):
+		lot = planned_lot(2018)
+		doc = make_allocation(
+			UNITS[0], "2026-12-01", [{"lot": self.small, "target": 1000}, {"lot": lot, "target": 1000}]
+		)
+		result, doc = self.split(doc, 1000, index=1)
+		self.assertEqual([row["planned_qty"] for row in result["rows"]], [1200, 1000, 1018])
+		return lot, doc
+
+	def assert_merged(self, rows, lot):
+		self.assertEqual(
+			[(row["lot"], row["quantity"], row["planned_qty"], row["is_balance"]) for row in rows],
+			[(self.small, None, 1200, False), (lot, None, 2018, False)],
+		)
+		self.assertEqual([str(row["start_date"]) for row in rows], ["2026-12-01", "2026-12-03"])
+		self.assertEqual(str(rows[1]["end_date"]), "2026-12-05")
+
+	def test_merge_back_makes_one_full_lot_row(self):
+		lot, doc = self.split_2018()
+		result = web.merge_back(doc.name, str(doc.modified), doc.rows[2].name)
+		self.assert_merged(result["allocation"]["rows"], lot)
+		self.assertEqual(result["allocation"]["rows"][1]["name"], doc.rows[1].name)
+		self.assertEqual(result["others"], [])
+
+	def test_clearing_the_split_qty_merges_back(self):
+		lot, doc = self.split_2018()
+		rows = payload_rows(doc)
+		rows[1]["quantity"] = None
+		result = web.merge_back(doc.name, str(doc.modified), rows[1]["name"], rows=frappe.as_json(rows))
+		self.assert_merged(result["allocation"]["rows"], lot)
+
+	def test_merge_back_gathers_split_rows_from_other_units(self):
+		lot, doc = self.split_2018()
+		target = make_allocation(UNITS[1], "2026-12-10", [{"lot": self.other, "target": 6000}])
+		moved = web.move_row(
+			doc.name, doc.rows[2].name, target.name, 1, str(doc.modified), str(target.modified)
+		)
+		self.assertEqual([row["lot"] for row in moved["target"]["rows"]], [self.other, lot])
+		result = web.merge_back(
+			doc.name,
+			moved["source"]["modified"],
+			doc.rows[1].name,
+			others=frappe.as_json({target.name: moved["target"]["modified"]}),
+		)
+		self.assert_merged(result["allocation"]["rows"], lot)
+		self.assertEqual([row["lot"] for row in result["others"][0]["rows"]], [self.other])
+
+	def test_merge_back_refuses_a_stale_other_unit(self):
+		_lot, doc = self.split_2018()
+		target = make_allocation(UNITS[1], "2026-12-10", [{"lot": self.other, "target": 6000}])
+		moved = web.move_row(
+			doc.name, doc.rows[2].name, target.name, 1, str(doc.modified), str(target.modified)
+		)
+		with self.assertRaises(frappe.TimestampMismatchError):
+			web.merge_back(doc.name, moved["source"]["modified"], doc.rows[1].name)
+
+	def test_untouched_split_lots_get_no_balance_row(self):
+		lot = planned_lot(2018)
+		doc = make_allocation(
+			UNITS[0],
+			"2026-12-01",
+			[{"lot": lot, "quantity": 500, "target": 1000}, {"lot": lot, "quantity": 500, "target": 1000}],
+		)
+		self.assertEqual(len(doc.rows), 3)
+		rows = payload_rows(doc)[:2]
+		result = web.save_allocation(doc.name, str(doc.modified), rows=frappe.as_json(rows))
+		self.assertEqual([row["planned_qty"] for row in result["rows"]], [500, 500])
+
+	def test_quantity_is_the_cutting_qty_once_every_cutting_plan_is_completed(self):
+		lot = planned_lot(2018)
+		add_cut_rows(lot, 1200, 790)
+		plan = add_cutting_plan(lot, "Partially Completed")
+		doc = make_allocation(UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}])
+		self.assertEqual(doc.rows[0].planned_qty, 2018)
+		frappe.db.set_value("SD YRP Cutting Plan", plan, "cp_status", "Completed")
+		doc.save()
+		self.assertEqual((doc.rows[0].planned_qty, doc.rows[0].duration), (1990, 1.99))
+
+	def test_status_is_the_time_and_action_sheet_status(self):
+		set_window(3650, 3650)
+		master = make_master(STEPS, DEPENDENCIES)
+		create_time_and_action("SD YRP Lot", self.big, master.name, "2026-11-02")
+		doc = self.allocation()
+		statuses = [row["status"] for row in web.get_allocation(doc.name)["rows"]]
+		self.assertEqual(statuses, [f"Waiting for {STEPS[0][0]}", "No T&A"])

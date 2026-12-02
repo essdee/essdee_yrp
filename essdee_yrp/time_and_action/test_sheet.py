@@ -8,6 +8,7 @@ from essdee_yrp.time_and_action.sheet import get_time_and_action_sheet
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
+	add_cut_rows,
 	make_lot,
 	make_master,
 	use_company_holidays,
@@ -22,7 +23,7 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		set_window(3650, 3650)
 		self.master = make_master(STEPS, DEPENDENCIES)
 		self.lot = make_lot()
-		frappe.db.set_value("SD YRP Lot", self.lot, "total_cutting_qty", 480)
+		add_cut_rows(self.lot, 300, 180)
 		self.name = create_time_and_action("SD YRP Lot", self.lot, self.master.name, "2026-11-02")
 
 	def sheet_row(self, **filters):
@@ -148,3 +149,10 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		save_actuals(self.name, {action: "2026-11-09" for action, _ in STEPS})
 		self.assertEqual(sheet.get_completed_lots([self.lot]), {self.lot})
 		self.assertEqual(sheet.get_completed_lots([]), set())
+
+	def test_lot_stage_is_the_sheet_status_of_its_time_and_action(self):
+		self.assertEqual(sheet.get_lot_stages([self.lot]), {self.lot: f"Waiting for {STEPS[0][0]}"})
+		save_actuals(self.name, {STEPS[0][0]: "2026-11-09"})
+		self.assertEqual(sheet.get_lot_stages([self.lot]), {self.lot: f"Waiting for {STEPS[1][0]}"})
+		self.assertEqual(sheet.get_lot_stages([make_lot()]), {})
+		self.assertEqual(sheet.get_lot_stages([]), {})

@@ -12,7 +12,7 @@ export const ALLOCATION_COLUMNS = [
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },
-	{ key: "planned_qty", label: "Planned Qty", width: 100, numeric: true },
+	{ key: "planned_qty", label: "Quantity", width: 100, numeric: true },
 	{ key: "quantity", label: "Split Qty", width: 90, editable: true, type: "number" },
 	{ key: "remarks", label: "Update IH", width: 140, editable: true, type: "text" },
 	{ key: "target", label: "Target", width: 90, editable: true, type: "number" },
@@ -71,6 +71,25 @@ export function rowPayload(rows) {
 	}))
 }
 
+/** A row of a split Lot: it has a Split Qty or is the Lot's balance row. */
+export const isSplitRow = (row) => Boolean(Number(row.quantity) || row.is_balance)
+
+/** The first row whose saved Split Qty was cleared (blank or 0); saving it merges the Lot back. */
+export function clearedSplitRow(saved, rows) {
+	const stored = new Map(saved.map((row) => [row.name, row]))
+	return rows.find((row) => Number(stored.get(row.name)?.quantity) && !Number(row.quantity)) || null
+}
+
+/** Hover card of the Merge back action. */
+export const mergeBackCard = (row) => ({
+	title: "Merge back",
+	lines: [
+		{ label: "Lot", value: row.lot },
+		{ label: "Result", value: "One row here with the full Lot qty" },
+		{ label: "Removes", value: "The Lot's other rows, in every unit" },
+	],
+})
+
 export function unitTotals(rows) {
 	const open = rows.filter((row) => !row.is_done)
 	const lastEnd = open.reduce((latest, row) => (row.end_date && row.end_date > latest ? row.end_date : latest), "")
@@ -84,9 +103,18 @@ export function unitTotals(rows) {
 
 export const mrpTone = (status) => MRP_TONES[status] || "muted"
 
-export function statusTone(row) {
-	if (row.is_done) return "success"
-	return String(row.status || "").startsWith("No Work Order") ? "warning" : "info"
+const STATUS_TONES = { Dispatched: "success", Completed: "success", "No T&A": "warning" }
+
+/** Tone of the T&A sheet Status shown on the row. */
+export const statusTone = (row) => STATUS_TONES[row.status] || "info"
+
+/** True while an input of the table body has focus; a focused drag handle does not count, so a dropped row moves at once. */
+export const isEditingInput = (body, active) => Boolean(body?.contains(active) && active?.matches("input, select, textarea"))
+
+/** Why rows cannot be dragged right now, or "" when they can. */
+export function reorderBlockedText({ canWrite, sorts }) {
+	if (!canWrite || !sorts.length) return ""
+	return "Drag to reorder is off while the rows are sorted. Clear the sort to reorder."
 }
 
 export function slipText(slip) {
@@ -114,7 +142,7 @@ export function rowCard(row) {
 	const frozen = row.frozen_dispatch_date ? `${formatDisplayDate(row.frozen_dispatch_date)}${slip}` : "Not frozen"
 	const lines = [
 		{ label: "Style", value: row.style || "—" },
-		{ label: "Planned qty", value: `${formatQty(row.planned_qty)}${row.split_excess ? " · split rows exceed the Lot's planned qty" : ""}` },
+		{ label: "Quantity", value: `${formatQty(row.planned_qty)} · ${row.is_cutting_completed ? "Cutting qty (cutting completed)" : "Lot qty"}${row.split_excess ? " · split rows exceed the Lot's qty" : ""}` },
 		{ label: "Duration", value: `${formatDuration(row.duration)} days` },
 		{ label: "Start", value: formatDisplayDate(row.start_date) },
 		{ label: "End", value: formatDisplayDate(row.end_date) },
