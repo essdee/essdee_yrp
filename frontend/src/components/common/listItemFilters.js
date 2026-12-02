@@ -1,4 +1,11 @@
 export const TEMPLATE_ITEM_FILTER = Object.freeze(["variant_of", "is", "not set"])
+export const PRODUCT_ITEM_GROUP_FILTER = Object.freeze(["item_group", "descendants of (inclusive)", "Products"])
+const PRODUCT_ITEM_LIST_DOCTYPES = new Set(["SD YRP Lot", "YRP Work Order", "YRP Delivery Challan", "YRP Goods Received Note", "YRP Production Order"])
+
+/** The list's own Item field on these lists suggests only Products items. */
+export function isProductItemFilterField(field, listDoctype) {
+	return PRODUCT_ITEM_LIST_DOCTYPES.has(listDoctype) && field.fieldname === "item" && (field.doctype || listDoctype) === listDoctype
+}
 
 function linkFilterObject(linkFilters) {
 	const parsed = typeof linkFilters === "string" && linkFilters ? JSON.parse(linkFilters) : linkFilters
@@ -9,9 +16,10 @@ function linkFilterObject(linkFilters) {
 	}))
 }
 
-export function templateItemLinkFilters(linkFilters) {
-	const [fieldname, operator, value] = TEMPLATE_ITEM_FILTER
-	return { ...linkFilterObject(linkFilters), [fieldname]: [operator, value] }
+export function templateItemLinkFilters(linkFilters, { productsOnly = false } = {}) {
+	const filters = Object.fromEntries([TEMPLATE_ITEM_FILTER, ...(productsOnly ? [PRODUCT_ITEM_GROUP_FILTER] : [])]
+		.map(([fieldname, operator, value]) => [fieldname, [operator, value]]))
+	return { ...linkFilterObject(linkFilters), ...filters }
 }
 
 function itemFilterParts(filter, itemFields) {
