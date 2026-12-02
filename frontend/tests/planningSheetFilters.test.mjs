@@ -145,11 +145,13 @@ test("sheet accessor types columns by kind and reads step values", () => {
 	assert.equal(sheetAccessor.value(diff, row), null)
 })
 
-test("keepOrder swaps in fresh row objects in the shown order, drops gone rows and appends new ones", () => {
+test("keepOrder swaps in fresh row objects in the shown order, drops gone rows and places new ones after the row they follow", () => {
 	const shown = [{ name: "B" }, { name: "A" }, { name: "C" }]
 	const fresh = [{ name: "A", v: 1 }, { name: "B", v: 2 }, { name: "D", v: 4 }]
 	const result = keepOrder(shown, fresh)
-	assert.deepEqual(result, [{ name: "B", v: 2 }, { name: "A", v: 1 }, { name: "D", v: 4 }])
+	assert.deepEqual(result, [{ name: "B", v: 2 }, { name: "D", v: 4 }, { name: "A", v: 1 }])
+	assert.deepEqual(keepOrder([{ name: "A" }, { name: "C" }], [{ name: "A" }, { name: "BAL" }, { name: "C" }]).map((row) => row.name), ["A", "BAL", "C"])
+	assert.deepEqual(keepOrder([{ name: "A" }], [{ name: "N1" }, { name: "N2" }, { name: "A" }]).map((row) => row.name), ["N1", "N2", "A"])
 })
 
 test("finishing accessor types numeric and date columns and shows dates DD-MM-YYYY", () => {

@@ -9,6 +9,7 @@ from essdee_yrp.time_and_action.test_create import submitted_production_order
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
+	add_cut_rows,
 	make_lot,
 	make_master,
 	use_company_holidays,
@@ -39,6 +40,11 @@ class TestUpdateActualDates(TimeAndActionTestCase):
 
 	def modified(self):
 		return str(frappe.db.get_value(TIME_AND_ACTION, self.name, "modified"))
+
+	def test_update_data_carries_the_lot_cut_qty(self):
+		self.assertEqual(get_update_data(self.name)["cutting_qty"], 0)
+		add_cut_rows(frappe.db.get_value(TIME_AND_ACTION, self.name, "against_id"), 700, 50)
+		self.assertEqual(get_update_data(self.name)["cutting_qty"], 750)
 
 	def test_update_saves_and_reschedules(self):
 		update_actual_dates(self.name, [change("TA-TEST-YARN", "2026-11-10", "yarn late")], self.modified())

@@ -11,6 +11,7 @@
 				<span><strong>{{ formatQty(totals.pieces) }}</strong> pcs</span>
 				<span v-if="totals.lastEnd">ends <strong>{{ totals.lastEnd }}</strong></span>
 				<span v-if="isViewActive" class="fa-unit__count">{{ shownRows.length }} of {{ baseRows.length }} rows</span>
+				<span v-if="reorderBlocked" class="fa-unit__blocked" role="note"><i class="pi pi-lock" aria-hidden="true" />{{ reorderBlocked }}</span>
 				<span v-if="unit.saving" class="fa-unit__saving"><i class="pi pi-spin pi-spinner" aria-hidden="true" />Saving…</span>
 			</div>
 			<div class="fa-unit__controls">
@@ -47,8 +48,9 @@
 							@mouseenter="column.key === 'lot' && card?.show($event.currentTarget, rowCard(row))"
 							@mouseleave="column.key === 'lot' && card?.scheduleHide()"
 						>
-							<span v-if="column.key === 'handle' && canWrite && !layout.sorts.length" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${row.lot}`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
-							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" />
+							<span v-if="column.key === 'handle' && canWrite && !reorderBlocked" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${row.lot} to reorder`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
+							<span v-else-if="column.key === 'handle' && reorderBlocked" class="fa-handle__grip is-off" :aria-label="reorderBlocked"><i class="pi pi-bars" aria-hidden="true" /></span>
+							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" @merge="emit('merge', row)" @merge-hover="card?.show($event, mergeBackCard(row))" @merge-leave="card?.scheduleHide()" />
 						</td>
 					</tr>
 					<tr v-if="!shownRows.length"><td :colspan="columns.length" class="fa-empty">{{ emptyText }}</td></tr>
@@ -73,17 +75,17 @@ import { useColumnView } from "../sheet/useColumnView.js"
 import AllocationCell from "./AllocationCell.vue"
 import AllocationHoverCard from "./AllocationHoverCard.vue"
 import {
-	ALLOCATION_COLUMNS, arrangedAllocationColumns, finishingAccessor, formatQty, isFinishingCompleted, rowCard, startDateRow, unitTotals, workOrderUnitWarning,
+	ALLOCATION_COLUMNS, arrangedAllocationColumns, finishingAccessor, formatQty, isEditingInput, isFinishingCompleted, mergeBackCard, reorderBlockedText, rowCard, startDateRow, unitTotals, workOrderUnitWarning,
 } from "./finishingAllocation.js"
 
-/** One unit's card: header with its actions (the first open row's Start is the unit's first start date), rows dragged to reorder (unless sorted) or onto another unit; header menus sort and filter the rows. */
+/** One unit's card: header with its actions (the first open row's Start is the unit's first start date), rows dragged by their handle to reorder (off while sorted, said in the header) or onto another unit; header menus sort and filter the rows. */
 const props = defineProps({
 	unit: { type: Object, required: true },
 	canWrite: { type: Boolean, default: false },
 	drag: { type: Object, required: true },
 	layout: { type: Object, required: true },
 })
-const emit = defineEmits(["edited", "reorder", "move", "start-date", "add-lots", "freeze", "reload", "filters", "sorts", "resize"])
+const emit = defineEmits(["edited", "merge", "reorder", "move", "start-date", "add-lots", "freeze", "reload", "filters", "sorts", "resize"])
 const CELL_CLASSES = {
 	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", planned_qty: "is-number", duration: "is-number", handle: "fa-handle",
 	start_date: "fa-date", end_date: "fa-date", revised_dispatch_date: "fa-date fa-date--strong", frozen_dispatch_date: "fa-date",
@@ -96,7 +98,8 @@ const baseRows = computed(() => hideCompleted(props.unit.rows, props.layout.show
 const startRow = computed(() => startDateRow(props.unit.rows))
 const columnMenu = ref(null)
 const body = ref(null)
-const isEditing = () => Boolean(body.value?.contains(document.activeElement))
+const isEditing = () => isEditingInput(body.value, document.activeElement)
+const reorderBlocked = computed(() => reorderBlockedText({ canWrite: props.canWrite, sorts: props.layout.sorts }))
 const { displayed: shownRows, refresh } = useColumnView({
 	columns: ALLOCATION_COLUMNS,
 	rows: () => baseRows.value,
@@ -156,7 +159,7 @@ function endDrag() {
 .fa-unit__toggle { display: flex; align-items: baseline; gap: var(--erp-space-2); padding: 0; border: 0; background: none; color: var(--erp-text); cursor: pointer; font: inherit; }
 .fa-unit__name { font-size: var(--erp-font-size-body); font-weight: 600; }
 .fa-unit__code { color: var(--erp-text-muted); font-size: var(--erp-font-size-table); }
-.fa-unit__facts { display: flex; flex-wrap: wrap; gap: var(--erp-space-3); color: var(--erp-text-muted); font-size: var(--erp-font-size-table); font-variant-numeric: tabular-nums; margin-right: auto; }
+.fa-unit__facts { display: flex; flex-wrap: wrap; gap: var(--erp-space-3); color: var(--erp-text-muted); font-size: calc(var(--erp-font-size-table) * 1.1); font-variant-numeric: tabular-nums; margin-right: auto; }
 .fa-unit__facts strong { color: var(--erp-text); }
 .fa-head { display: flex; align-items: center; gap: 4px; }
 .fa-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -172,8 +175,13 @@ thead th { position: sticky; top: 0; z-index: 1; background: var(--erp-surface-m
 .fa-date { font-variant-numeric: tabular-nums; }
 .fa-date--strong { font-weight: 600; }
 .fa-handle { padding: 0; text-align: center; }
-.fa-handle__grip { display: inline-flex; padding: 6px; color: var(--erp-text-muted); cursor: grab; }
+.fa-handle__grip { display: inline-flex; padding: 6px; border-radius: var(--erp-radius-sm); color: var(--erp-text-secondary); cursor: grab; }
+.fa-handle__grip:hover, .fa-handle__grip:focus-visible { background: var(--erp-accent-soft); color: var(--erp-accent-ink); outline: none; }
 .fa-handle__grip:active { cursor: grabbing; }
+.fa-handle__grip.is-off { color: var(--erp-border-strong); cursor: not-allowed; }
+.fa-handle__grip.is-off:hover { background: none; color: var(--erp-border-strong); }
+.fa-unit__blocked { display: inline-flex; align-items: center; gap: 4px; color: var(--erp-attention-text); font-weight: 600; }
+.fa-unit__blocked .pi { font-size: 11px; }
 tr.is-done td { background: var(--erp-surface-muted); color: var(--erp-text-muted); }
 tr.is-dragging td { opacity: 0.45; }
 tr.is-drop-target td { box-shadow: inset 0 2px 0 var(--erp-accent); }

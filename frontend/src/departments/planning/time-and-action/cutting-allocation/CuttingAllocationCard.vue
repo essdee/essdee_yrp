@@ -15,7 +15,7 @@
 				<span class="ta-cutting__value">{{ cellText(column, values) || "—" }}</span>
 			</div>
 		</div>
-		<p class="ta-cutting__hint">Cutting Allocation Qty blank uses the T&amp;A Qty ({{ Number(data.qty || 0).toLocaleString("en-IN") }}). Only the first T&amp;A of a cutting type's queue types its Planned Cutting Start; every other one starts the next working day after the previous priority ends.</p>
+		<p class="ta-cutting__hint">Cutting Duration = Planned Qty ({{ Number(data.qty || 0).toLocaleString("en-IN") }}) ÷ Cutting Target / Day. Cutting Qty is the Lot's actual cut quantity. Only the first T&amp;A of a cutting type's queue types its Planned Cutting Start; every other one starts the next working day after the previous priority ends.</p>
 		<Message v-if="error" severity="error" :closable="false" role="alert">{{ error }}</Message>
 	</section>
 </template>

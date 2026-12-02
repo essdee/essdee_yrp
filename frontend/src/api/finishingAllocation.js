@@ -27,6 +27,13 @@ export function moveAllocationRow(source, row, target, index) {
 	})
 }
 
+/** Undo a split: every row of the row's Lot, in every unit, becomes one full-lot row in this unit; `others` maps allocation name to modified. */
+export function mergeBackAllocationRow(allocation, row, others, rows) {
+	return callMethod(`${WEB}.merge_back`, {
+		name: allocation.name, modified: allocation.modified, row, others: JSON.stringify(others), rows: rows ? JSON.stringify(rows) : null,
+	})
+}
+
 export function addAllocationLots(allocation, lots) {
 	return callMethod(`${WEB}.add_lots`, { name: allocation.name, modified: allocation.modified, lots: JSON.stringify(lots) })
 }

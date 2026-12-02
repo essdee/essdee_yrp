@@ -14,7 +14,6 @@ const LEAD_COLUMNS = [
 	{ key: "production_order", label: "Production Order", width: 154, defaultHidden: true },
 	{ key: "assigned_person_name", label: "Assigned To", width: 165, defaultHidden: true },
 	{ key: "qty", label: "Planned Qty", width: 110, kind: "number" },
-	{ key: "cutting_qty", label: "Cutting Qty", width: 110, kind: "number", defaultHidden: true },
 	{ key: "start_date", label: "Start Date", width: 119, kind: "date", defaultHidden: true },
 ]
 const TAIL_COLUMNS = [

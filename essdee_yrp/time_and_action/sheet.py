@@ -5,6 +5,7 @@ from frappe import _
 
 from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
+from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
 
 DETAIL = "SD YRP Time and Action Detail"
 ACTION_MASTER = "SD YRP Action Master"
@@ -28,7 +29,6 @@ ROW_FIELDS = (
 	"season",
 	"production_order",
 	"assigned_person_name",
-	"cutting_qty",
 	*CUTTING_FIELDS,
 )
 STEP_FIELDS = ("lead_time", "planned", "rescheduled", "actual", "diff", "reason")
@@ -58,8 +58,10 @@ def get_time_and_action_sheet(
 	records = get_sheet_query(masters, status, search, season).run(as_dict=True)
 	payload = group_sheet_rows(records)
 	queue_starts = get_queue_starts()
+	cut_quantities = get_lot_cut_quantities({row["lot"] for row in payload["rows"] if row["against"] == LOT})
 	for row in payload["rows"]:
 		row["is_cutting_start"] = row["name"] in queue_starts
+		row["cutting_qty"] = cut_quantities.get(row["lot"], 0) if row["against"] == LOT else None
 	return {
 		**payload,
 		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write")),
@@ -106,7 +108,6 @@ def get_sheet_query(masters=None, status=None, search=None, season=None):
 			lot.season,
 			lot.production_order,
 			lot.assigned_person_name,
-			lot.total_cutting_qty.as_("cutting_qty"),
 			*(parent[field] for field in CUTTING_FIELDS),
 			detail.action,
 			detail.lead_time,
@@ -154,33 +155,44 @@ def is_last_action_done(sequence: list[str], steps: dict) -> bool:
 
 def get_completed_lots(lots) -> set[str]:
 	"""Lots whose every non-Frozen Lot T&A has an actual date on its last action; the /web grids hide them by default."""
-	owners = get_lot_time_and_actions(lots) if lots else {}
-	if not owners:
-		return set()
-	details = frappe.get_all(
-		DETAIL,
-		filters={"parenttype": TIME_AND_ACTION, "parent": ["in", list(owners)]},
-		fields=["parent", "action", "actual_date as actual"],
-		order_by="parent asc, idx asc",
-	)
-	last = {}
-	for detail in details:
-		last[detail.parent] = detail.actual
 	done_by_lot = {}
-	for name, lot in owners.items():
-		done_by_lot.setdefault(lot, []).append(bool(last.get(name)))
+	for owner in get_lot_steps(lots):
+		done_by_lot.setdefault(owner.lot, []).append(is_last_action_done(owner.sequence, owner.steps))
 	return {lot for lot, done in done_by_lot.items() if all(done)}
 
 
-def get_lot_time_and_actions(lots) -> dict:
-	return dict(
-		frappe.get_all(
+def get_lot_stages(lots) -> dict[str, str]:
+	"""{lot: sheet Status} of each Lot's non-Frozen T&A, an In Progress one first; Lots without a T&A are left out."""
+	stages = {}
+	for owner in sorted(get_lot_steps(lots), key=lambda owner: owner.status != "In Progress"):
+		stages.setdefault(owner.lot, get_stage(owner.steps))
+	return stages
+
+
+def get_lot_steps(lots) -> list:
+	"""Every non-Frozen Lot T&A of `lots` with its `steps` ({action: {actual}}) and action `sequence`, in two queries."""
+	if not lots:
+		return []
+	owners = {
+		row.name: frappe._dict(row, steps={}, sequence=[])
+		for row in frappe.get_all(
 			TIME_AND_ACTION,
 			filters={"against": LOT, "against_id": ["in", list(lots)], "status": ["!=", "Frozen"]},
-			fields=["name", "against_id"],
-			as_list=True,
+			fields=["name", "against_id as lot", "status"],
+			order_by="creation desc",
 		)
-	)
+	}
+	if not owners:
+		return []
+	for detail in frappe.get_all(
+		DETAIL,
+		filters={"parenttype": TIME_AND_ACTION, "parentfield": "details", "parent": ["in", list(owners)]},
+		fields=["parent", "action", "actual_date as actual"],
+		order_by="parent asc, idx asc",
+	):
+		owners[detail.parent].steps[detail.action] = {"actual": detail.actual}
+		owners[detail.parent].sequence.append(detail.action)
+	return list(owners.values())
 
 
 def get_stage(steps: dict) -> str:
