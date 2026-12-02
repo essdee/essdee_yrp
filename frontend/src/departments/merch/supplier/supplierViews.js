@@ -68,6 +68,7 @@ export const LINKED_RECORDS = {
 			row.gstin && `GSTIN: ${row.gstin}`,
 			[row.phone, row.email_id].filter(Boolean).join(" · "),
 		].filter(Boolean),
+		copyable: true,
 	},
 	Contact: {
 		label: "Contacts",
@@ -78,6 +79,11 @@ export const LINKED_RECORDS = {
 		badges: (row) => [row.is_primary_contact && "Primary"].filter(Boolean),
 		lines: (row) => [row.designation, row.email_id, [row.mobile_no, row.phone].filter(Boolean).join(" · ")].filter(Boolean),
 	},
+}
+
+/** Card text as shown, title then lines, one per line, with whitespace collapsed like the rendered card, for the Copy button. */
+export function linkedRecordText(config, row) {
+	return [config.title(row), ...config.lines(row)].map((line) => String(line).replace(/\s+/g, " ").trim()).join("\n")
 }
 
 export function linkedRecordFilters(supplier) {

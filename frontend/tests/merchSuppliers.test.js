@@ -120,6 +120,18 @@ test("Address & Contact lists the records linked to the Supplier and creates new
 	assert.equal(LINKED_RECORDS.Contact.title({ name: "C-1", first_name: "Ravi", last_name: "K" }), "Ravi K")
 })
 
+test("Address cards copy their text exactly as shown, title then lines; Contact cards have no Copy", async () => {
+	const { LINKED_RECORDS, linkedRecordText } = await import("../src/departments/merch/supplier/supplierViews.js")
+	const address = { name: "A-1", address_title: "Main", address_line1: "1 Road", address_line2: "Mill St", city: "Tiruppur", state: "Tamil Nadu", pincode: "641601", country: "India", phone: "98", email_id: "a@b.in" }
+	assert.equal(linkedRecordText(LINKED_RECORDS.Address, address), "Main\n1 Road, Mill St\nTiruppur, Tamil Nadu, 641601\nIndia\n98 · a@b.in")
+	assert.equal(linkedRecordText(LINKED_RECORDS.Address, { name: "A-2" }), "A-2")
+	assert.equal(linkedRecordText(LINKED_RECORDS.Address, { name: "A-3", address_title: "R  V N", address_line1: "21, Road, " }), "R V N\n21, Road,", "whitespace collapses as the card renders it")
+	assert.deepEqual([LINKED_RECORDS.Address.copyable, LINKED_RECORDS.Contact.copyable], [true, undefined])
+	const card = source("../src/departments/merch/supplier/SupplierLinkedRecords.vue")
+	assert.match(card, /v-if="config\.copyable"/)
+	assert.match(card, /copyText\(linkedRecordText\(config, row\)\)/)
+})
+
 test("the shared form hides fields of hidden Desk sections and can regroup into an even grid", () => {
 	const formView = source("../src/components/common/FormView.vue")
 	assert.match(formView, /groupLayout: \{ type: Function, default: null \}/)
