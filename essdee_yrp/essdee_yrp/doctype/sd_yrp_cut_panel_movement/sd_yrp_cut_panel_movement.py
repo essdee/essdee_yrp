@@ -468,11 +468,11 @@ def _get_cut_bundle_unmoved_data(
 			"supplier": from_location,
 			"lot": lot,
 		}
-		if bundle_colour:
-			filters["colour"] = bundle_colour
 		rows = _get_latest_available_bundle_rows(filters)
 		for result in rows:
 			row = frappe.get_doc("SD YRP Cut Bundle Movement Ledger", result.name)
+			if bundle_colour and _attribute_value(row.colour) != bundle_colour:
+				continue
 			collapsed.append(
 				{
 					"moved": False,
