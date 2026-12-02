@@ -414,7 +414,7 @@ def _uses_received_json(work_order, process, ipd):
 
 def _modern_calculated_items(work_order, ipd=None):
 	rows = work_order.get("work_order_calculated_items") or []
-	if not rows and ipd and ipd.get("is_cloth_item"):
+	if not rows and (not ipd or ipd.get("is_cloth_item")):
 		rows = get_fabric_billing_rows(work_order)
 	calculated = {}
 	for row in rows:
@@ -426,9 +426,9 @@ def _modern_calculated_items(work_order, ipd=None):
 
 
 def get_fabric_billing_rows(work_order):
-	"""Billable rows for a fabric Work Order, one per received cloth variant.
+	"""Billable rows for a fabric or no-IPD Work Order, one per receivable variant.
 
-	Fabric Work Orders keep no calculated items; their receivables are the billed output.
+	These Work Orders keep no calculated items; their receivables are the billed output.
 	"""
 	rows = {}
 	for receivable in work_order.get("receivables") or []:
