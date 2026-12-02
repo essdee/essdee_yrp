@@ -34,6 +34,10 @@ export const deskReportConfig = {
 			link("item_variant", "Item Variant", "Item"), link("item_group", "Item Group", "Item Group"),
 			link("received_type", "Received Type", "YRP Received Type")],
 	},
+	"fg-stock-with-lot": {
+		title: "FG Stock With Lot",
+		filters: [date("filter_date", "Filter Date"), { ...link("warehouse", "Warehouse", "Supplier"), reqd: 1, filters: { is_company_location: 1 } }],
+	},
 	"quality-inspection-rft": {
 		title: "Quality Inspection RFT", dateDefaults: "none", cellTone: inspectionResultCellTone,
 		filters: [link("lot", "Lot", "SD YRP Lot"), link("item", "Item", "Item"),
@@ -180,7 +184,7 @@ export function departmentDeskReports(department, capabilities, allowed = true) 
 	if (department === "purchase") keys.push("purchase-order-log", "lot-purchase-summary")
 	if (["purchase", "accounts"].includes(department)) keys.push("purchase-order-itemwise")
 	if (["purchase", "fabric-store", "accessory-store", "accounts"].includes(department)) keys.push("lot-consumption-report")
-	if (department === "accounts") keys.push("purchase-audit-report")
+	if (department === "accounts") keys.push("purchase-audit-report", "fg-stock-with-lot")
 	if (department === "sewing") keys.push("finishing-inward-updates")
 	return keys.filter(value => capabilities?.[value.replaceAll("-", "_")]?.can_read).map(value => ({
 		key: value.replaceAll("-", "_"), value, label: deskReportConfig[value].title, icon: "pi pi-table",
