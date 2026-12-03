@@ -45,6 +45,7 @@ const PLANNING_RECORD_ROUTES = {
 const MERCH_RECORD_ROUTES = {
 	"SD YRP Lot": (name) => `/web/merch/lots/${encodeURIComponent(name)}`,
 	"YRP Work Order": (name) => `/web/merch/work-orders/${encodeURIComponent(name)}`,
+	"SD YRP Bulk Work Order": (name) => `/web/merch/bulk-work-orders/${encodeURIComponent(name)}`,
 	"YRP Production Order": (name) => `/web/merch/production-orders/${encodeURIComponent(name)}`,
 	"YRP Process Cost": (name) => `/web/merch/process-costs/${encodeURIComponent(name)}`,
 	"SD YRP Cutting Plan": (name) => `/web/merch/cutting-plans/${encodeURIComponent(name)}`,

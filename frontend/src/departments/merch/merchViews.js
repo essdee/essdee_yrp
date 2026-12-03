@@ -1,9 +1,9 @@
-import { documentWorkspaces } from "../fabric-store/storeWorkspaces.js"
+import { bulkWorkOrderWorkspace, documentWorkspaces } from "../fabric-store/storeWorkspaces.js"
 import { MERCH_ROUTES } from "./merchRoutes.js"
 
 export { MERCH_ROUTES }
 
-export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "cutting_plans", "process_costs", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
+export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
 
 export const IPD_LIST_PATH = "/merch/item-production-details"
 
@@ -39,6 +39,7 @@ export function merchLauncherItems() {
 			icon: "pi pi-briefcase",
 			to: "/merch/work-orders",
 		},
+		bulkWorkOrderWorkspace("/merch"),
 		{
 			key: "cutting_plans",
 			label: "Cutting Plan",

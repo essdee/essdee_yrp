@@ -93,6 +93,11 @@ def get_garment_work_order_context(work_order):
 	"""Return the editable Lot quantities for the legacy ``Calculate Items`` dialog."""
 	wo = frappe.get_doc("YRP Work Order", work_order)
 	wo.check_permission("read")
+	return get_garment_calculate_context(wo)
+
+
+def get_garment_calculate_context(wo):
+	"""Calculate Items context for a Work Order doc; an unsaved doc works too."""
 	_validate_garment_work_order(wo)
 	lot = frappe.get_doc("SD YRP Lot", wo.lot)
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", wo.production_detail)

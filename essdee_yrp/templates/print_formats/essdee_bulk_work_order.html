@@ -1,0 +1,81 @@
+{% from "essdee_yrp/templates/print_formats/essdee_work_order_challan.html" import work_order_challan %}
+{% from "essdee_yrp/templates/print_formats/essdee_challan.html" import challan_draft %}
+
+{% macro bulk_lot_header(doc, row, work_order) %}
+<div class="border-style font_weight" style="padding:6px;margin-top:10px;background:#efefef;">
+    Lot {{ row.lot }} · {{ row.item or "" }} · {% if row.work_order %}{{ row.work_order }}{% else %}Preview before submit ({{ doc.name }}){% endif %}
+</div>
+{% endmacro %}
+
+{% macro bulk_work_order_sections(doc, table, title) %}
+{% for row in doc.lots %}
+    {% set work_order = doc.print_work_orders.get(row.name) %}
+    {{ bulk_lot_header(doc, row, work_order) }}
+    {% if work_order %}
+        {{ work_order_challan(work_order, table, title) }}
+    {% else %}
+        <div class="border-style" style="padding:6px;">Not calculated yet.</div>
+    {% endif %}
+    {% if not loop.last %}<div class="page-break"></div>{% endif %}
+{% endfor %}
+{% endmacro %}
+
+{% macro bulk_delivery_challans(doc) %}
+{% set data = get_bulk_challan_print(doc) %}
+{% set first = data.first %}
+<div>
+    {% if first %}{{ challan_draft(first.docstatus) }}{% endif %}
+    <div class="border-style" style="height:50px;text-align:right;">
+        <div style="margin-right:10px;">
+            <p style="font-size:20px;">Delivery Challans</p>
+            <div></div>
+            <p style="font-size:12px;">{{ doc.name }}</p>
+        </div>
+    </div>
+    <div style="width:100%;height:auto;display:flex;">
+        <div class="border-style" style="width:33%;padding:5px;">
+            From:<br>
+            <strong>{{ first.from_location_name if first else doc.source_location }}</strong><br>
+            {{ first.from_address_details if first else "" }}
+        </div>
+        <div class="border-style" style="width:34%;padding:5px;">
+            To.<br>
+            <strong>{{ first.supplier_name if first else doc.supplier }}</strong><br>
+            {{ first.supplier_address_details if first else "" }}
+        </div>
+        <div class="border-style" style="width:33%;">
+            <div class="border-group" style="height:15px;">Date : {{ get_created_date(first.posting_date if first else doc.wo_date) }}</div>
+            <div class="border-group" style="height:15px;">Process: {{ doc.process_name }}</div>
+            <div class="border-group" style="height:15px;">Vehicle No: {{ doc.vehicle_no or "NA" }}</div>
+            <div style="height:15px;text-align:center;">Delivery Challans: {{ data.challans | length }}</div>
+        </div>
+    </div>
+    <div class="border-style" style="text-align:center;">Particulars</div>
+    {% if data.lines %}
+    <table style="width:100%;border-collapse:collapse;">
+        <tr class="font_weight">
+            <td>S.No.</td><td>Lot</td><td>Item</td>
+            {% for attribute in data.attributes %}<td>{{ attribute }}</td>{% endfor %}
+            <td>Qty</td><td>UOM</td>
+            {% if data.has_secondary_qty %}<td>Secondary Qty</td>{% endif %}
+        </tr>
+        {% for line in data.lines %}
+        <tr>
+            <td>{{ loop.index }}</td><td>{{ line.lot }}</td><td>{{ line.item }}</td>
+            {% for attribute in data.attributes %}<td>{{ line.attributes.get(attribute) or "" }}</td>{% endfor %}
+            <td style="text-align:right;">{{ line.qty }}</td><td>{{ line.uom }}</td>
+            {% if data.has_secondary_qty %}<td>{% if line.secondary_qty %}{{ line.secondary_qty }} {{ line.secondary_uom }}{% endif %}</td>{% endif %}
+        </tr>
+        {% endfor %}
+        {% for uom, qty in data.totals.items() %}
+        <tr class="font_weight">
+            <td colspan="{{ 3 + data.attributes | length }}" style="text-align:right;">Total</td><td style="text-align:right;">{{ qty }}</td><td>{{ uom }}</td>
+            {% if data.has_secondary_qty %}<td></td>{% endif %}
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <div class="border-style" style="padding:6px;">No Delivery Challan was created by this Bulk Work Order.</div>
+    {% endif %}
+</div>
+{% endmacro %}

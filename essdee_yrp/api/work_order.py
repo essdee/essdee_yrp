@@ -635,6 +635,11 @@ def get_fabric_deliverable_context(work_order, source_process=None):
 	"""
 	wo = frappe.get_doc("YRP Work Order", work_order)
 	wo.check_permission("read")
+	return get_fabric_calculate_context(wo, source_process)
+
+
+def get_fabric_calculate_context(wo, source_process=None):
+	"""Fabric Calculate popup context for a Work Order doc; an unsaved doc excludes no Work Order."""
 	manual_knitting_process = _is_default_knitting_process(wo.process_name)
 	lot = _get_lot(wo)
 
@@ -698,7 +703,7 @@ def get_fabric_deliverable_context(work_order, source_process=None):
 					lot=lot.name,
 					ipd=ipd,
 					current_process=wo.process_name,
-					current_work_order=wo.name,
+					current_work_order=wo.name or "",
 					source_process=selected_source_step,
 				)
 				selected_source = _merge_source_context(selected_source, filled_source)
