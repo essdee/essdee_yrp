@@ -9,6 +9,11 @@ export function documentWorkspaces(basePath) {
 	]
 }
 
+/** Bulk Work Order launcher card of a department whose Work Orders live under `basePath`. */
+export function bulkWorkOrderWorkspace(basePath) {
+	return { key: "bulk_work_orders", label: "Bulk Work Orders", description: "Send many lots to one supplier: a Work Order and Delivery Challan for each.", icon: "pi pi-clone", to: `${basePath}/bulk-work-orders` }
+}
+
 /** Launcher cards shared by the store departments under `basePath`. */
 export function storeWorkspaces(basePath, reportKeys = ["stock_balance"]) {
 	return [

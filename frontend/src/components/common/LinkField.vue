@@ -95,6 +95,8 @@ const AutoComplete = withAutocompleteCompositionGuard(PrimeAutoComplete)
 const props = defineProps({
 	resetVersion: { type: Number, default: 0 },
 	modelValue: { type: [String, Number], default: "" },
+	/** Title shown for a saved value the user has not picked in this session. */
+	valueLabel: { type: String, default: "" },
 	doctype: { type: String, required: true },
 	label: { type: String, default: "" },
 	placeholder: { type: String, default: "" },
@@ -154,7 +156,7 @@ let blurredOption = null
 
 const modelLabel = computed(() => committedName.value === props.modelValue
 	? committedLabel.value || String(props.modelValue || "")
-	: String(props.modelValue || ""))
+	: props.valueLabel || String(props.modelValue || ""))
 const optionLabel = computed(() => "label")
 // Item pickers hide variants server-side unless this field is an item-variant field.
 const searchesVariants = computed(() => props.allowVariants
@@ -186,7 +188,7 @@ const autocompletePt = computed(() => ({
 }))
 
 watch(
-	() => [props.modelValue, props.resetVersion],
+	() => [props.modelValue, props.resetVersion, props.valueLabel],
 	(current, previous) => {
 		// An explicit reset must not reuse searches started before it.
 		if (previous && current[1] !== previous[1]) invalidatePendingReads()

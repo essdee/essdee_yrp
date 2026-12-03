@@ -2,7 +2,7 @@ import { workspaceSearchRank } from "../../components/common/workspaceSearch.js"
 import { getListDoctype } from "../../router/listPermission.js"
 
 /** Segments whose pages are scoped to their department, so the same DocType there is a different card. */
-const DEPARTMENT_SCOPED_SEGMENTS = new Set(["work-orders", "delivery-challans", "goods-received-notes", "purchase-orders", "stock-transfers", "item-conversions", "item-prices", "reports", "bulk-close"])
+const DEPARTMENT_SCOPED_SEGMENTS = new Set(["work-orders", "delivery-challans", "goods-received-notes", "purchase-orders", "stock-transfers", "item-conversions", "item-prices", "reports", "bulk-close", "bulk-work-orders"])
 
 /** Department that owns a card offered by several departments. */
 export const HOME_DEPARTMENTS = {

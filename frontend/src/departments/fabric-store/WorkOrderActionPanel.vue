@@ -201,6 +201,8 @@ const props = defineProps({
 	mode: { type: String, default: "" },
 	workOrder: { type: Object, default: () => ({}) },
 	editor: { type: Object, default: () => ({}) },
+	/** Optional { loadFabricContext(sourceProcess), submit(mode, payload) } used instead of the Work Order commands, e.g. by a Bulk Work Order lot row. */
+	adapter: { type: Object, default: null },
 })
 const emit = defineEmits(["update:visible", "changed"])
 const error = ref("")
@@ -289,7 +291,9 @@ async function refreshFabricSource() {
 	loading.value = true; error.value = ""
 	try {
 		const previousRows = fabricRows.value
-		fabricContext.value = await getWorkOrderFabricCalculationContext(props.workOrder.name, draft.source_process) || {}
+		fabricContext.value = await (props.adapter?.loadFabricContext
+			? props.adapter.loadFabricContext(draft.source_process)
+			: getWorkOrderFabricCalculationContext(props.workOrder.name, draft.source_process)) || {}
 		draft.source_process = fabricSourceProcess(fabricContext.value)
 		fabricRows.value = hydrateFabricRows(fabricContext.value)
 		carryFabricMatrixSelection(fabricRows.value, previousRows)
@@ -354,7 +358,9 @@ async function submit(confirmed = false) {
 	if (["close", "approve_close"].includes(props.mode) && confirmed !== true) { closeConfirmVisible.value = true; return }
 	acting.value = props.mode; error.value = ""
 	try {
-		const result = await executeWorkOrderCommand(props.workOrder.name, props.mode, buildPayload(), props.workOrder.modified)
+		const result = await (props.adapter?.submit
+			? props.adapter.submit(props.mode, buildPayload())
+			: executeWorkOrderCommand(props.workOrder.name, props.mode, buildPayload(), props.workOrder.modified))
 		emit("changed", result); close()
 	} catch (reason) { error.value = reason?.message || `Unable to ${title.value.toLowerCase()}.` }
 	finally { acting.value = "" }

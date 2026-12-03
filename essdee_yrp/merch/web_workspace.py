@@ -13,6 +13,7 @@ SECTIONS = {
 	"item_production_details": ("Item Production Detail", DOCTYPE),
 	"production_orders": ("Production Order", "YRP Production Order"),
 	"work_orders": ("Work Order", "YRP Work Order"),
+	"bulk_work_orders": ("Bulk Work Order", "SD YRP Bulk Work Order"),
 	"delivery_challans": ("Delivery Challans", "YRP Delivery Challan"),
 	"goods_received_notes": ("Goods Received Notes", "YRP Goods Received Note"),
 	"cutting_plans": ("Cutting Plan", "SD YRP Cutting Plan"),

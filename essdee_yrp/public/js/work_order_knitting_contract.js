@@ -62,10 +62,10 @@ export function getKnittingContractPayload(context, rows, values) {
 	return { error, payload: error ? null : buildFabricPayload(context, rows) }
 }
 
-export function renderKnittingContractDialog(frm, context) {
+export function renderKnittingContractDialog(adapter, context) {
 	const rows = hydrateFabricRows(context)
 	const dialog = new frappe.ui.Dialog({
-		title: __("Calculate Fabric Deliverables — {0}", [frm.doc.process_name]),
+		title: __("Calculate Fabric Deliverables — {0}", [adapter.title]),
 		size: "large",
 		fields: [
 			{ fieldtype: "HTML", options: `<div class="text-muted small">${__("Left: yarn you deliver. Right: fabric you expect back. Each IPD-valid physical variant appears once.")}</div>` },
@@ -76,20 +76,7 @@ export function renderKnittingContractDialog(frm, context) {
 			const { error, payload } = getKnittingContractPayload(context, rows, values)
 			if (error) return frappe.msgprint(__(error))
 			fabricWarnings(rows).forEach((warning) => frappe.msgprint({ message: warning, indicator: "orange" }))
-			frappe.call({
-				method: "essdee_yrp.api.work_order.calculate_fabric_deliverables",
-				args: { work_order: frm.doc.name, rows: payload.rows, source_process: payload.source_process },
-				freeze: true,
-				callback(response) {
-					dialog.hide()
-					const result = response.message || {}
-					frappe.show_alert({
-						message: __("Calculated {0} deliverable(s) and {1} receivable(s).", [result.deliverables, result.receivables]),
-						indicator: "green",
-					})
-					frm.reload_doc()
-				},
-			})
+			adapter.submit({ rows: payload.rows, source_process: payload.source_process }).then(() => dialog.hide())
 		},
 	})
 	dialog.show()

@@ -8,6 +8,7 @@ import "./ipd_attributes";
 import { install_json_formatter } from "./json_format";
 import { isKnittingContract, renderKnittingContractDialog } from "./work_order_knitting_contract";
 import { createFabricMatrixState, mountFabricMatrices } from "./work_order_fabric_matrix";
+import "./work_order_calculate_dialogs";
 
 frappe.provide("frappe.yrp.work_order");
 frappe.provide("essdee_yrp");
