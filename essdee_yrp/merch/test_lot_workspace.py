@@ -239,7 +239,7 @@ class TestMerchLotWorkspace(TestCase):
 				delegate.assert_called_once_with(self.doc.name, **arguments)
 
 	def test_change_ppo_role_is_required_including_empty_settings(self):
-		link = self.mock("production_order_workflow.link_lot")
+		link = self.mock("production_order_workflow.change_lot_production_order")
 		self.action_role.return_value = False
 		capability = workspace.get_lot_capabilities(self.doc)["change_ppo"]
 		self.assertFalse(capability["allowed"])
@@ -253,7 +253,7 @@ class TestMerchLotWorkspace(TestCase):
 		self.get_doc.side_effect = lambda doctype, name: (
 			order if doctype == "YRP Production Order" else self.doc
 		)
-		link = self.mock("production_order_workflow.link_lot")
+		link = self.mock("production_order_workflow.change_lot_production_order")
 		self.command("change_ppo", {"production_order": order.name})
 		link.assert_called_once_with(order.name, self.doc.name)
 		order.docstatus = 0

@@ -321,7 +321,7 @@ def change_ppo(doc, production_order):
 	order.check_permission("read")
 	if order.docstatus != 1 or (doc.item and order.item != doc.item):
 		frappe.throw(_("Select a submitted Production Order for this Item."))
-	return production_order_workflow.link_lot(production_order, doc.name)
+	return production_order_workflow.change_lot_production_order(production_order, doc.name)
 
 
 @frappe.whitelist(methods=["POST"])
