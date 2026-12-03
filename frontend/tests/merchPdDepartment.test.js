@@ -34,13 +34,14 @@ function loadRouter() {
 	return context.router
 }
 
-test("Merch PD shows Lot, Item Production Detail, Purchase Order, Vendor Bill Tracking and Lotwise Item Profit", () => {
+test("Merch PD shows Lot, Item Production Detail, PO Material Request, Purchase Order, Vendor Bill Tracking and Lotwise Item Profit", () => {
 	assert.deepEqual(items.map((item) => [item.label, item.to]), [
 		["Lot", "/merch-pd/lots"],
 		["Item Production Detail", "/merch/item-production-details"],
 		["Purchase Orders", "/purchase/purchase-orders"],
 		["Vendor Bill Tracking", "/merch/bill-tracking"],
 		["Lotwise Item Profit", "/pd/lotwise-item-profits"],
+		["PO Material Request", "/merch-pd/po-material-requests"],
 	])
 	assert.deepEqual(pdLauncherItems().map((item) => item.key), ["products", "product_releases", "lotwise_item_profits", "lay_sheet_planner"])
 })
@@ -56,8 +57,9 @@ test("the department combines Merch, Purchase and PD sections in the registry", 
 		purchase_orders: ["/purchase/purchase-orders"],
 		bill_tracking: ["/merch/bill-tracking", "/purchase/bill-tracking"],
 		lotwise_item_profits: ["/pd/lotwise-item-profits"],
+		po_material_requests: ["/merch-pd/po-material-requests", "/merch/po-material-requests", "/purchase/po-material-requests"],
 	})
-	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 21, "other combined departments keep every section")
+	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 22, "other combined departments keep every section")
 	assert.deepEqual(locked.workspaces, workspaces)
 })
 

@@ -119,7 +119,8 @@ def solve_chain_backward(ipd_doc, requirement, matrix_cache=None, allow_ambiguou
 
 	step_plans rows: {process_name, position, shape,
 	  outputs: {attrs_frozenset: kg},   # what the step must produce
-	  inputs:  {attrs_frozenset: kg}}   # what must be fed to it
+	  inputs:  {attrs_frozenset: kg},   # what must be fed to it
+	  input_items: {(input item, attrs_frozenset): kg}}  # matrix steps only
 	The conversion step's input key is frozenset() (attr-less yarn).
 
 	Scale rule is byte-identical to calculate_fabric_deliverables:
@@ -154,7 +155,7 @@ def solve_chain_backward(ipd_doc, requirement, matrix_cache=None, allow_ambiguou
 		if cache_key not in matrix_cache:
 			matrix_cache[cache_key] = _load_output_indexed_groups(*cache_key)
 		groups, declared_attrs = matrix_cache[cache_key]
-		outputs, inputs, next_demand = {}, {}, {}
+		outputs, inputs, next_demand, input_items = {}, {}, {}, {}
 		for demand_key, kg in demand.items():
 			reference_item_variant, combo = _split_plan_key(demand_key)
 			# project onto the attrs this matrix declares; attrs the matrix
@@ -211,6 +212,8 @@ def solve_chain_backward(ipd_doc, requirement, matrix_cache=None, allow_ambiguou
 				input_key = _plan_key(reference_item_variant, in_key)
 				inputs[input_key] = inputs.get(input_key, 0) + in_kg
 				next_demand[input_key] = next_demand.get(input_key, 0) + in_kg
+				item_key = (inp.get("item") or "", in_key)
+				input_items[item_key] = input_items.get(item_key, 0) + in_kg
 		step_plans.append(
 			{
 				"process_name": step["process_name"],
@@ -218,6 +221,7 @@ def solve_chain_backward(ipd_doc, requirement, matrix_cache=None, allow_ambiguou
 				"shape": step["shape"],
 				"outputs": outputs,
 				"inputs": inputs,
+				"input_items": input_items,
 			}
 		)
 		demand = next_demand
@@ -251,6 +255,23 @@ def _load_output_indexed_groups(ipd_name, process_name):
 	return indexed, declared
 
 
+def get_plan_requirement(ipd, rows):
+	"""Solver requirement {plan key: kg} from final-route rows with dia, colour and weight."""
+	requirement = {}
+	for row in rows:
+		attrs = {get_dia_attribute(): _attribute_value(row.dia)}
+		if _attribute_value(row.colour):
+			attrs[get_colour_attribute()] = _attribute_value(row.colour)
+		reference_item_variant = ""
+		if ipd.get("colour_yarn_recipes"):
+			from yrp.yrp.doctype.yrp_item.yrp_item import get_or_create_variant
+
+			reference_item_variant = get_or_create_variant(ipd.item, attrs)
+		key = _plan_key(reference_item_variant, attrs.items())
+		requirement[key] = requirement.get(key, 0) + flt(row.weight)
+	return requirement
+
+
 def build_fabric_plan(lot_doc, fabric_row, raise_on_unreachable=True, ipd_doc=None):
 	"""Solve one (lot, cloth) requirement and persist: ledger planned rows +
 	knitting-program pre-seed + plan_status on the fabric row. Direct row-level
@@ -275,20 +296,7 @@ def build_fabric_plan(lot_doc, fabric_row, raise_on_unreachable=True, ipd_doc=No
 		if (ipd_doc and ipd_doc.name == fabric_row.production_detail)
 		else frappe.get_cached_doc("YRP Item Production Detail", fabric_row.production_detail)
 	)
-	requirement = {}
-	for row in requirement_rows:
-		attrs = {get_dia_attribute(): _attribute_value(row.dia)}
-		if _attribute_value(row.colour):
-			attrs[get_colour_attribute()] = _attribute_value(row.colour)
-		reference_item_variant = ""
-		if ipd.get("colour_yarn_recipes"):
-			from yrp.yrp.doctype.yrp_item.yrp_item import get_or_create_variant
-
-			reference_item_variant = get_or_create_variant(ipd.item, attrs)
-		key = _plan_key(reference_item_variant, attrs.items())
-		requirement[key] = requirement.get(key, 0) + flt(row.weight)
-
-	step_plans, unreachable = solve_chain_backward(ipd, requirement)
+	step_plans, unreachable = solve_chain_backward(ipd, get_plan_requirement(ipd, requirement_rows))
 	if not step_plans:
 		# zero-step chain (fully bought cloth): nothing to plan
 		_clear_plan(lot_doc, fabric_row)

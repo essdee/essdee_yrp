@@ -35,7 +35,6 @@
 									v-model="row.values[value].qty"
 									:aria-label="quantityInputLabel(row, rowIndex, value)"
 									:min="0"
-									:max="Number(row.values[value].available_qty || 0)"
 									:max-fraction-digits="3"
 									:disabled="Boolean(acting) || !row.selected"
 									fluid

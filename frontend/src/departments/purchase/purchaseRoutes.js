@@ -19,4 +19,7 @@ export const PURCHASE_ROUTES = {
 	billTrackingNew: "purchase-bill-tracking-new",
 	billTracking: "purchase-bill-tracking",
 	billTrackingEdit: "purchase-bill-tracking-edit",
+	poMaterialRequests: "purchase-po-material-requests",
+	poMaterialRequestNew: "purchase-po-material-request-new",
+	poMaterialRequest: "purchase-po-material-request",
 }

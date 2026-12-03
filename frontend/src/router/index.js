@@ -119,6 +119,10 @@ const LaySheetGrammageApprovals = () => import("../departments/merch/laysheet-gr
 
 const PLANNING_IPD_ROUTES = { department: "Planning", departmentPath: "/planning", listPath: "/planning/item-production-details", list: PLANNING_ROUTES.ipds, new: PLANNING_ROUTES.ipdNew, view: PLANNING_ROUTES.ipd, edit: PLANNING_ROUTES.ipdEdit }
 const PLANNING_PROCESS_COST_ROUTES = { department: "Planning", departmentPath: "/planning", listPath: "/planning/process-costs", list: PLANNING_ROUTES.processCosts, new: PLANNING_ROUTES.processCostNew, view: PLANNING_ROUTES.processCost, edit: PLANNING_ROUTES.processCostEdit, workOrder: PLANNING_ROUTES.workOrder }
+const MERCH_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch", departmentPath: "/merch", listPath: "/merch/po-material-requests", list: MERCH_ROUTES.poMaterialRequests, new: MERCH_ROUTES.poMaterialRequestNew, view: MERCH_ROUTES.poMaterialRequest }
+const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
+const PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Purchase", departmentPath: "/purchase", listPath: "/purchase/po-material-requests", list: PURCHASE_ROUTES.poMaterialRequests, new: PURCHASE_ROUTES.poMaterialRequestNew, view: PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
+const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", departmentPath: "/merch-pd", listPath: "/merch-pd/po-material-requests", list: MERCH_PD_ROUTES.poMaterialRequests, new: MERCH_PD_ROUTES.poMaterialRequestNew, view: MERCH_PD_ROUTES.poMaterialRequest }
 const idProps = (param, extra) => (route) => ({ [param]: String(route.params[param] || ""), ...extra })
 
 const Debits = () => import("../departments/accounts/Debits.vue")
@@ -806,6 +810,9 @@ const routes = [
 		},
 	},
 	...departmentDocumentRoutes("purchase", "Purchase", [null, "/purchase/goods-received-notes"]),
+	{ path: "/purchase/po-material-requests", name: PURCHASE_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/purchase/po-material-requests/new", name: PURCHASE_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/purchase/po-material-requests/:requestId", name: PURCHASE_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/purchase/lots", name: PURCHASE_ROUTES.lots, component: LotsList },
 	{ path: "/purchase/lots/new", name: PURCHASE_ROUTES.lotNew, component: LotEditorPage },
 	{ path: "/purchase/lots/:lotId", name: PURCHASE_ROUTES.lot, component: LotPage, props: true },
@@ -935,14 +942,23 @@ const routes = [
 	})),
 	{ path: "/merch/lots/:lotId", name: MERCH_ROUTES.lot, component: MerchLotPage, props: true },
 	{ path: "/merch/lots/:lotId/edit", name: MERCH_ROUTES.lotEdit, component: MerchLotEditorPage, props: true },
+	{ path: "/merch/po-material-requests", name: MERCH_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch/po-material-requests/new", name: MERCH_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch/po-material-requests/:requestId", name: MERCH_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/merch-pd/lots", name: MERCH_PD_ROUTES.lots, component: MerchPdLotsList },
 	{ path: "/merch-pd/lots/new", name: MERCH_PD_ROUTES.lotNew, component: MerchPdLotEditorPage },
 	{ path: "/merch-pd/lots/:lotId", name: MERCH_PD_ROUTES.lot, component: MerchPdLotPage, props: true },
 	{ path: "/merch-pd/lots/:lotId/edit", name: MERCH_PD_ROUTES.lotEdit, component: MerchPdLotEditorPage, props: true },
+	{ path: "/merch-pd/po-material-requests", name: MERCH_PD_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-pd/po-material-requests/new", name: MERCH_PD_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-pd/po-material-requests/:requestId", name: MERCH_PD_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/merch-purchase/lots", name: MERCH_PURCHASE_ROUTES.lots, component: MerchPurchaseLotsList },
 	{ path: "/merch-purchase/lots/new", name: MERCH_PURCHASE_ROUTES.lotNew, component: MerchPurchaseLotEditorPage },
 	{ path: "/merch-purchase/lots/:lotId", name: MERCH_PURCHASE_ROUTES.lot, component: MerchPurchaseLotPage, props: true },
 	{ path: "/merch-purchase/lots/:lotId/edit", name: MERCH_PURCHASE_ROUTES.lotEdit, component: MerchPurchaseLotEditorPage, props: true },
+	{ path: "/merch-purchase/po-material-requests", name: MERCH_PURCHASE_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-purchase/po-material-requests/new", name: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-purchase/po-material-requests/:requestId", name: MERCH_PURCHASE_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/accounts/lots", name: ACCOUNTS_ROUTES.lots, component: AccountsLotsList },
 	{ path: "/accounts/lots/new", name: ACCOUNTS_ROUTES.lotNew, component: AccountsLotEditorPage },
 	{ path: "/accounts/lots/:lotId", name: ACCOUNTS_ROUTES.lot, component: AccountsLotPage, props: true },

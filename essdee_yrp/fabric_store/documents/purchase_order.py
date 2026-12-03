@@ -439,6 +439,20 @@ def get_purchase_order_editor(name: str | None = None, source=None, *, _adapter=
 				setter("items", rows)
 			else:
 				doc["items"] = rows
+		if source.get("po_material_request"):
+			from essdee_yrp.essdee_yrp.doctype.sd_yrp_po_material_request.sd_yrp_po_material_request import (
+				make_purchase_order,
+			)
+
+			mapped = make_purchase_order(
+				source["po_material_request"], source.get("delivery_location"), source.get("delivery_date")
+			)
+			mapped_items = mapped.get_onload().get("item_details") or []
+			doc.set("items", ungroup_items_from_ui(mapped_items, "Purchase Order"))
+			if source.get("delivery_location") and "default_delivery_location" in PURCHASE_ORDER_EDITOR_FIELDS:
+				doc.default_delivery_location = source["delivery_location"]
+			if source.get("delivery_date") and "schedule_date" in PURCHASE_ORDER_EDITOR_FIELDS:
+				doc.schedule_date = source["delivery_date"]
 		if source.get(PRODUCTION_ORDERS_FIELD):
 			doc.set(PRODUCTION_ORDERS_FIELD, get_production_order_rows(source[PRODUCTION_ORDERS_FIELD]))
 		permissions = {

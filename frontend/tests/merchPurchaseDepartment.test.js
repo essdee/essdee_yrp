@@ -7,6 +7,7 @@ import { ACCOUNTS_ROUTES } from "../src/departments/accounts/accountsViews.js"
 
 import { combinedDeskReports, departmentDeskReports } from "../src/components/reports/deskReportConfig.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
+import { MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { MERCH_ROUTES, merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { PD_ROUTES } from "../src/departments/pd/pdViews.js"
 import { PLANNING_ROUTES } from "../src/departments/planning/planningViews.js"
@@ -36,12 +37,13 @@ function loadRouter() {
 
 test("Merch & Purchase combines every Merch and Purchase card once", () => {
 	const keys = items.map((item) => item.key)
-	assert.deepEqual(keys, ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "items", "item_prices", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"])
+	assert.deepEqual(keys, ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "po_material_requests", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "items", "item_prices", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"])
 	assert.equal(new Set(keys).size, keys.length)
 	for (const key of [...merchLauncherItems(), ...purchaseLauncherItems()].map((item) => item.key).concat(PURCHASE_STORE_WORKSPACE_KEYS)) assert.ok(keys.includes(key), key)
 	assert.deepEqual(items.filter((item) => item.label === "Lot").map((item) => item.to), ["/merch-purchase/lots"])
 	assert.equal(items.find((item) => item.key === "reports").to, "/merch-purchase/reports")
 	assert.equal(items.find((item) => item.key === "purchase_orders").to, "/purchase/purchase-orders")
+	assert.equal(items.find((item) => item.key === "po_material_requests").to, "/merch-purchase/po-material-requests")
 })
 
 test("the department combines Merch and Purchase sections in the registry", () => {
@@ -66,6 +68,20 @@ test("a Merch & Purchase layout opens every combined card, list and create flow"
 	}
 	assert.equal(router.resolve("/merch-purchase/reports").name, "merch-purchase-reports")
 	assert.deepEqual(JSON.parse(JSON.stringify(router.resolve("/merch-purchase/reports").matched.at(-1).props.default)), { department: "merch-purchase" })
+})
+
+test("all departments register PO Material Request list, new and view routes with their route config", () => {
+	const router = loadRouter()
+	for (const routes of [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES]) {
+		const list = router.resolve(routes.listPath)
+		assert.equal(list.name, routes.list)
+		assert.equal(router.resolve(`${routes.listPath}/new`).name, routes.new)
+		assert.equal(router.resolve(`${routes.listPath}/REQ-1`).name, routes.view)
+		assert.deepEqual(JSON.parse(JSON.stringify(list.matched.at(-1).props.default.poMaterialRequestRoutes)), routes)
+		assert.deepEqual(JSON.parse(JSON.stringify(router.resolve(`${routes.listPath}/new`).matched.at(-1).props.default.poMaterialRequestRoutes)), routes)
+		const view = router.resolve(`${routes.listPath}/REQ-1`)
+		assert.deepEqual(JSON.parse(JSON.stringify(view.matched.at(-1).props.default(view).poMaterialRequestRoutes)), routes)
+	}
 })
 
 test("the workspaces page and the combined landings open Merch & Purchase; other departments stay closed", () => {

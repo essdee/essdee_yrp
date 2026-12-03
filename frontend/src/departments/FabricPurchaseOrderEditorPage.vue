@@ -26,7 +26,14 @@ const route = useRoute()
 const router = useRouter()
 const purchaseOrderId = computed(() => String(route.params.purchaseOrderId || ""))
 const duplicateFrom = computed(() => String(route.query.duplicate_from || ""))
-const duplicateSource = computed(() => duplicateFrom.value ? { duplicate_from: duplicateFrom.value } : {})
+const duplicateSource = computed(() => ({
+	...(duplicateFrom.value ? { duplicate_from: duplicateFrom.value } : {}),
+	...(route.query.po_material_request ? {
+		po_material_request: String(route.query.po_material_request),
+		delivery_location: String(route.query.delivery_location || ""),
+		delivery_date: String(route.query.delivery_date || ""),
+	} : {}),
+}))
 const filterDefaults = takeNewDocumentDefaults("Purchase Order")
 const newDefaults = purchaseOrderId.value || duplicateFrom.value ? {} : filterDefaults
 

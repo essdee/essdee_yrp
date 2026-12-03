@@ -73,7 +73,7 @@ export const departments = [
 		label: "Merch",
 		shortLabel: "MR",
 		path: "/merch",
-		sections: { lots: "lots", item_production_details: "item-production-details", production_orders: "production-orders", work_orders: "work-orders", bulk_work_orders: "bulk-work-orders", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", cutting_plans: "cutting-plans", process_costs: "process-costs", bill_tracking: "bill-tracking", purchase_invoices: "purchase-invoices", suppliers: "suppliers", laysheet_grammage_approvals: "laysheet-grammage-approvals", reports: "reports" },
+		sections: { lots: "lots", item_production_details: "item-production-details", production_orders: "production-orders", work_orders: "work-orders", bulk_work_orders: "bulk-work-orders", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", cutting_plans: "cutting-plans", process_costs: "process-costs", po_material_requests: "po-material-requests", bill_tracking: "bill-tracking", purchase_invoices: "purchase-invoices", suppliers: "suppliers", laysheet_grammage_approvals: "laysheet-grammage-approvals", reports: "reports" },
 		component: landing("merch", () => import("./Merch.vue")),
 	},
 	{
@@ -81,7 +81,7 @@ export const departments = [
 		label: "Purchase",
 		shortLabel: "PU",
 		path: "/purchase",
-		sections: { lots: "lots", production_orders: "production-orders", items: "items", item_prices: "item-prices", bill_tracking: "bill-tracking", goods_received_notes: "goods-received-notes", purchase_orders: "purchase-orders", stock_transfers: "stock-transfers", item_conversions: "item-conversions", box_stickers: "box-sticker-prints", excel_stickers: "excel-sticker-prints", reports: "reports" },
+		sections: { lots: "lots", production_orders: "production-orders", items: "items", item_prices: "item-prices", bill_tracking: "bill-tracking", po_material_requests: "po-material-requests", goods_received_notes: "goods-received-notes", purchase_orders: "purchase-orders", stock_transfers: "stock-transfers", item_conversions: "item-conversions", box_stickers: "box-sticker-prints", excel_stickers: "excel-sticker-prints", reports: "reports" },
 		component: landing("purchase", () => import("./Purchase.vue")),
 	},
 	{
@@ -90,7 +90,7 @@ export const departments = [
 		shortLabel: "MP",
 		path: "/merch-purchase",
 		combines: ["merch", "purchase"],
-		sections: { lots: "lots", reports: "reports" },
+		sections: { lots: "lots", po_material_requests: "po-material-requests", reports: "reports" },
 		component: landing("merch-purchase", () => import("./MerchPurchase.vue")),
 	},
 	{
@@ -99,8 +99,8 @@ export const departments = [
 		shortLabel: "MD",
 		path: "/merch-pd",
 		combines: ["merch", "purchase", "pd"],
-		combinedSections: ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits"],
-		sections: { lots: "lots" },
+		combinedSections: ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests"],
+		sections: { lots: "lots", po_material_requests: "po-material-requests" },
 		component: landing("merch-pd", () => import("./MerchPd.vue")),
 	},
 	{
