@@ -316,7 +316,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			[("WOR-1", 33.6), ("WOR-2", 16.8)],
 		)
 
-	def test_calculated_output_above_combined_pending_quantity_is_rejected_clearly(self):
+	def test_calculated_output_above_combined_pending_quantity_goes_to_first_row(self):
 		work_order = frappe._dict(
 			name="WO-1",
 			receivables=[
@@ -325,11 +325,12 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			],
 		)
 
-		with self.assertRaisesRegex(frappe.ValidationError, "Only 15.*pending"):
-			_allocate_calculated_receivables(
-				work_order,
-				{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
-			)
+		allocations = _allocate_calculated_receivables(
+			work_order,
+			{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
+		)
+
+		self.assertEqual([(row.name, quantity) for row, quantity in allocations], [("WOR-1", 11), ("WOR-2", 5)])
 
 	def test_additional_grn_calculation_is_not_capped_by_pending_quantity(self):
 		work_order = frappe._dict(

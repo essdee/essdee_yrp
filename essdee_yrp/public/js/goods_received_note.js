@@ -320,7 +320,7 @@ function render_calculate_dialog(frm, context) {
 			if (!cell) return '<td class="text-muted text-center">—</td>';
 			return `<td style="min-width:92px;">
 				<input class="form-control input-sm essdee-grn-calc-qty"
-					type="number" min="0" max="${escape(flt(cell.available_qty))}"
+					type="number" min="0"
 					step="0.001" value="${escape(flt(cell.qty))}"
 					data-source-row="${escape(cell.source_row)}"
 					data-primary-value="${escape(value)}"
