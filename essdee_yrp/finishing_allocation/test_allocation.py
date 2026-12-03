@@ -1,8 +1,16 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.utils import getdate
 
+from essdee_yrp.finishing.box_sticker import get_missing_box_sticker_prices
 from essdee_yrp.finishing_allocation import web
-from essdee_yrp.finishing_allocation.sources import DONE_STATUSES, is_done_status
+from essdee_yrp.finishing_allocation.sources import (
+	DONE_STATUSES,
+	MRP_NO_PPO,
+	get_mrp_work_orders,
+	is_done_status,
+)
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.sheet import get_lot_stages
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
@@ -42,6 +50,27 @@ def make_allocation(unit, start_date, rows):
 		}
 	)
 	return doc.insert()
+
+
+def make_work_order(lot, quantities):
+	"""A bare YRP Work Order of `lot` with one calculated item per quantity, written without validation."""
+	variants = frappe.get_all("Item Variant Attribute", pluck="parent", distinct=True, limit=len(quantities))
+	name = f"WO-FA-TEST-{frappe.generate_hash(length=6)}"
+	item = frappe.db.get_value("SD YRP Lot", lot, "item")
+	frappe.get_doc({"doctype": "YRP Work Order", "name": name, "lot": lot, "item": item}).db_insert()
+	for index, (variant, quantity) in enumerate(zip(variants, quantities, strict=True), start=1):
+		frappe.get_doc(
+			{
+				"doctype": "YRP Work Order Calculated Item",
+				"parent": name,
+				"parenttype": "YRP Work Order",
+				"parentfield": "work_order_calculated_items",
+				"idx": index,
+				"item_variant": variant,
+				"quantity": quantity,
+			}
+		).db_insert()
+	return name
 
 
 def row_dates(doc):
@@ -345,3 +374,25 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		doc = self.allocation()
 		statuses = [row["status"] for row in web.get_allocation(doc.name)["rows"]]
 		self.assertEqual(statuses, [f"Waiting for {STEPS[0][0]}", "No T&A"])
+
+	def test_save_skips_the_mrp_status_and_the_view_still_shows_it(self):
+		doc = self.allocation()
+		target = "essdee_yrp.finishing_allocation.sources.get_mrp_status"
+		with patch(target, return_value=MRP_NO_PPO) as get_mrp_status:
+			doc.rows[0].target = 6000
+			doc.save()
+			self.assertFalse(get_mrp_status.called)
+			view = web.get_allocation(doc.name)
+		self.assertEqual(get_mrp_status.call_count, 2)
+		self.assertEqual([row["mrp_status"] for row in view["rows"]], [MRP_NO_PPO, MRP_NO_PPO])
+
+	def test_batched_work_order_matches_the_full_document(self):
+		name = make_work_order(self.big, [120, 80])
+		light = get_mrp_work_orders([name, None])[name]
+		full = frappe.get_doc("YRP Work Order", name)
+		self.assertEqual((light.lot, light.item), (full.lot, full.item))
+		self.assertEqual(
+			[(row.item_variant, row.quantity) for row in light.work_order_calculated_items],
+			[(row.item_variant, row.quantity) for row in full.work_order_calculated_items],
+		)
+		self.assertEqual(get_missing_box_sticker_prices(light), get_missing_box_sticker_prices(name))
