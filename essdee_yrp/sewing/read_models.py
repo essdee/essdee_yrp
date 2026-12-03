@@ -809,6 +809,8 @@ def get_consumption_mapping_data(lot, supplier=None):
 @frappe.whitelist()
 def get_sewing_consumption_print_data(ipd, lot=None, supplier=None):
 	"""Print the selected Supplier's consumption; resolve legacy omissions only if unique."""
+	lot = lot or frappe.form_dict.get("lot")
+	supplier = supplier or frappe.form_dict.get("supplier")
 	if not lot:
 		frappe.has_permission("SD YRP Lot", "read", throw=True)
 		lots = frappe.get_list(

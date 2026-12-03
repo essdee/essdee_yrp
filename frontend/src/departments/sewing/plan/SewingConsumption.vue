@@ -78,7 +78,7 @@ async function load() {
 	} finally { if (mounted && isCurrent(generation)) loading.value = false }
 }
 function handlePrint() {
-	const url = buildSewingConsumptionPrintUrl({ ipd: props.state.data.ipd, lot: props.state.lot })
+	const url = buildSewingConsumptionPrintUrl({ ipd: props.state.data.ipd, lot: props.state.lot, supplier: supplier.value })
 	// noopener keeps the print dialog from freezing this tab.
 	window.open(url, "_blank", "noopener")
 }

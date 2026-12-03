@@ -15,7 +15,7 @@ test("web sewing consumption wires the Print button and availability to the curr
 	assert.match(button, /\boutlined\b/)
 	assert.match(button, /:disabled="!state\.data\?\.ipd \|\| loading \|\| state\.busy"/)
 	assert.match(button, /@click="handlePrint"/)
-	assert.match(page, /buildSewingConsumptionPrintUrl\(\{ ipd: props\.state\.data\.ipd, lot: props\.state\.lot \}\)/)
+	assert.match(page, /buildSewingConsumptionPrintUrl\(\{ ipd: props\.state\.data\.ipd, lot: props\.state\.lot, supplier: supplier\.value \}\)/)
 	assert.match(page, /window\.open\(url, "_blank", "noopener"\)/)
 })
 
@@ -32,6 +32,7 @@ test("Desk sewing consumption prints the Frappe 16 doctype and format", () => {
 	const page = source("../../essdee_yrp/public/js/SewingPlan/components/Consumption.vue")
 	assert.ok(page.includes("YRP%20Item%20Production%20Detail"))
 	assert.ok(page.includes("Essdee%20Sewing%20Consumption"))
+	assert.ok(page.includes("&supplier=${encodeURIComponent(props.selected_supplier || '')}"))
 	assert.ok(!page.includes("doctype=Item%20Production%20Detail"))
 })
 
