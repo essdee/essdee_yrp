@@ -57,30 +57,7 @@ IPD_ACCESSORY_DIAS = {"F0826-45": ("Casual Designer vest - 5-11", "26 Dia", "24 
 # Old DC/GRN lines entered in the wrong Dia (user decision 17-11-2026): lot -> {(document number, old colour, old Dia):
 # corrected old Dia}. The line merges into the document's line of that colour and Dia. GY0926-24: Dyeing DC-2526-10946's
 # Navy 15 Dia 21 kg is Navy 24 Dia (no 15 Dia was knitted in the lot).
-# F0926-55 (27-11-2026): the 28 Dia Navy/Black was booked on 26 Dia on 17-11; the later Washing GRN follows it.
-LINE_DIAS = {
-	"GY0926-24": {("DC-2526-10946", "NAVY", "15"): "24"},
-	"F0926-55": {
-		("DC-2526-10717", "NAVY BLUE", "28"): "26",
-		("DC-2526-10796", "BLACK", "28"): "26",
-		("GRN-2526-10976", "NAVY BLUE", "28"): "26",
-		("GRN-2526-10976", "BLACK", "28"): "26",
-	},
-}
-# Old documents left out by user decision (27-11-2026): lot -> document numbers.
-# F0926-48: GRN-2526-11024 repeats GRN-2526-10862 (same Steaming DC, same 125.8 kg).
-SKIPPED_DOCUMENTS = {"F0926-48": {"GRN-2526-11024"}}
-# Lots whose Knitting was received in yrp itself (user decision 27-11-2026): their old Knitting Program DCs and GRNs are
-# not migrated; the next process sources from the yrp knitting GRNs and posts no earlier than them.
-NATIVE_KNITTING_LOTS = {"F0826-36"}
-# Dia-less DCs split by another document's Dias instead of the GRNs received before them (27-11-2026): lot ->
-# {DC number: reference document number}. F0926-46: Steaming DC-2526-11127 sent every Dia of the Dyeing DC; its own
-# GRN-2526-10695 (same day) lacks the Military Green 19 Dia that GRN-2526-10706 returned.
-# F0826-42: Compacting DC-2526-10977 (Navy, 16-10) went out before any Navy GRN; Navy was dyed in 32 Dia only.
-DIALESS_REFERENCES = {
-	"F0926-46": {"DC-2526-11127": "DC-2526-10508"},
-	"F0826-42": {"DC-2526-10977": "DC-2526-10846"},
-}
+LINE_DIAS = {"GY0926-24": {("DC-2526-10946", "NAVY", "15"): "24"}}
 
 
 @dataclass(frozen=True)
@@ -282,8 +259,7 @@ class LotPlanner:
 		for name in names:
 			if name in self.mappings.cloth_by_old_colour:
 				return self.mappings.cloth_by_old_colour[name]
-		# A garment IPD without colours lists its cloths under "" (any colour).
-		cloths = self.mappings.cloth_by_colour.get(colour) or self.mappings.cloth_by_colour.get("", [])
+		cloths = self.mappings.cloth_by_colour.get(colour, [])
 		if len(cloths) != 1:
 			raise PlanError(
 				f"lot {self.lot}: colour {old_colour!r} maps to cloth {cloths or 'none'}; need exactly one cloth"
@@ -315,9 +291,7 @@ class LotPlanner:
 		return entries.pop()
 
 	def build(self, documents):
-		documents = correct_line_dias(
-			self.lot, skip_documents(self.lot, drop_native_knitting(self.lot, documents))
-		)
+		documents = correct_line_dias(self.lot, documents)
 		documents = [*documents, *get_synthetic_grns(self.lot, documents)]
 		dcs = [
 			d for d in documents if d.side == "DC" and get_yrp_process(d.process) not in EXCLUDED_PROCESSES
@@ -325,7 +299,7 @@ class LotPlanner:
 		work_orders = {}
 		for document in dcs:
 			lines = self.to_plan_lines(
-				split_dialess_lines(document.lines, self.get_reference_lines(document, documents)),
+				split_dialess_lines(document.lines, self.get_previous_lines(document, documents)),
 				document.number,
 				DC_CLOTHS.get(self.lot, {}).get(document.number),
 			)
@@ -349,16 +323,6 @@ class LotPlanner:
 			elif self.lot in COLOUR_STEPS:
 				recolour_greige(plan, self.mappings.greige_colour, COLOUR_STEPS[self.lot]["colour"])
 		return LotPlan(self.lot, get_process_order(dcs), list(work_orders.values()))
-
-	def get_reference_lines(self, document, documents):
-		"""DIALESS_REFERENCES' document lines when configured, else the GRN lines received before it."""
-		number = DIALESS_REFERENCES.get(self.lot, {}).get(document.number)
-		if not number:
-			return self.get_previous_lines(document, documents)
-		reference = [d for d in documents if d.number == number]
-		if not reference:
-			raise PlanError(f"{document.number}: reference document {number} is not in the lot")
-		return reference[0].lines
 
 	@staticmethod
 	def get_previous_lines(document, documents):
@@ -422,34 +386,6 @@ class LotPlanner:
 			(key, PlanLine(line.colour, line.dia, roll, kg, line.old_colour, dc_line.dia, line.cloth))
 			for (key, dc_line), kg, roll in zip(targets, kgs, rolls, strict=True)
 		]
-
-
-def skip_documents(lot, documents):
-	"""SKIPPED_DOCUMENTS: drop the listed old documents; fails if one is not in the lot."""
-	skipped = SKIPPED_DOCUMENTS.get(lot, set())
-	if missing := skipped - {document.number for document in documents}:
-		raise PlanError(f"lot {lot}: SKIPPED_DOCUMENTS {sorted(missing)} not in the old documents")
-	return [document for document in documents if document.number not in skipped]
-
-
-def drop_native_knitting(lot, documents):
-	"""NATIVE_KNITTING_LOTS: drop the lot's old Knitting Program DCs and GRNs; fails if it has none."""
-	if lot not in NATIVE_KNITTING_LOTS:
-		return documents
-	kept = [document for document in documents if document.process != KNITTING_PROGRAM]
-	if len(kept) == len(documents):
-		raise PlanError(f"lot {lot}: NATIVE_KNITTING_LOTS but no old Knitting Program document")
-	return kept
-
-
-def get_native_source_dates(plan, ready_dates):
-	"""Minimum DC dates {(dc number, cloth): date} for the first stage of each cloth of a native-knitting lot:
-	ready_dates = {cloth: ISO date its yrp knitting GRNs were received}."""
-	floors = {}
-	for work_order in plan.work_orders:
-		if plan.get_stages(work_order.cloth).index(work_order.process) == 0:
-			floors[(work_order.dc.number, work_order.cloth)] = ready_dates[work_order.cloth]
-	return floors
 
 
 def correct_line_dias(lot, documents):

@@ -1,6 +1,5 @@
 """Create Work Orders, DCs and GRNs through the app's own APIs (Calculate popup, get_work_order_defaults)."""
 
-import math
 from collections import defaultdict
 
 import frappe
@@ -186,15 +185,12 @@ class WorkOrderBuilder:
 		"""Send what the source GRNs actually hold: several output rows can share one source pool
 		(Greige 26 Dia -> Maroon, Navy, Red), so each pool's entries are scaled down together."""
 		rows = {(r["key"], r.get("source_bucket_key")): r for r in qty_rows}
-		pools, limits = defaultdict(list), {}
+		pools = defaultdict(list)
 		for entry in entries:
 			row = rows.get((entry["key"], entry.get("source_bucket_key")))
-			if row and get_source_limit(row) > 0:
-				pool = row.get("source_pool_key") or row["key"]
-				pools[pool].append(entry)
-				limits[pool] = max(limits.get(pool, 0), get_source_limit(row))
-		for pool, pool_entries in pools.items():
-			limit = limits[pool]
+			if row and flt(row.get("source_available")) > 0:
+				pools[(row.get("source_pool_key") or row["key"], flt(row["source_available"]))].append(entry)
+		for (_pool, limit), pool_entries in pools.items():
 			requested = round(sum(entry["qty"] for entry in pool_entries), 3)
 			if requested <= limit + QTY_TOLERANCE:
 				continue
@@ -204,15 +200,6 @@ class WorkOrderBuilder:
 			shares = allocate(flt(limit, 3), [entry["qty"] for entry in pool_entries])
 			for entry, share in zip(pool_entries, shares, strict=True):
 				entry["qty"] = share
-
-
-def get_source_limit(row):
-	"""Output kg a source pool holds. A versioned row's source_available is what is left after the earlier
-	rows' prefill, so its GRN row's stock (source_stock_available) is the pool's limit when present."""
-	per_output = flt(row.get("source_stock_per_output"))
-	if per_output > 0 and row.get("source_stock_available") is not None:
-		return math.floor(round(flt(row["source_stock_available"]) / per_output * 1000, 6)) / 1000
-	return flt(row.get("source_available"))
 
 
 def get_offered_knit_dias(row):
@@ -289,20 +276,7 @@ def set_rolls(items, lines, qty_field):
 			row["secondary_qty"] = count
 
 
-def make_goods_received_note(
-	work_order,
-	delivery_challan,
-	grn,
-	date,
-	time,
-	knit_routes,
-	*,
-	cap_to_pending,
-	get_posting=None,
-	to_warehouse=None,
-):
-	"""get_posting(item variants) -> (date, time) overrides the posting once the received items are known;
-	to_warehouse receives into that warehouse (a location of the same name) instead of the WO's delivery location."""
+def make_goods_received_note(work_order, delivery_challan, grn, date, time, knit_routes, *, cap_to_pending):
 	from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import get_work_order_defaults
 
 	defaults = get_work_order_defaults(work_order, delivery_challan=delivery_challan)
@@ -312,8 +286,6 @@ def make_goods_received_note(
 		notes += cap_notes
 	if not items:
 		return None, [*notes, f"{grn.number}: nothing pending on {work_order}, no GRN made"]
-	if get_posting:
-		date, time = get_posting({row["item_variant"] for row in items})
 	doc = frappe.new_doc("YRP Goods Received Note")
 	doc.update(
 		{
@@ -335,14 +307,6 @@ def make_goods_received_note(
 			"delivery_date": date,
 		}
 	)
-	if to_warehouse:
-		doc.update(
-			{
-				"delivery_location": to_warehouse,
-				"delivery_address": get_party_address(to_warehouse, preferred_type="Billing"),
-				"to_warehouse": to_warehouse,
-			}
-		)
 	doc.item_details = frappe.as_json(group_items_for_ui(items, "YRP Goods Received Note"))
 	set_posting(doc, date, time)
 	doc.insert()

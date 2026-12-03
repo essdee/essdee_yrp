@@ -4,9 +4,8 @@ from collections import Counter
 from dataclasses import replace
 
 import frappe
-from frappe.utils import flt
 
-from essdee_yrp.essdee_yrp.old_dc_grn_migration import cloth, documents, process_cost, stock_recon, yarn
+from essdee_yrp.essdee_yrp.old_dc_grn_migration import cloth, documents, process_cost, yarn
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.data import GREIGE_COLOUR
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import (
 	MigrationError,
@@ -15,13 +14,7 @@ from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import (
 	get_receipt_comments,
 	get_tag,
 )
-from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import (
-	COLOUR_STEPS,
-	KNITTING,
-	NATIVE_KNITTING_LOTS,
-	get_effective_dates,
-	get_native_source_dates,
-)
+from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import COLOUR_STEPS, KNITTING, get_effective_dates
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.report import format_date
 
 DAY_START_SECONDS = 23 * 3600
@@ -45,16 +38,11 @@ class LotMigrator:
 		self.work_orders = {}
 		self.delivery_challans = {}
 		self.reused = set()
-		self.migrated = set()
 		self.excess_yarn = {}
 		self.knit_routes = {}
 		self.dia_remaps = {}
 		self.sequence = 0
 		self.dates = get_effective_dates(self.plan)
-		self.recon_warehouse = stock_recon.get_recon_warehouse(self.plan.lot)
-		self.recon_buckets = None
-		self.recon_sequence = 0
-		self.issued = {}
 
 	def run(self):
 		lot_doc = frappe.get_doc("SD YRP Lot", self.plan.lot)
@@ -70,10 +58,8 @@ class LotMigrator:
 		self.ensure_chains()
 		knitting = [plan for plan in self.plan.work_orders if plan.process == KNITTING]
 		names = [self.ensure_work_order(plan) for plan in knitting]
-		self.ensure_yarn(knitting, self.get_new_work_orders(names))
-		self.dates = get_effective_dates(
-			self.plan, {**self.get_yarn_ready_dates(knitting), **self.get_native_knitting_dates()}
-		)
+		self.ensure_yarn(knitting, [name for name in dict.fromkeys(names) if name not in self.reused])
+		self.dates = get_effective_dates(self.plan, self.get_yarn_ready_dates(knitting))
 		for _stage, _date, _kind, plan, grn in self.get_events():
 			step = f"{plan.process} {grn.number if grn else plan.dc.number} ({plan.supplier}, {plan.cloth})"
 			try:
@@ -183,7 +169,6 @@ class LotMigrator:
 		)
 		if name:
 			self.skipped["YRP Work Order"] += 1
-			self.migrated.add(name)
 		elif plan.process == KNITTING and (name := self.find_existing_knitting(plan)):
 			self.notes.append(
 				f"{plan.dc.number}: reused existing Knitting WO {name} (yarn already delivered in yrp)"
@@ -219,94 +204,22 @@ class LotMigrator:
 			self.notes.append(f"{doc.name} ({plan.process}, {plan.dc.number}) sourced from {source}")
 		return doc.name
 
-	def is_recon_receipt(self, plan):
-		"""The cloth's last process of a stock-reconciled lot receives into the reconciled warehouse."""
-		return bool(self.recon_warehouse) and plan.process == self.plan.get_stages(plan.cloth)[-1]
-
-	def get_receipt_warehouse(self, plan):
-		return self.recon_warehouse if self.is_recon_receipt(plan) else documents.FABRIC_STORE
-
-	def get_recon_posting(self, grn, date):
-		"""Posting for a last-process GRN: just after the reconciliation of the items it receives."""
-		if self.recon_buckets is None:
-			self.recon_buckets = stock_recon.get_recon_buckets(self.plan.lot, self.recon_warehouse)
-
-		def get_posting(items):
-			self.recon_sequence += 2
-			posting_date, posting_time, note = stock_recon.get_receipt_posting(
-				self.recon_buckets, items, date, self.recon_sequence
-			)
-			if note:
-				self.notes.append(f"{grn.number}: {note}")
-			return posting_date, posting_time
-
-		return get_posting
-
-	def ensure_recon_issue(self, grn, doc):
-		"""Material Issue of what the GRN put into the reconciled warehouse (idempotent by tag)."""
-		tag = stock_recon.get_issue_tag(grn.number, self.plan.lot)
-		if documents.find_tagged("YRP Stock Entry", {"comments": tag}):
-			self.skipped["YRP Stock Entry (Material Issue)"] += 1
-			return
-		if doc is None:
-			raise MigrationError(f"{grn.number}: migrated GRN exists but its Material Issue {tag!r} does not")
-		issue = stock_recon.make_material_issue(doc, self.recon_warehouse, tag)
-		for row in issue.items:
-			self.issued[row.item] = round(self.issued.get(row.item, 0) + flt(row.qty), 3)
-		self.count("YRP Stock Entry (Material Issue)")
-		self.notes.append(
-			f"{issue.name}: Material Issue {sum(flt(r.qty) for r in issue.items):g} kg from "
-			f"{self.recon_warehouse} for {doc.name} ({grn.number}) on {issue.posting_date} {issue.posting_time}"
-		)
-
-	def get_new_work_orders(self, names):
-		"""WOs created by this run: an earlier run's WO already took its yarn, a reused one has it delivered."""
-		return [name for name in dict.fromkeys(names) if name not in self.reused | self.migrated]
-
 	def get_yarn_ready_dates(self, knitting):
-		"""A new Knitting DC cannot be posted before the yarn it delivers was received for the lot. A reused WO's
-		excess yarn DC and GRNs cannot be posted before its yrp Knitting DC either."""
+		"""A new Knitting DC cannot be posted before the yarn it delivers was received for the lot."""
 		dates = {}
 		for plan in knitting:
-			key = self.get_key(plan)
-			name = self.work_orders[key]
+			name = self.work_orders[self.get_key(plan)]
+			if name in self.reused:
+				continue
 			items = {row.item_variant for row in frappe.get_doc("YRP Work Order", name).deliverables}
 			ready = yarn.get_stock_ready_date(self.plan.lot, items)
-			reason = "the lot's yarn was received in yrp then"
-			if name in self.reused:
-				challan = self.delivery_challans.get(key)
-				native = challan and frappe.db.get_value("YRP Delivery Challan", challan, "posting_date")
-				ready = max(filter(None, [ready, native and str(native)]), default=None)
-				reason = f"its yrp Knitting DC of {name} and the lot's yarn were posted by then"
 			if ready and ready > plan.dc.date:
-				dates[key] = ready
+				dates[(plan.dc.number, plan.cloth)] = ready
 				self.notes.append(
-					f"{plan.dc.number} posted on {format_date(ready)} (old date {format_date(plan.dc.date)}): {reason}"
+					f"{plan.dc.number} posted on {format_date(ready)} (old date {format_date(plan.dc.date)}): "
+					"the lot's yarn was received in yrp then"
 				)
 		return dates
-
-	def get_native_knitting_dates(self):
-		"""A native-knitting lot's first migrated DCs post no earlier than its yrp knitting GRNs of that cloth."""
-		if self.plan.lot not in NATIVE_KNITTING_LOTS:
-			return {}
-		ready = {}
-		for cloth_item in dict.fromkeys(plan.cloth for plan in self.plan.work_orders):
-			date = frappe.db.sql(
-				"""select max(grn.posting_date) from `tabYRP Goods Received Note` grn
-				join `tabYRP Work Order` wo on wo.name = grn.against_id
-				where grn.docstatus = 1 and wo.docstatus = 1 and wo.lot = %s and wo.process_name = %s
-				and wo.item = %s""",
-				(self.plan.lot, KNITTING, cloth_item),
-			)[0][0]
-			if not date:
-				raise MigrationError(f"{cloth_item}: no submitted yrp Knitting GRN in native-knitting lot")
-			ready[cloth_item] = str(date)
-		floors = get_native_source_dates(self.plan, ready)
-		self.notes += [
-			f"{number} sourced from the yrp knitting GRNs (received by {format_date(date)})"
-			for (number, _cloth), date in floors.items()
-		]
-		return floors
 
 	def ensure_yarn(self, knitting, new_work_orders):
 		"""Receive the yarn shortfall of the new Knitting WOs and of the reused WOs' excess deliveries."""
@@ -388,13 +301,10 @@ class LotMigrator:
 	def ensure_receipt(self, plan, grn):
 		key = self.get_key(plan)
 		work_order = self.work_orders[key]
-		recon = self.is_recon_receipt(plan)
 		if find_tagged(
 			"YRP Goods Received Note", {"against_id": work_order, "comments": get_receipt_comments(grn)}
 		):
 			self.skipped["YRP Goods Received Note"] += 1
-			if recon:
-				self.ensure_recon_issue(grn, None)
 			return
 		date = self.dates[("GRN", grn.number, plan.dc.number, plan.cloth)]
 		knit_routes = self.get_knit_routes(plan, work_order)
@@ -406,8 +316,6 @@ class LotMigrator:
 			self.next_time(),
 			knit_routes,
 			cap_to_pending=plan.process != KNITTING,
-			get_posting=self.get_recon_posting(grn, date) if recon else None,
-			to_warehouse=self.recon_warehouse if recon else None,
 		)
 		if plan.process == KNITTING:
 			for line in grn.lines:
@@ -417,8 +325,6 @@ class LotMigrator:
 			notes.append(f"{doc.name} ({grn.number}): {grn.remark}")
 		self.notes += notes
 		self.count("YRP Goods Received Note", int(doc is not None))
-		if recon and doc is not None:
-			self.ensure_recon_issue(grn, doc)
 
 
 def get_booked_dia(dia_remaps, cloth, colour, dia):
