@@ -7,7 +7,7 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
-from essdee_yrp.finishing_allocation.sources import get_lot_facts
+from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_lot_facts
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
 from essdee_yrp.time_and_action.sheet import get_completed_lots
@@ -161,6 +161,7 @@ def apply_schedule(doc):
 def get_allocation_view(doc) -> dict:
 	"""The allocation with live-computed rows, as the /web tab shows it."""
 	facts = get_lot_facts([row.lot for row in doc.rows])
+	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))
 	scheduled = schedule_allocation(doc, facts) if doc.rows else []
 	split_lots = {row.lot for row in doc.rows if row.quantity}
