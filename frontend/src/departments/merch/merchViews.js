@@ -3,7 +3,7 @@ import { MERCH_ROUTES } from "./merchRoutes.js"
 
 export { MERCH_ROUTES }
 
-export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
+export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "po_material_requests", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
 
 export const IPD_LIST_PATH = "/merch/item-production-details"
 
@@ -54,6 +54,13 @@ export function merchLauncherItems() {
 			description: "Supplier process rates by item and attribute, with approval.",
 			icon: "pi pi-calculator",
 			to: "/merch/process-costs",
+		},
+		{
+			key: "po_material_requests",
+			label: "PO Material Request",
+			description: "Yarn needed for Lots’ cloth programs; raise yarn Purchase Orders.",
+			icon: "pi pi-list-check",
+			to: "/merch/po-material-requests",
 		},
 		{
 			key: "bill_tracking",

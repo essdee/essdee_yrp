@@ -10,6 +10,7 @@ MERCH = {
 		"lots": {"label": "Lot", "can_read": True, "can_create": True},
 		"production_orders": {"label": "Production Order", "can_read": True, "can_create": False},
 		"work_orders": {"label": "Work Order", "can_read": False, "can_create": False},
+		"po_material_requests": {"label": "PO Material Request", "can_read": True, "can_create": False},
 		"reports": {"label": "Reports", "can_read": True, "can_create": False},
 	},
 	"reports": {"work_in_progress": {"label": "Work In Progress", "can_read": True}, "grn_report": {"label": "GRN Report", "can_read": True}},
@@ -57,9 +58,10 @@ class TestMerchPurchaseWebWorkspace(TestCase):
 		sections = self.get_capabilities()["sections"]
 		self.assertEqual(
 			list(sections),
-			["lots", "production_orders", "work_orders", "items", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"],
+			["lots", "production_orders", "work_orders", "po_material_requests", "items", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"],
 		)
 		self.assertEqual(sections["excel_stickers"], CUT_PANEL["sections"]["excel_stickers"])
+		self.assertEqual(sections["po_material_requests"]["label"], "PO Material Request")
 		self.assertEqual(sections["lots"], {
 			"label": "Lot", "can_read": True, "can_create": True, "can_write": True, "workflow_states": [],
 		})

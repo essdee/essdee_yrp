@@ -1348,6 +1348,14 @@ def get_cloth_program_preview(lot, excess_percentage=None, additions=None):
 
 	lot_doc = frappe.get_doc("SD YRP Lot", lot)
 	lot_doc.check_permission("read")
+	rows, fabric_types = get_program_preview_rows(lot_doc, excess_percentage, additions)
+	return get_cloth_program_matrix(lot_doc, rows, fabric_types)
+
+
+def get_program_preview_rows(lot_doc, excess_percentage=None, additions=None):
+	"""Final-route rows {cloth_item, dia, colour, weight} Save would store, plus their fabric types.
+
+	Applies the inputs to ``lot_doc`` in memory only."""
 	_set_program_inputs(lot_doc, excess_percentage, additions)
 	_store_program_additions(lot_doc, flt(lot_doc.cloth_excess_percentage))
 	fabric_types = get_program_fabric_types(lot_doc)
@@ -1362,7 +1370,7 @@ def get_cloth_program_preview(lot, excess_percentage=None, additions=None):
 		)
 		for (cloth, dia, colour), types in fabric_types.items()
 	]
-	return get_cloth_program_matrix(lot_doc, rows, fabric_types)
+	return rows, fabric_types
 
 
 @frappe.whitelist()

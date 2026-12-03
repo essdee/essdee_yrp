@@ -60,6 +60,13 @@ class TestMerchWebWorkspace(TestCase):
 			"label": "Process Cost", "can_read": True, "can_create": False,
 		})
 
+	@patch("essdee_yrp.merch.web_workspace.frappe.has_permission")
+	def test_po_material_requests_capability(self, has_permission):
+		has_permission.side_effect = lambda doctype, ptype, doc=None: doctype == "SD YRP PO Material Request" and ptype == "read"
+		self.assertEqual(web_workspace.get_capabilities()["sections"]["po_material_requests"], {
+			"label": "PO Material Request", "can_read": True, "can_create": False,
+		})
+
 	@patch("essdee_yrp.merch.web_workspace.frappe.has_permission", return_value=True)
 	def test_readable_section_has_label(self, has_permission):
 		self.assertEqual(
@@ -95,6 +102,7 @@ class TestMerchWebWorkspace(TestCase):
 		sections = {
 			"production_orders": ("Production Order", "YRP Production Order"),
 			"work_orders": ("Work Order", "YRP Work Order"),
+			"po_material_requests": ("PO Material Request", "SD YRP PO Material Request"),
 			"bill_tracking": ("Vendor Bill Tracking", "YRP Bill Tracking"),
 			"purchase_invoices": ("Purchase Invoice", "YRP Purchase Invoice"),
 			"suppliers": ("Supplier", "Supplier"),

@@ -4,7 +4,7 @@ from essdee_yrp.merch_purchase import web_workspace as merch_purchase
 from essdee_yrp.product_development import web_workspace as product_development
 from essdee_yrp.web_common import report_access_scope
 
-MERCH_PD_SECTIONS = ("lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits")
+MERCH_PD_SECTIONS = ("lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests")
 
 
 @frappe.whitelist()
