@@ -1,35 +1,39 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { additionRows, applyAddition, draftValues, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
+import { additionRows, applyAddition, draftValues, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
 import { merchPdLauncherItems } from "../src/departments/merch-pd/merchPdViews.js"
+import { purchaseLauncherItems } from "../src/departments/purchase/purchaseViews.js"
 import { webDocumentPath } from "../src/router/webDocumentRoutes.js"
 
-const PO_MATERIAL_REQUEST_ROUTES = [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES]
+const PO_MATERIAL_REQUEST_ROUTES = [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES]
 
 test("PO Material Request route config is department-specific", () => {
 	assert.deepEqual(PO_MATERIAL_REQUEST_ROUTES.map(({ department, departmentPath, listPath }) => [department, departmentPath, listPath]), [
 		["Merch", "/merch", "/merch/po-material-requests"],
 		["Merch & Purchase", "/merch-purchase", "/merch-purchase/po-material-requests"],
 		["Merch PD", "/merch-pd", "/merch-pd/po-material-requests"],
+		["Purchase", "/purchase", "/purchase/po-material-requests"],
 	])
-	assert.equal(new Set(PO_MATERIAL_REQUEST_ROUTES.map(({ list, new: newRoute, view }) => [list, newRoute, view].join("|"))).size, 3)
+	assert.equal(new Set(PO_MATERIAL_REQUEST_ROUTES.map(({ list, new: newRoute, view }) => [list, newRoute, view].join("|"))).size, 4)
+	assert.deepEqual(PO_MATERIAL_REQUEST_ROUTES.map(({ purchaseOrderPath }) => purchaseOrderPath), [undefined, "/purchase/purchase-orders/new", undefined, "/purchase/purchase-orders/new"])
 })
 
 test("all three launcher cards use their department PO Material Request path", () => {
-	const launchers = [merchLauncherItems(), merchPurchaseLauncherItems(), merchPdLauncherItems()]
+	const launchers = [merchLauncherItems(), merchPurchaseLauncherItems(), merchPdLauncherItems(), purchaseLauncherItems()]
 	assert.deepEqual(launchers.map((items) => items.filter(({ key }) => key === "po_material_requests").map(({ label, to }) => [label, to])), [
 		[["PO Material Request", "/merch/po-material-requests"]],
 		[["PO Material Request", "/merch-purchase/po-material-requests"]],
 		[["PO Material Request", "/merch-pd/po-material-requests"]],
+		[["PO Material Request", "/purchase/po-material-requests"]],
 	])
-	assert.deepEqual(launchers.map((items) => visibleMerchLauncherItems({ po_material_requests: { can_read: false } }, items.filter(({ key }) => key === "po_material_requests"))), [[], [], []])
+	assert.deepEqual(launchers.map((items) => visibleMerchLauncherItems({ po_material_requests: { can_read: false } }, items.filter(({ key }) => key === "po_material_requests"))), [[], [], [], []])
 })
 
 test("PO Material Request DocumentLinks stay in the current department", () => {
-	for (const path of ["/web/merch/po-material-requests", "/web/merch-purchase/po-material-requests", "/web/merch-pd/po-material-requests"]) {
+	for (const path of ["/web/merch/po-material-requests", "/web/merch-purchase/po-material-requests", "/web/merch-pd/po-material-requests", "/web/purchase/po-material-requests"]) {
 		assert.equal(webDocumentPath("SD YRP PO Material Request", "X", path), `${path}/X`)
 	}
 })
@@ -53,8 +57,11 @@ test("summary groups by yarn and colour and calculates lot totals", () => {
 })
 
 test("actions respect state and permissions", () => {
-	const actions = requestActions({ record: { docstatus: 1 }, permissions: { can_read: true, can_cancel: false } }, {})
-	assert.deepEqual(actions.map((row) => row.key), ["purchase-order"])
+	const submitted = { record: { docstatus: 1 }, permissions: { can_read: true, can_cancel: false } }
+	assert.deepEqual(requestActions(submitted, { purchaseOrderPath: "/purchase/purchase-orders/new" }).map((row) => row.key), ["purchase-order"])
+	for (const routes of [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES]) {
+		assert.deepEqual(requestActions(submitted, { purchaseOrderPath: routes.purchaseOrderPath }), [], routes.department)
+	}
 })
 
 test("values signature ignores row order and extra server fields", async () => {

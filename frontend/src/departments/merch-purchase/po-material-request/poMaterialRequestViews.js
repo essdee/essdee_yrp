@@ -2,13 +2,15 @@ import { addWeightKey, previewAddWeightDrafts } from "../../../engine/lotClothPr
 import { MERCH_ROUTES } from "../../merch/merchRoutes.js"
 import { MERCH_PURCHASE_ROUTES } from "../merchPurchaseRoutes.js"
 import { MERCH_PD_ROUTES } from "../../merch-pd/merchPdRoutes.js"
+import { PURCHASE_ROUTES } from "../../purchase/purchaseRoutes.js"
 
 export const PO_MATERIAL_REQUEST_DOCTYPE = "SD YRP PO Material Request"
 export const PO_MATERIAL_REQUEST_COLUMNS = ["posting_date", "docstatus", "owner"]
 export const SUMMARY_TAB = "__summary__"
 
 export const MERCH_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch", departmentPath: "/merch", listPath: "/merch/po-material-requests", list: MERCH_ROUTES.poMaterialRequests, new: MERCH_ROUTES.poMaterialRequestNew, view: MERCH_ROUTES.poMaterialRequest }
-export const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest }
+export const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
+export const PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Purchase", departmentPath: "/purchase", listPath: "/purchase/po-material-requests", list: PURCHASE_ROUTES.poMaterialRequests, new: PURCHASE_ROUTES.poMaterialRequestNew, view: PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
 export const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", departmentPath: "/merch-pd", listPath: "/merch-pd/po-material-requests", list: MERCH_PD_ROUTES.poMaterialRequests, new: MERCH_PD_ROUTES.poMaterialRequestNew, view: MERCH_PD_ROUTES.poMaterialRequest }
 
 export function draftValues(record = {}, lots = [], clothPrograms = []) {
@@ -54,7 +56,7 @@ export function requestActions(workspace, state) {
 		...(permissions.can_delete && record.name ? [{ key: "delete", label: "Delete", icon: "pi pi-trash", severity: "danger", menuOnly: true, disabled: state.busy, command: state.remove }] : []),
 	]
 	if (isSubmitted) return [
-		...(permissions.can_read ? [{ key: "purchase-order", label: "Create Purchase Order", icon: "pi pi-plus", primary: true, disabled: state.busy, command: state.purchaseOrder }] : []),
+		...(permissions.can_read && state.purchaseOrderPath ? [{ key: "purchase-order", label: "Create Purchase Order", icon: "pi pi-plus", primary: true, disabled: state.busy, command: state.purchaseOrder }] : []),
 		...(permissions.can_cancel ? [{ key: "cancel", label: "Cancel", icon: "pi pi-ban", severity: "danger", menuOnly: true, disabled: state.busy, command: state.cancel }] : []),
 	]
 	return []

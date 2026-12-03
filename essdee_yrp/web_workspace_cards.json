@@ -77,6 +77,7 @@
 	"purchase:items",
 	"purchase:item_prices",
 	"purchase:bill_tracking",
+	"purchase:po_material_requests",
 	"purchase:goods_received_notes",
 	"purchase:purchase_orders",
 	"purchase:stock_transfers",
