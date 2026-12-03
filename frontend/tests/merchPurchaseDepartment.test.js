@@ -7,7 +7,7 @@ import { ACCOUNTS_ROUTES } from "../src/departments/accounts/accountsViews.js"
 
 import { combinedDeskReports, departmentDeskReports } from "../src/components/reports/deskReportConfig.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
-import { MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
+import { MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { MERCH_ROUTES, merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { PD_ROUTES } from "../src/departments/pd/pdViews.js"
 import { PLANNING_ROUTES } from "../src/departments/planning/planningViews.js"
@@ -72,7 +72,7 @@ test("a Merch & Purchase layout opens every combined card, list and create flow"
 
 test("all departments register PO Material Request list, new and view routes with their route config", () => {
 	const router = loadRouter()
-	for (const routes of [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES]) {
+	for (const routes of [MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES]) {
 		const list = router.resolve(routes.listPath)
 		assert.equal(list.name, routes.list)
 		assert.equal(router.resolve(`${routes.listPath}/new`).name, routes.new)

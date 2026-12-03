@@ -85,7 +85,7 @@ const title = computed(() => record.name || "New PO Material Request")
 const editable = computed(() => !record.name || Number(record.docstatus) === 0 && Boolean(permissions.value.can_write))
 const dirty = computed(() => valuesSignature(values) !== baseline.value)
 const actions = computed(() => requestActions({ record, permissions: permissions.value }, {
-	dirty: dirty.value, busy: busy.value, save, submit: () => { submitIndex.value = 0; submitVisible.value = true },
+	dirty: dirty.value, busy: busy.value, purchaseOrderPath: poMaterialRequestRoutes.purchaseOrderPath, save, submit: () => { submitIndex.value = 0; submitVisible.value = true },
 	remove: () => { confirmation.value = { action: "delete", title: "Delete PO Material Request", message: `Delete draft ${record.name}? This cannot be undone.`, label: "Delete", severity: "danger" } },
 	cancel: () => { confirmation.value = { action: "cancel", title: "Cancel PO Material Request", message: `Cancel ${record.name}?`, label: "Cancel Request", severity: "danger" } },
 	purchaseOrder: () => { poVisible.value = true },
@@ -223,7 +223,7 @@ async function confirmAction() {
 async function createPurchaseOrder(details) {
 	if (busy.value) return
 	busy.value = true
-	try { await router.push({ path: "/purchase/purchase-orders/new", query: { po_material_request: record.name, ...details } }); poVisible.value = false }
+	try { await router.push({ path: poMaterialRequestRoutes.purchaseOrderPath, query: { po_material_request: record.name, ...details } }); poVisible.value = false }
 	finally { busy.value = false }
 }
 function beforeUnload(event) { if (!dirty.value || !editable.value) return; event.preventDefault(); event.returnValue = "" }

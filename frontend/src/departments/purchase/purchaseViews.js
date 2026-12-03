@@ -43,6 +43,13 @@ export function purchaseLauncherItems() {
 			icon: "pi pi-receipt",
 			to: "/purchase/bill-tracking",
 		},
+		{
+			key: "po_material_requests",
+			label: "PO Material Request",
+			description: "Yarn needed for Lots’ cloth programs; raise yarn Purchase Orders.",
+			icon: "pi pi-list-check",
+			to: "/purchase/po-material-requests",
+		},
 	]
 }
 

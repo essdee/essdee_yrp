@@ -104,6 +104,7 @@ export const DEPARTMENT_RECORD_ROUTES = {
 		"YRP Process Cost": (name) => `/web/planning/process-costs/${encodeURIComponent(name)}`,
 	},
 	"/purchase": {
+		"SD YRP PO Material Request": (name) => `/web/purchase/po-material-requests/${encodeURIComponent(name)}`,
 		"YRP Production Order": (name) => `/web/purchase/production-orders/${encodeURIComponent(name)}`,
 		"Purchase Order": (name) => `/web/purchase/purchase-orders/${encodeURIComponent(name)}`,
 		"YRP Bill Tracking": (name) => `/web/purchase/bill-tracking/${encodeURIComponent(name)}`,

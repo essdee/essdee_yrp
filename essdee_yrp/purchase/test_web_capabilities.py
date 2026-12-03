@@ -70,6 +70,11 @@ class TestPurchaseWebCapabilities(TestCase):
 						"YRP Bill Tracking",
 						("read", "create", "write", "submit"),
 					),
+					(
+						"po_material_requests",
+						"SD YRP PO Material Request",
+						("read", "create", "write", "submit"),
+					),
 				):
 					can_read = bool(frappe.has_permission(doctype, "read"))
 					self.assertEqual(key in payload["sections"], can_read)
