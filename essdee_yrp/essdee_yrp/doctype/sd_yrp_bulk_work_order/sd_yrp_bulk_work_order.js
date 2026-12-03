@@ -1,5 +1,6 @@
 const BULK_LOT_DOCTYPE = "SD YRP Bulk Work Order Lot";
 const PROCESS_COST_API = "essdee_yrp.merch.process_cost_workspace";
+const LOT_OPTIONAL_FIELD = "sd_yrp_lot_not_mandatory_for_process_cost";
 
 frappe.ui.form.on("SD YRP Bulk Work Order", {
 	setup(frm) {
@@ -159,13 +160,20 @@ function open_process_cost_dialog(frm, row) {
 	const dialog = new frappe.ui.Dialog({
 		title: __("Create Process Cost"),
 		size: "large",
-		fields: process_cost_fields(frm, scope, () => load_attribute_values(dialog, scope, attribute_names)),
+		fields: process_cost_fields(frm, scope, () => load_attribute_values(dialog, scope, attribute_names), () => change_process_cost_lot(dialog, scope)),
 		primary_action_label: __("Save"),
 		primary_action: () => save_process_cost(frm, dialog, scope, attribute_names, false),
 		secondary_action_label: __("Save and Send for Approval"),
 		secondary_action: () => save_process_cost(frm, dialog, scope, attribute_names, true),
 	});
 	dialog.show();
+	load_attribute_options(dialog, scope);
+	frappe.db.get_value("YRP Process", scope.process_name, LOT_OPTIONAL_FIELD).then(({ message }) => {
+		if ((message || {})[LOT_OPTIONAL_FIELD]) dialog.set_df_property("lot", "read_only", 0);
+	});
+}
+
+function load_attribute_options(dialog, scope) {
 	essdee_yrp.work_order_calculate.call_message({
 		method: `${PROCESS_COST_API}.search_process_cost_attributes`,
 		args: { ...scope, text: "" },
@@ -174,12 +182,21 @@ function open_process_cost_dialog(frm, row) {
 	});
 }
 
-function process_cost_fields(frm, scope, on_attribute_change) {
+// The Process allows a lot-less cost: Lot stays prefilled but may be cleared.
+function change_process_cost_lot(dialog, scope) {
+	const lot = dialog.get_value("lot") || null;
+	if (lot === scope.lot) return;
+	scope.lot = lot;
+	dialog.set_value("attribute", "");
+	load_attribute_options(dialog, scope);
+}
+
+function process_cost_fields(frm, scope, on_attribute_change, on_lot_change) {
 	const read_only = (fieldname, label, options) => ({
 		fieldtype: "Link", fieldname, label, options, default: scope[fieldname], read_only: 1,
 	});
 	return [
-		read_only("lot", __("Lot"), "SD YRP Lot"),
+		{ ...read_only("lot", __("Lot"), "SD YRP Lot"), onchange: on_lot_change },
 		read_only("process_name", __("Process"), "YRP Process"),
 		{ fieldtype: "Column Break" },
 		read_only("item", __("Item"), "Item"),

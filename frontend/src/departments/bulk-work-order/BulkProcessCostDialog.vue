@@ -3,6 +3,7 @@
 		<div class="bulk-cost">
 			<p class="bulk-cost__sub">Creates a YRP Process Cost for this lot and supplier.</p>
 			<div class="bulk-cost__fields">
+				<LinkField v-if="lotOptional" :model-value="lot" label="Lot" doctype="SD YRP Lot" :allow-create="false" :disabled="isBusy" show-clear @update:model-value="changeLot" />
 				<div v-for="[label, value] in fixedFields" :key="label" class="bulk-cost__fixed"><span>{{ label }}</span><strong>{{ value || "—" }}</strong></div>
 				<DateField v-model="form.from_date" label="From Date" required :disabled="isBusy" />
 				<DateField v-model="form.to_date" label="To Date" :disabled="isBusy" />
@@ -31,6 +32,7 @@ import Skeleton from "primevue/skeleton"
 import { computed, reactive, ref, watch } from "vue"
 
 import { getNewProcessCostActions } from "../../api/bulkWorkOrder.js"
+import { getDoc } from "../../api/frappe.js"
 import { executeProcessCostCommand, getProcessCostGrid, saveProcessCost, searchProcessCostAttributes } from "../../api/merch.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
@@ -54,8 +56,10 @@ const error = ref("")
 const gridErrors = ref({})
 const gridMessage = ref("")
 const gridVersion = ref(0)
-const scope = computed(() => ({ lot: props.row?.lot, process_name: props.header.process_name, item: props.row?.item, supplier: props.header.supplier }))
-const fixedFields = computed(() => [["Lot", scope.value.lot], ["Process", scope.value.process_name], ["Item", props.row?.item_name || scope.value.item], ["Supplier", props.supplierName || scope.value.supplier]])
+const lot = ref(null)
+const lotOptional = ref(false)
+const scope = computed(() => ({ lot: lot.value || null, process_name: props.header.process_name, item: props.row?.item, supplier: props.header.supplier }))
+const fixedFields = computed(() => [...(lotOptional.value ? [] : [["Lot", scope.value.lot]]), ["Process", scope.value.process_name], ["Item", props.row?.item_name || scope.value.item], ["Supplier", props.supplierName || scope.value.supplier]])
 const mayApprove = ref(false)
 const canSave = computed(() => Boolean(form.from_date && form.tax_slab && !loading.value))
 
@@ -63,10 +67,26 @@ async function open() {
 	Object.assign(form, { from_date: props.header.wo_date || "", to_date: "", tax_slab: "", attribute: "", process_cost_values: mergeProcessCostRows([], [], "") })
 	error.value = ""; gridErrors.value = {}; gridMessage.value = ""
 	attributeValues.value = []
+	lot.value = props.row.lot || null
+	lotOptional.value = false
 	mayApprove.value = false
 	getNewProcessCostActions(scope.value).then((actions) => { mayApprove.value = (actions || []).some((action) => action.label === "Approve") }).catch(() => {})
+	getDoc("YRP Process", props.header.process_name).then((process) => { lotOptional.value = Boolean(process?.sd_yrp_lot_not_mandatory_for_process_cost) }).catch(() => {})
+	await loadAttributeOptions()
+}
+
+async function loadAttributeOptions() {
 	try { attributeOptions.value = (await searchProcessCostAttributes(scope.value, ""))?.options || [] }
 	catch (reason) { error.value = reason?.message || "Unable to load the Process Cost attributes." }
+}
+
+/** The Process allows a lot-less cost: Lot stays prefilled but may be cleared. */
+function changeLot(value) {
+	if ((value || null) === lot.value) return
+	lot.value = value || null
+	form.attribute = ""
+	loadGrid()
+	loadAttributeOptions()
 }
 
 async function loadGrid() {

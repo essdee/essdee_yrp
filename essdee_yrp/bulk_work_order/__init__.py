@@ -12,6 +12,7 @@ from essdee_yrp.api.work_order import (
 )
 from essdee_yrp.cutting.movement import _bundle_tracking_disabled, get_location_address, has_cut_stage_items
 from essdee_yrp.garment_work_order import calculate_garment_work_order, get_garment_calculate_context
+from essdee_yrp.process_cost import get_latest_valid_process_cost, get_lotless_process_cost
 from essdee_yrp.work_order_actions import get_delivery_challan_defaults
 from essdee_yrp.work_order_hooks import set_includes_packing
 
@@ -87,30 +88,24 @@ def get_process_cost_state(work_order):
 
 
 def get_pending_process_cost(work_order):
+	"""Pending cost for the Lot, then a pending lot-less cost when the Process allows one."""
 	if not work_order.process_name or not work_order.item or not work_order.wo_date:
 		return None
+	status_filters = [["docstatus", "=", 0], ["workflow_state", "in", PENDING_PROCESS_COST_STATES]]
 	filters = [
 		["process_name", "=", work_order.process_name],
 		["item", "=", work_order.item],
 		["is_expired", "=", 0],
 		["is_rework", "=", 0],
 		["from_date", "<=", work_order.wo_date],
-		["docstatus", "=", 0],
-		["workflow_state", "in", PENDING_PROCESS_COST_STATES],
+		*status_filters,
 	]
 	if work_order.supplier:
 		filters.append(["supplier", "=", work_order.supplier])
 	append_production_group_filters(filters, work_order, "YRP Process Cost")
-	wo_date = getdate(work_order.wo_date)
-	for process_cost in frappe.get_all(
-		"YRP Process Cost",
-		filters=filters,
-		fields=["name", "to_date"],
-		order_by="from_date desc, creation desc",
-	):
-		if not process_cost.to_date or getdate(process_cost.to_date) >= wo_date:
-			return process_cost.name
-	return None
+	return get_latest_valid_process_cost(filters, work_order.wo_date) or get_lotless_process_cost(
+		work_order, status_filters
+	)
 
 
 def get_calculation_totals(kind, calc_input):
