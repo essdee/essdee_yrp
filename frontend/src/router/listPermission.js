@@ -5,6 +5,7 @@ export const NO_PERMISSION_PATH = "/no-permission"
 /** DocType listed by each `/<department>/<segment>` list page; boot.user.can_read (server has_permission) decides access. */
 const SEGMENT_DOCTYPES = {
 	"work-orders": "YRP Work Order",
+	"bulk-work-orders": "SD YRP Bulk Work Order",
 	"purchase-orders": "Purchase Order",
 	"delivery-challans": "YRP Delivery Challan",
 	"goods-received-notes": "YRP Goods Received Note",

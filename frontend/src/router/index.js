@@ -122,6 +122,8 @@ const PLANNING_PROCESS_COST_ROUTES = { department: "Planning", departmentPath: "
 const idProps = (param, extra) => (route) => ({ [param]: String(route.params[param] || ""), ...extra })
 
 const Debits = () => import("../departments/accounts/Debits.vue")
+const BulkWorkOrders = () => import("../departments/bulk-work-order/BulkWorkOrders.vue")
+const BulkWorkOrderEditorPage = () => import("../departments/bulk-work-order/BulkWorkOrderEditorPage.vue")
 
 /** New and document pages of the Box Sticker Print list at `listPath`; the list links to them by these route names. */
 function boxStickerPrintPages(listPath, { newRouteName, viewRouteName }) {
@@ -129,6 +131,17 @@ function boxStickerPrintPages(listPath, { newRouteName, viewRouteName }) {
 	return [
 		{ path: `${listPath}/new`, name: newRouteName, component: BoxStickerPrintPage, props },
 		{ path: `${listPath}/:boxStickerPrintId`, name: viewRouteName, component: BoxStickerPrintPage, props: idProps("boxStickerPrintId", props) },
+	]
+}
+/** List, new and document pages of the Bulk Work Orders at `listPath`, beside a department's Work Orders. */
+function bulkWorkOrderPages(listPath, backLabel) {
+	const list = listPath.slice(1).replace(/\//g, "-")
+	const routeNames = { list, new: `${list}-new`, view: `${list}-view` }
+	const props = { listPath, routeNames }
+	return [
+		{ path: listPath, name: list, component: BulkWorkOrders, props: { backTo: listPath.slice(0, listPath.lastIndexOf("/")), backLabel, routeNames } },
+		{ path: `${listPath}/new`, name: routeNames.new, component: BulkWorkOrderEditorPage, props },
+		{ path: `${listPath}/:bulkWorkOrderId`, name: routeNames.view, component: BulkWorkOrderEditorPage, props },
 	]
 }
 const CUT_PANEL_BOX_STICKER_PAGES = { newRouteName: "cut-panel-box-sticker-print-new", viewRouteName: "cut-panel-box-sticker-print" }
@@ -160,6 +173,7 @@ function departmentDocumentRoutes(prefix, storeName, listPaths, { pages = true, 
 }
 
 const routes = [
+	...bulkWorkOrderPages("/merch/bulk-work-orders", "Merch"),
 	{
 		path: "/quality/work-orders", name: "quality-work-orders", component: FabricStoreSection,
 		props: { section: "work_orders", storeName: "Quality", basePath: "/quality", workOrderViewRouteName: "quality-work-order" },
