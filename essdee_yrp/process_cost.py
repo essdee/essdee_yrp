@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils import getdate
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
@@ -9,6 +10,8 @@ from yrp.utils import update_if_string_instance
 from yrp.yrp.doctype.yrp_process_cost import yrp_process_cost as base_process_cost
 
 from essdee_yrp.folding_lot import is_folding_lot
+
+LOT_OPTIONAL_FIELD = "sd_yrp_lot_not_mandatory_for_process_cost"
 
 
 @frappe.whitelist()
@@ -222,8 +225,64 @@ def validate_enabled_item(item):
 		frappe.throw(_("Select an enabled Item."))
 
 
+def is_lot_optional(process_name):
+	"""The Process lets its Process Costs leave Lot empty."""
+	return bool(process_name and frappe.db.get_value("YRP Process", process_name, LOT_OPTIONAL_FIELD))
+
+
+def get_lot_filter(doc):
+	"""Same-Lot scope; a lot-less cost only meets other lot-less costs."""
+	return ["lot", "=", doc.lot] if doc.get("lot") else ["lot", "is", "not set"]
+
+
+def get_approved_filters():
+	"""Submitted, and Approved when the Process Cost workflow is active."""
+	filters = [["docstatus", "=", 1]]
+	workflow_state_field = base_process_cost.get_active_workflow_state_field("YRP Process Cost")
+	if workflow_state_field:
+		filters.append([workflow_state_field, "=", "Approved"])
+	return filters
+
+
+def get_latest_valid_process_cost(filters, on_date):
+	"""Latest From Date cost whose To Date is empty or on/after `on_date`."""
+	on_date = getdate(on_date)
+	for row in frappe.get_all(
+		"YRP Process Cost",
+		filters=filters,
+		fields=["name", "to_date"],
+		order_by="from_date desc, creation desc",
+	):
+		if not row.to_date or getdate(row.to_date) >= on_date:
+			return row.name
+	return None
+
+
+def get_lotless_process_cost(work_order, status_filters):
+	"""Lot-less cost of the same supplier, process and Item, for a Lot Work Order whose Process allows it."""
+	if not (work_order.get("lot") and work_order.item and work_order.wo_date):
+		return None
+	if not is_lot_optional(work_order.process_name):
+		return None
+	filters = [
+		["process_name", "=", work_order.process_name],
+		["item", "=", work_order.item],
+		["is_expired", "=", 0],
+		["is_rework", "=", 1 if work_order.get("is_rework") else 0],
+		["from_date", "<=", work_order.wo_date],
+		["lot", "is", "not set"],
+		*status_filters,
+	]
+	if work_order.supplier:
+		filters.append(["supplier", "=", work_order.supplier])
+	return get_latest_valid_process_cost(filters, work_order.wo_date)
+
+
 def before_validate(doc, method=None):
-	if not doc.get("lot") or not doc.get("process_name"):
+	if not doc.get("lot"):
+		validate_lotless(doc)
+		return
+	if not doc.get("process_name"):
 		return
 	if not doc.item:
 		doc.item = attribute_db.get_value("SD YRP Lot", doc.lot, "item")
@@ -233,6 +292,14 @@ def before_validate(doc, method=None):
 	if doc.item:
 		doc.uom = frappe.db.get_value("Item", doc.item, "stock_uom")
 	validate_attribute(doc)
+
+
+def validate_lotless(doc):
+	if not is_lot_optional(doc.get("process_name")):
+		frappe.throw(_("Please select the lot."))
+	validate_enabled_item(doc.item)
+	if doc.item:
+		doc.uom = frappe.db.get_value("Item", doc.item, "stock_uom")
 
 
 def validate_attribute(doc):
