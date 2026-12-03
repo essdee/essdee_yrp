@@ -1,10 +1,11 @@
-export function buildSewingConsumptionPrintUrl({ ipd, lot }) {
+export function buildSewingConsumptionPrintUrl({ ipd, lot, supplier }) {
 	const params = new URLSearchParams({
 		doctype: "YRP Item Production Detail",
 		name: ipd || "",
 		format: "Essdee Sewing Consumption",
 		no_letterhead: "1",
 		lot: lot || "",
+		supplier: supplier || "",
 		trigger_print: "1",
 	})
 	return `/printview?${params}`
