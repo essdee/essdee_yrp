@@ -488,6 +488,12 @@ doc_events = {
 		"before_submit": "essdee_yrp.production_order_workflow.before_submit",
 		"on_submit": "essdee_yrp.production_order_workflow.on_submit",
 		"before_cancel": "essdee_yrp.production_order_workflow.before_cancel",
+		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+	},
+	"SD YRP Lot": {
+		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
 	},
 	"YRP Work Station": {
 		"before_validate": "essdee_yrp.time_and_action.work_station.validate_default_action_work_station",
@@ -552,6 +558,7 @@ doc_events = {
 			# order matters: the plan solver reads the matrices rebuilt above
 			"essdee_yrp.fabric_plan.on_ipd_update",
 			"essdee_yrp.merch.ipd.change_log.on_update",
+			"essdee_yrp.time_and_action.sync.sync_ipd_sizes",
 		],
 		"on_trash": "essdee_yrp.ipd_validations.on_trash",
 	},

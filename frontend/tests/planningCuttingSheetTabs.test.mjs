@@ -15,11 +15,11 @@ const rows = [
 ]
 const tab = (value) => CUTTING_SHEET_TABS.find((item) => item.value === value)
 
-test("cutting is split into Machine and Manual sheets like the Excel, with no Unassigned sheet", () => {
+test("cutting is split into Machine and Manual sheets like the Excel; a T&A with no Cutting Type yet shows on Machine", () => {
 	assert.deepEqual(CUTTING_SHEET_TABS.map((item) => item.label), ["Machine", "Manual"])
-	assert.deepEqual(rowsOfTab(rows, tab("machine")).map((row) => row.name), ["A", "D"])
+	assert.deepEqual(rowsOfTab(rows, tab("machine")).map((row) => row.name), ["A", "C", "D", "E"])
 	assert.deepEqual(rowsOfTab(rows, tab("manual")).map((row) => row.name), ["B"])
-	assert.deepEqual(cuttingTabCounts(rows), { machine: 2, manual: 1 })
+	assert.deepEqual(cuttingTabCounts(rows), { machine: 4, manual: 1 })
 })
 
 test("?tab= routes to a cutting sheet, Finishing or Leave Allocation; the old Sheet and Unassigned tabs open Machine", () => {

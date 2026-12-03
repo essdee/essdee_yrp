@@ -17,7 +17,8 @@ export function tabFromQuery(value) {
 
 export const findSheetTab = (value) => CUTTING_SHEET_TABS.find((tab) => tab.value === value) || null
 
-export const rowsOfTab = (rows, tab) => rows.filter((row) => (row.cutting_type || "") === tab.cuttingType)
+/** Machine also lists T&As with no Cutting Type yet, so a new T&A is never hidden; its type is set there. */
+export const rowsOfTab = (rows, tab) => rows.filter((row) => (row.cutting_type || CUTTING_SHEET_TABS[0].cuttingType) === tab.cuttingType)
 
 export const cuttingTabCounts = (rows) => Object.fromEntries(CUTTING_SHEET_TABS.map((tab) => [tab.value, rowsOfTab(rows, tab).length]))
 
