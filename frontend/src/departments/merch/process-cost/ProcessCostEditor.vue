@@ -76,7 +76,7 @@ const cleanSignature = ref("")
 const invalidGrids = reactive({})
 const hasInvalidCells = computed(() => Object.values(invalidGrids).some(Boolean))
 provide(ENTRY_GRID_INVALID_KEY, { report: (id, count) => { invalidGrids[id] = count } })
-const requiredFields = new Set(["lot", "process_name", "item", "uom", "supplier", "from_date", "tax_slab"])
+const requiredFields = new Set(["process_name", "item", "uom", "supplier", "from_date", "tax_slab"])
 const backTo = computed(() => props.processCostId ? processCostPath(props.processCostId, props.processCostRoutes) : props.processCostRoutes.listPath)
 const dirty = computed(() => !loading.value && JSON.stringify(form) !== cleanSignature.value)
 const detailFields = computed(() => PROCESS_COST_DETAILS.map((key) => {

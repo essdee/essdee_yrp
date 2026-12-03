@@ -248,7 +248,7 @@ class TestProcessCostWorkspace(TestCase):
 		self.assertEqual([(row["min_order_qty"], row["price"]) for row in payload["values"]["process_cost_values"]], [(10, 2.5)])
 
 	def test_required_fields_use_desk_labels(self):
-		for fieldname, label in (("lot", "Lot"), ("process_name", "Process"), ("supplier", "Supplier"), ("tax_slab", "Tax Slab"), ("from_date", "From Date")):
+		for fieldname, label in (("process_name", "Process"), ("supplier", "Supplier"), ("tax_slab", "Tax Slab"), ("from_date", "From Date")):
 			values = frappe._dict(dict.fromkeys(workspace.REQUIRED_FIELDS, "present"))
 			values[fieldname] = None
 			with patch(f"{MODULE}._schema", return_value={"label": label}):
@@ -433,12 +433,11 @@ class TestProcessCostWorkspace(TestCase):
 
 	def test_approval_preview_matches_controller_production_group(self):
 		doc = cost_document()
-		with patch(f"{MODULE}.frappe.get_list", return_value=[]) as get_list, patch(f"{MODULE}.append_production_group_filters") as append:
+		with patch(f"{MODULE}.frappe.get_list", return_value=[]) as get_list:
 			self.approval_matches(doc)
 		get_list.assert_called_once_with(workspace.DOCTYPE, filters=get_list.call_args.kwargs["filters"],
 			fields=["name", "from_date"], order_by="from_date asc")
-		append.assert_called_once_with(get_list.call_args.kwargs["filters"], doc, workspace.DOCTYPE)
-		for criterion in (["is_expired", "=", 0], ["supplier", "=", doc.supplier], ["workflow_state", "=", "Approved"]):
+		for criterion in (["is_expired", "=", 0], ["supplier", "=", doc.supplier], ["workflow_state", "=", "Approved"], ["lot", "=", doc.lot]):
 			self.assertIn(criterion, get_list.call_args.kwargs["filters"])
 
 	def test_expired_documents_cannot_be_deleted(self):
