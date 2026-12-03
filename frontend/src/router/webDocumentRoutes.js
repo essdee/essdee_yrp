@@ -22,6 +22,7 @@ const recordRoutes = {
 	"YRP Item Price": (name) => `/web/purchase/item-prices/${encodeURIComponent(name)}`,
 	"YRP Item Production Detail": (name) => `/web/merch/item-production-details/${encodeURIComponent(name)}`,
 	"YRP Process Cost": (name) => `/web/merch/process-costs/${encodeURIComponent(name)}`,
+	"SD YRP Bulk Work Order": (name) => `/web/merch/bulk-work-orders/${encodeURIComponent(name)}`,
 }
 
 /** Delivery Challan and GRN pages a Work Orders department owns under `basePath`. */
