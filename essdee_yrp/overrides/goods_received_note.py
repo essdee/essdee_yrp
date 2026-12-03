@@ -363,9 +363,12 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 	def validate_against_work_order_pending(self):
 		from essdee_yrp.fabric_grn import is_calculable_fabric_grn
 		from essdee_yrp.finishing.grn import is_finishing_plan_grn, map_finishing_plan_receivables
+		from essdee_yrp.garment_grn import _is_stitching_garment_grn
 
 		if is_finishing_plan_grn(self):
 			return map_finishing_plan_receivables(self)
+		if _is_stitching_garment_grn(self):
+			return self.validate_stitching_work_order_pending()
 		if not is_calculable_fabric_grn(self):
 			return super().validate_against_work_order_pending()
 		work_order = frappe.get_doc("YRP Work Order", self.against_id)
@@ -376,6 +379,23 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 		):
 			return super().validate_against_work_order_pending()
 		_validate_versioned_cloth_receivables(self, work_order)
+		self.validate_against_correction_pending(_wo_excess_percentage(self.against_id))
+
+	def validate_stitching_work_order_pending(self):
+		"""Base checks ordered qty; a Stitching receipt is capped by its delivered panels."""
+		from essdee_yrp.garment_grn import validate_stitching_receivable_allowance
+
+		work_order = frappe.get_doc("YRP Work Order", self.against_id)
+		allowances = validate_stitching_receivable_allowance(self, work_order)
+		receivables = {row.name: row for row in work_order.get("receivables") or []}
+		for row in self.items:
+			target = receivables.get(row.ref_docname)
+			if not target:
+				continue
+			row.ref_doctype = "YRP Work Order Receivables"
+			row.pending_quantity = target.pending_quantity
+			if row.ref_docname in allowances:
+				row.max_receivable_quantity = max(allowances[row.ref_docname], 0)
 		self.validate_against_correction_pending(_wo_excess_percentage(self.against_id))
 
 	def update_source_pending(self, cancel=False):
