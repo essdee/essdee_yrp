@@ -315,8 +315,6 @@ def _apply_values(doc, values):
 	for key in WRITE_FIELDS:
 		if key in values:
 			doc.set(key, values[key])
-	if not doc.lot or not doc.process_name:
-		_require_fields(doc)
 	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute, prefill_item=1)
 	for fieldname, message in context.get("field_errors", {}).items():
 		_field_error(fieldname, message)
