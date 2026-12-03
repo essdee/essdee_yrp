@@ -66,3 +66,15 @@ export function getSalesItemPriceGrid(item = null) {
 export function saveSalesItemPrices(priceType, prices) {
 	return callMethod("essdee_yrp.sales.item_prices.save_item_prices", { price_type: priceType, prices })
 }
+
+export async function searchUnlinkedLots(text = "") {
+	const rows = await callMethod("essdee_yrp.sales.ppo_lot_link.get_unlinked_lots", {
+		doctype: "SD YRP Lot",
+		txt: text,
+		searchfield: "name",
+		start: 0,
+		page_len: 20,
+		filters: {},
+	})
+	return (rows || []).map((row) => ({ name: row[0], label: row[0] }))
+}

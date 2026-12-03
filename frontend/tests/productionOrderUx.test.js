@@ -152,13 +152,23 @@ test("F-A09 change status excludes current status", async () => {
 	assert.match(view, /:current-status="workspace\.record\?\.status/)
 })
 
-test("F-A19 Lot picker requires same item and no linked PPO", async () => {
-	const { productionOrderLotFilters } = await import("../src/departments/sales/productionOrderOptions.js")
-	assert.deepEqual(productionOrderLotFilters("ITEM-1"), { item: "ITEM-1", production_order: ["is", "not set"] })
+test("F-A19 Lot picker lists only Lots without PPO, Item and IPD from the server query", async () => {
+	const calls = []
+	const oldWindow = globalThis.window, oldFetch = globalThis.fetch
+	globalThis.window = { location: { host: "site" }, frappe: { session: { user: "one" } } }
+	globalThis.fetch = async (url, init) => {
+		calls.push({ url: String(url), body: JSON.parse(init.body) })
+		return new Response(JSON.stringify({ message: [["LOT-EMPTY"]] }), { status: 200, headers: { "Content-Type": "application/json" } })
+	}
+	try {
+		const { searchUnlinkedLots } = await import("../src/api/sales.js")
+		assert.deepEqual(await searchUnlinkedLots("LOT"), [{ name: "LOT-EMPTY", label: "LOT-EMPTY" }])
+	} finally { globalThis.window = oldWindow; globalThis.fetch = oldFetch }
+	assert.match(calls[0].url, /essdee_yrp\.sales\.ppo_lot_link\.get_unlinked_lots/)
+	assert.equal(calls[0].body.txt, "LOT")
 	const dialog = salesSource("ProductionOrderActionDialog.vue")
-	assert.match(dialog, /doctype="SD YRP Lot" :filters="lotFilters"/)
-	const view = salesSource("ProductionOrder.vue")
-	assert.match(view, /:item="workspace\.record\?\.item/)
+	assert.match(dialog, /doctype="SD YRP Lot" :search-handler="searchUnlinkedLots"/)
+	assert.doesNotMatch(dialog, /lotFilters|props\.item/)
 })
 
 test("sales date displays use the shared DD-MM-YYYY helper", async () => {
