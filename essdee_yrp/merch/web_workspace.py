@@ -18,6 +18,7 @@ SECTIONS = {
 	"goods_received_notes": ("Goods Received Notes", "YRP Goods Received Note"),
 	"cutting_plans": ("Cutting Plan", "SD YRP Cutting Plan"),
 	"process_costs": ("Process Cost", "YRP Process Cost"),
+	"po_material_requests": ("PO Material Request", "SD YRP PO Material Request"),
 	"bill_tracking": ("Vendor Bill Tracking", "YRP Bill Tracking"),
 	"purchase_invoices": ("Purchase Invoice", "YRP Purchase Invoice"),
 	"suppliers": ("Supplier", "Supplier"),
