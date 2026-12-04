@@ -12,9 +12,9 @@
 				<p v-if="eyebrow" class="erp-page-header__eyebrow">{{ eyebrow }}</p>
 				<h1 :id="headingId">{{ title }}</h1>
 			</div>
-			<div v-if="!loading && visibleItems.length" class="workspace-launcher__search">
+			<div v-if="!loading && searchCards.length" class="workspace-launcher__search">
 				<WorkspaceSearch
-					:cards="visibleItems"
+					:cards="searchCards"
 					:reports="searchReports"
 					:reports-to="reportsCard?.to"
 					:report-query-key="reportQueryKey"
@@ -81,20 +81,24 @@ const props = defineProps({
 	reportQueryKey: { type: String, default: "report" },
 	/** Titled card groups `[{ label, items }]` drawn instead of `items`. */
 	sections: { type: Array, default: () => [] },
+	/** Key of the section card that opens `reports`, e.g. `merch:reports`. */
+	reportsCardKey: { type: String, default: "" },
 })
 const selectedCardKey = ref("")
 const reportCards = inject(workspaceCardsSinkKey, null)
 
 const isVisible = (item) => isWorkspaceInLayout(item) && canOpenList(item.to)
 const visibleItems = computed(() => props.items.filter(isVisible))
+const visibleSections = computed(() => props.sections.map((section) => ({ label: section.label, items: section.items.filter(isVisible) })).filter((section) => section.items.length))
+const searchCards = computed(() => props.sections.length ? visibleSections.value.flatMap((section) => section.items.map((item) => ({ ...item, group: section.label }))) : visibleItems.value)
 const shownSections = computed(() => {
-	if (props.sections.length) return props.sections.map((section) => ({ label: section.label, items: section.items.filter(isVisible) })).filter((section) => section.items.length)
-	return visibleItems.value.length ? [{ label: "", items: visibleWorkspaceCards(visibleItems.value, selectedCardKey.value) }] : []
+	if (!props.sections.length) return visibleItems.value.length ? [{ label: "", items: visibleWorkspaceCards(visibleItems.value, selectedCardKey.value) }] : []
+	const picked = visibleSections.value.map((section) => ({ ...section, items: section.items.filter((item) => item.key === selectedCardKey.value) })).filter((section) => section.items.length)
+	return picked.length ? picked : visibleSections.value
 })
-const sidebarCards = computed(() => props.sections.length ? shownSections.value.flatMap((section) => section.items.map((item) => ({ ...item, group: section.label }))) : visibleItems.value)
-const reportsCard = computed(() => visibleItems.value.find((item) => item.key === "reports"))
+const reportsCard = computed(() => searchCards.value.find((item) => item.key === "reports" || item.key === props.reportsCardKey))
 const searchReports = computed(() => reportsCard.value ? props.reports : [])
-if (reportCards) watchEffect(() => reportCards(props.loading ? [] : sidebarCards.value))
+if (reportCards) watchEffect(() => reportCards(props.loading ? [] : searchCards.value))
 const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-workspace-title`)
 </script>
 
