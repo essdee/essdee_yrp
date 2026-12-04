@@ -1,9 +1,10 @@
+import { fabricBillWorkspace } from "../fabric-bill/fabricBillViews.js"
 import { bulkWorkOrderWorkspace, documentWorkspaces } from "../fabric-store/storeWorkspaces.js"
 import { MERCH_ROUTES } from "./merchRoutes.js"
 
 export { MERCH_ROUTES }
 
-export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "cutting_plans", "process_costs", "po_material_requests", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
+export const MERCH_SECTION_ORDER = ["lots", "item_production_details", "production_orders", "work_orders", "delivery_challans", "goods_received_notes", "bulk_work_orders", "fabric_bills", "cutting_plans", "process_costs", "po_material_requests", "bill_tracking", "purchase_invoices", "suppliers", "laysheet_grammage_approvals", "reports"]
 
 export const IPD_LIST_PATH = "/merch/item-production-details"
 
@@ -40,6 +41,7 @@ export function merchLauncherItems() {
 			to: "/merch/work-orders",
 		},
 		bulkWorkOrderWorkspace("/merch"),
+		fabricBillWorkspace("/merch"),
 		{
 			key: "cutting_plans",
 			label: "Cutting Plan",

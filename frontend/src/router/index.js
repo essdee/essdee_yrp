@@ -148,6 +148,24 @@ function bulkWorkOrderPages(listPath, backLabel) {
 		{ path: `${listPath}/:bulkWorkOrderId`, name: routeNames.view, component: BulkWorkOrderEditorPage, props },
 	]
 }
+const FabricBills = () => import("../departments/fabric-bill/FabricBills.vue")
+const FabricBillPage = () => import("../departments/fabric-bill/FabricBillPage.vue")
+/** Shared read-only Fabric Bill list and page of department `key`; one without its own Work Orders workspace gets Work Order pages under its bills. */
+function fabricBillPages(key, listPath, ownsWorkOrders = false) {
+	const names = { list: `${key}-fabric-bills`, view: `${key}-fabric-bill`, workOrder: `${key}-fabric-bill-work-order` }
+	const props = (route) => ({ fabricBillId: String(route.params.fabricBillId || ""), departmentKey: key })
+	const editor = { backTo: listPath, backLabel: "Fabric Bills", listRouteName: names.list, viewRouteName: names.workOrder }
+	const workOrderPages = [
+		{ path: `${listPath}/work-orders/new`, name: `${names.workOrder}-new`, component: FabricWorkOrderEditorPage, props: editor },
+		{ path: `${listPath}/work-orders/:workOrderId/edit`, name: `${names.workOrder}-edit`, component: FabricWorkOrderEditorPage, props: editor },
+		{ path: `${listPath}/work-orders/:workOrderId`, name: names.workOrder, component: FabricWorkOrder, props: { backTo: listPath, backLabel: "Fabric Bills", viewRouteName: names.workOrder, newRouteName: `${names.workOrder}-new`, editRouteName: `${names.workOrder}-edit` } },
+	]
+	return [
+		{ path: listPath, name: names.list, component: FabricBills, props: { departmentKey: key } },
+		...(ownsWorkOrders ? workOrderPages : []),
+		{ path: `${listPath}/:fabricBillId`, name: names.view, component: FabricBillPage, props },
+	]
+}
 const WO_ASSIGNMENT_PATH = "/merch-pd/work-order-assignments"
 /** Merch PD Work Order Assignment pages, with the Work Order and Bulk Work Order pages they create kept inside Merch PD. */
 function workOrderAssignmentPages() {
@@ -195,6 +213,9 @@ function departmentDocumentRoutes(prefix, storeName, listPaths, { pages = true, 
 
 const routes = [
 	...bulkWorkOrderPages("/merch/bulk-work-orders", "Merch"),
+	...fabricBillPages("merch", "/merch/fabric-bills"),
+	...fabricBillPages("purchase", "/purchase/fabric-bills", true),
+	...fabricBillPages("fabric-store", "/fabric-store/fabric-bills"),
 	{
 		path: "/quality/work-orders", name: "quality-work-orders", component: FabricStoreSection,
 		props: { section: "work_orders", storeName: "Quality", basePath: "/quality", workOrderViewRouteName: "quality-work-order" },

@@ -28,6 +28,7 @@ MRP_SCHEMA_ROLES = (
 	"Brand QA User",
 	"CAD User",
 	"Cutting User",
+	"Fabric User",
 	"Finishing User",
 	"Folding Lot Manager",
 	"HR Manager",

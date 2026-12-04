@@ -65,6 +65,8 @@ STOCK_OPERATION_DOCTYPES = {
 	"lot_transfer": "SD YRP Lot Transfer",
 }
 
+FABRIC_BILL_DOCTYPE = "SD YRP Fabric Bill"
+
 RELATED_DOCUMENT_DOCTYPES = {
 	"delivery_challan": "YRP Delivery Challan",
 	"goods_received_note": "YRP Goods Received Note",
@@ -1527,6 +1529,15 @@ def get_capabilities() -> dict:
 	stock_transfers = get_stock_transfers_section()
 	if stock_transfers:
 		sections["stock_transfers"] = stock_transfers
+
+	# /web shows Fabric Bills read-only; the Fabric User creates them in /partner.
+	if frappe.has_permission(FABRIC_BILL_DOCTYPE, ptype="read"):
+		sections["fabric_bills"] = {
+			"doctype": FABRIC_BILL_DOCTYPE,
+			"label": _("Fabric Bills"),
+			"can_read": True,
+			"can_create": False,
+		}
 
 	reports = {}
 	if can_run_report("YRP Stock Balance"):

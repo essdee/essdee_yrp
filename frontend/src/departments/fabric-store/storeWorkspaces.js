@@ -1,4 +1,6 @@
-export const FABRIC_STORE_WORKSPACE_KEYS = ["work_orders", "delivery_challans", "goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "reports"]
+import { fabricBillWorkspace } from "../fabric-bill/fabricBillViews.js"
+
+export const FABRIC_STORE_WORKSPACE_KEYS = ["work_orders", "fabric_bills", "delivery_challans", "goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "reports"]
 export const ACCESSORY_STORE_WORKSPACE_KEYS = ["work_orders", "delivery_challans", "goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "excel_stickers", "reports"]
 
 /** Delivery Challan and GRN launcher cards for a department with Work Orders under `basePath`. */
@@ -18,6 +20,7 @@ export function bulkWorkOrderWorkspace(basePath) {
 export function storeWorkspaces(basePath, reportKeys = ["stock_balance"]) {
 	return [
 		{ key: "work_orders", label: "Work Orders", description: "Review production requirements, deliveries and receipts.", icon: "pi pi-briefcase", to: `${basePath}/work-orders` },
+		fabricBillWorkspace(basePath),
 		...documentWorkspaces(basePath),
 		{ key: "purchase_orders", label: "Purchase Orders", description: "Review purchase quantities and create Goods Received Notes.", icon: "pi pi-shopping-cart", to: `${basePath}/purchase-orders` },
 		{ key: "stock_transfers", label: "Stock Transfers", description: "Create and review store stock movements and reconciliations.", icon: "pi pi-arrow-right-arrow-left", to: `${basePath}/stock-transfers` },

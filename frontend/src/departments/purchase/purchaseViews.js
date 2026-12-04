@@ -3,7 +3,7 @@ import { PURCHASE_ROUTES } from "./purchaseRoutes.js"
 
 export { PURCHASE_ROUTES }
 
-export const PURCHASE_STORE_WORKSPACE_KEYS = ["goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"]
+export const PURCHASE_STORE_WORKSPACE_KEYS = ["fabric_bills", "goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"]
 export const PURCHASE_REPORT_KEYS = ["stock_balance", "purchase_order_itemwise", "lot_cut_quantity"]
 
 export function purchaseLauncherItems() {
