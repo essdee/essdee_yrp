@@ -309,8 +309,9 @@ def get_cloth_program_print_data(lot):
 def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 	"""Cloth Program print/popup matrix for ``program_rows`` split by fabric type."""
 	from essdee_yrp.api.cloth_program import _program_final_route
-	from essdee_yrp.fabric_program import split_program_weight
+	from essdee_yrp.fabric_program import get_program_addition_cells, split_program_weight
 
+	edited = get_program_addition_cells(lot_doc)
 	grouped = OrderedDict()
 	for row in program_rows:
 		cloth = grouped.setdefault(
@@ -341,6 +342,16 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"routes": OrderedDict(),
 					"colour_totals": {colour: 0 for colour in colours},
 					"additions": {colour: 0 for colour in colours},
+					"edited_colours": [
+						colour
+						for colour in colours
+						if (
+							cloth["cloth_item"],
+							row["fabric_type"],
+							None if colour == "No Colour" else colour,
+						)
+						in edited
+					],
 				},
 			)
 			route = fabric["routes"].setdefault(
@@ -349,10 +360,12 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"fabric_type": row["fabric_type"],
 					"dia": row["dia"],
 					"weights": {colour: 0 for colour in colours},
+					"additions": {},
 					"total": 0,
 				},
 			)
 			route["weights"][row["colour"]] += row["weight"]
+			route["additions"][row["colour"]] = route["additions"].get(row["colour"], 0) + row["addition"]
 			route["total"] += row["weight"]
 			fabric["colour_totals"][row["colour"]] += row["weight"]
 			fabric["additions"][row["colour"]] += row["addition"]
