@@ -235,7 +235,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 				patch("essdee_yrp.fabric_grn._calculate_saved_work_order_inputs", return_value=saved),
 				patch("essdee_yrp.fabric_grn._calculate_consumed_rows", return_value=legacy_rows),
 				patch("essdee_yrp.fabric_grn._align_cloth_input_rounding", side_effect=lambda rows, *_args, **_kwargs: rows),
-				patch("essdee_yrp.fabric_grn._allocate_to_work_order_deliverables", side_effect=lambda rows, *_args: rows),
+				patch("essdee_yrp.fabric_grn._allocate_to_work_order_deliverables", side_effect=lambda rows, *_args, **_kwargs: rows),
 				patch("essdee_yrp.api.work_order._step_kind", return_value="knitting"),
 			):
 				return calculate_consumption_plan(grn, work_order)
