@@ -285,6 +285,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 		frm.set_query("to_dia", "compacting_dia_details", () => ({ filters: { attribute_name: essdee_yrp.get_dia_attribute() } }));
 		frm.set_query("colour", "colour_yarn_recipes", () => ({ filters: { attribute_name: essdee_yrp.get_colour_attribute() } }));
 		frm.set_query("yarn_colour", "colour_yarn_recipes", () => ({ filters: { attribute_name: essdee_yrp.get_colour_attribute() } }));
+		frm.set_query("cloth", "cloth_detail", () => ({ filters: { is_cloth_item: 1, disabled: 0 } }));
 		frm.set_query("cloth_item", "colour_yarn_recipes", () => {
 			const cloths = frm.doc.is_cloth_item
 				? [frm.doc.item]

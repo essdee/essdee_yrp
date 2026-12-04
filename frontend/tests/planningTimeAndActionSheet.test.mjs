@@ -31,6 +31,18 @@ test("each action gets planned, rescheduled, actual and diff columns between the
 	assert.equal(columns.find((column) => column.key === "CUTTING::actual").group, "CUTTING")
 })
 
+test("Finishing GRN Qty sits before Ironing and Packing and Dispatched Qty before Dispatch, as plain numbers", () => {
+	const all = keys(getSheetColumns([{ action: "SEWING" }, { action: "IRONNING  AND PACKING" }, { action: "DISPATCH" }]))
+	assert.equal(all.indexOf("finishing_grn_qty"), all.indexOf("IRONNING  AND PACKING::planned") - 1)
+	assert.equal(all.indexOf("dispatched_qty"), all.indexOf("DISPATCH::planned") - 1)
+	assert.ok(all.indexOf("finishing_grn_qty") > all.indexOf("SEWING::diff"))
+	assert.ok(!keys(columns).includes("finishing_grn_qty") && !keys(columns).includes("dispatched_qty"))
+	const column = getSheetColumns([{ action: "DISPATCH" }]).find((entry) => entry.key === "dispatched_qty")
+	assert.equal(column.kind, "number")
+	assert.equal(cellText(column, { dispatched_qty: 15915 }), "15,915")
+	assert.equal(cellText(column, { dispatched_qty: null }), "")
+})
+
 test("default layout hides the optional columns and freezes nothing", () => {
 	const shown = visibleKeys(emptySheetLayout())
 	assert.ok(shown.includes("lot") && shown.includes("CUTTING::actual"))

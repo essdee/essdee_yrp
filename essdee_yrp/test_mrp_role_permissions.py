@@ -7,6 +7,7 @@ from essdee_yrp.mrp_role_permissions import (
 	MRP_REPORT_ROLES,
 	MRP_ROLE_GRANTS,
 	MRP_ROLE_REVOKES,
+	PERMLEVEL_ROLE_GRANTS,
 	PROCESS_COST_WORKFLOW,
 	WORKFLOW_ROLE_MAP,
 	ensure_mrp_role_permissions,
@@ -36,6 +37,25 @@ class TestMrpRolePermissions(IntegrationTestCase):
 	def test_store_user_keeps_stock_user_rows_on_converted_doctypes(self):
 		self.assertTrue(self.role_permissions("YRP Delivery Challan", "Stock User").get("submit"))
 		self.assertTrue(self.role_permissions("YRP Goods Received Note", "Stock User").get("submit"))
+
+	def test_permlevel_grants_reach_their_level(self):
+		for doctype, levels in PERMLEVEL_ROLE_GRANTS.items():
+			frappe.clear_cache(doctype=doctype)
+			for permlevel, grants in levels.items():
+				for role, permission_types in grants.items():
+					rows = [
+						row
+						for row in frappe.get_meta(doctype).permissions
+						if row.role == role and row.permlevel == permlevel
+					]
+					for ptype in permission_types:
+						with self.subTest(doctype=doctype, role=role, permlevel=permlevel, ptype=ptype):
+							self.assertTrue(any(row.get(ptype) for row in rows))
+
+	def test_accounts_user_can_write_do_not_submit_invoice(self):
+		field = frappe.get_meta("YRP Purchase Invoice").get_field("do_not_submit_invoice")
+		self.assertEqual(field.permlevel, 1)
+		self.assertIn("Accounts User", PERMLEVEL_ROLE_GRANTS["YRP Purchase Invoice"][field.permlevel])
 
 	def test_purchase_roles_lose_rights_production_never_gave(self):
 		for doctype, roles in MRP_ROLE_REVOKES.items():
