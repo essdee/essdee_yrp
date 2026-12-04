@@ -6,6 +6,9 @@
 			:title="title"
 			:eyebrow="eyebrow"
 			:sections="sections"
+			:reports="reports"
+			:reports-card-key="departmentKey && `${departmentKey}:reports`"
+			:report-query-key="reportQueryKey"
 			:loading="loading"
 			empty-text="No permitted workspaces in this layout"
 			:skeleton-count="cardCount"
@@ -20,6 +23,7 @@ import { getDepartmentCapabilities } from "../../api/departmentSearch.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
+import { DEPARTMENT_CARD_SOURCES } from "../search/departmentCards.js"
 import { getReadableSections, getWorkspaceView } from "./workspaceSections.js"
 
 /** `departmentKey` is set for an overridden department landing; without it this is the user's /workspace home. */
@@ -31,12 +35,18 @@ const cardCount = Math.max(1, view.sections.reduce((count, section) => count + s
 const loading = ref(true)
 const loadError = ref("")
 const sections = ref([])
+const reports = ref([])
+const reportQueryKey = ref("report")
 
 async function load() {
 	loading.value = true
 	loadError.value = ""
 	try {
-		sections.value = await getReadableSections(view.sections, await getDepartmentCapabilities() || {})
+		const all = await getDepartmentCapabilities() || {}
+		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all) : null
+		sections.value = await getReadableSections(view.sections, all)
+		reports.value = source?.reports || []
+		reportQueryKey.value = source?.reportQueryKey || "report"
 	} catch (reason) {
 		sections.value = []
 		loadError.value = reason?.message || "Unable to load your workspace."
