@@ -99,8 +99,8 @@ export const departments = [
 		shortLabel: "MD",
 		path: "/merch-pd",
 		combines: ["merch", "purchase", "pd"],
-		combinedSections: ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests"],
-		sections: { lots: "lots", po_material_requests: "po-material-requests" },
+		combinedSections: ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests", "work_order_assignments"],
+		sections: { lots: "lots", po_material_requests: "po-material-requests", work_order_assignments: "work-order-assignments" },
 		component: landing("merch-pd", () => import("./MerchPd.vue")),
 	},
 	{

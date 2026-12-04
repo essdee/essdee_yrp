@@ -65,7 +65,12 @@ export const DEPARTMENT_RECORD_ROUTES = {
 	"/merch-pd/lots": { ...MERCH_RECORD_ROUTES, "SD YRP Lot": lotRoute("/merch-pd"), "SD YRP PO Material Request": (name) => `/web/merch-pd/po-material-requests/${encodeURIComponent(name)}` },
 	"/merch-purchase/lots": { ...MERCH_RECORD_ROUTES, "SD YRP Lot": lotRoute("/merch-purchase"), "SD YRP PO Material Request": (name) => `/web/merch-purchase/po-material-requests/${encodeURIComponent(name)}` },
 	"/merch-purchase": { "SD YRP PO Material Request": (name) => `/web/merch-purchase/po-material-requests/${encodeURIComponent(name)}` },
-	"/merch-pd": { "SD YRP PO Material Request": (name) => `/web/merch-pd/po-material-requests/${encodeURIComponent(name)}` },
+	"/merch-pd": {
+		"SD YRP PO Material Request": (name) => `/web/merch-pd/po-material-requests/${encodeURIComponent(name)}`,
+		"SD YRP Work Order Assignment": (name) => `/web/merch-pd/work-order-assignments/${encodeURIComponent(name)}`,
+		"YRP Work Order": (name) => `/web/merch-pd/work-order-assignments/work-orders/${encodeURIComponent(name)}`,
+		"SD YRP Bulk Work Order": (name) => `/web/merch-pd/work-order-assignments/bulk-work-orders/${encodeURIComponent(name)}`,
+	},
 	"/accounts/lots": { ...MERCH_RECORD_ROUTES, "SD YRP Lot": lotRoute("/accounts") },
 	"/quality/lots": { ...PLANNING_RECORD_ROUTES, "SD YRP Lot": lotRoute("/quality") },
 	"/accounts": {
