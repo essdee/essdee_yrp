@@ -10,8 +10,7 @@
 					<button v-for="row in grid.fabrics" :key="row.item" type="button" role="tab" :aria-selected="row.item === fabric.item" :class="{ 'is-on': row.item === fabric.item }" @click="active = row.item">{{ row.item }}<span v-if="picks[row.item]?.size" class="woa-seg__count">{{ picks[row.item].size }}</span></button>
 				</div>
 				<div class="woa-rate">
-					<label class="woa-rate__field"><span class="erp-field-label">Rate</span><InputNumber :model-value="rates[fabric.item] ?? null" :min-fraction-digits="0" :max-fraction-digits="3" :min="0" placeholder="Rate" aria-label="Rate" @update:model-value="setRate" /></label>
-					<span class="woa-muted woa-rate__hint">{{ rateHint }}</span>
+					<label class="woa-rate__field"><span class="erp-field-label">Rate *</span><InputNumber :model-value="rates[fabric.item] ?? null" :min-fraction-digits="0" :max-fraction-digits="3" :min="0" placeholder="Rate" aria-label="Rate" :invalid="showRateError" @update:model-value="setRate" /><small v-if="showRateError" class="woa-rate__error">Rate is required</small></label>
 				</div>
 				<p v-if="!fabric.cells.some((cell) => cell.remaining > 0)" class="woa-muted">{{ fabric.item }} has no quantity left for {{ processName }}.</p>
 				<div v-if="fabric.cells.some((cell) => cell.remaining > 0)" class="woa-grid-wrap">
@@ -40,7 +39,7 @@
 		<template #footer>
 			<span class="woa-sel-sum">{{ totals.count }} cell{{ totals.count === 1 ? "" : "s" }} · {{ formatQuantity(totals.quantity, grid?.uom || uom) }}</span>
 			<Button label="Cancel" severity="secondary" text @click="emit('update:visible', false)" />
-			<Button label="Assign" icon="pi pi-check" :disabled="!grid || (!totals.count && !editing)" @click="assign" />
+			<Button label="Assign" icon="pi pi-check" :disabled="!grid || (!totals.count && !editing)" :class="{ 'woa-assign--blocked': missing.length }" :aria-disabled="missing.length > 0" @click="assign" />
 		</template>
 	</Dialog>
 </template>
@@ -54,7 +53,7 @@ import Skeleton from "primevue/skeleton"
 import { computed, ref, watch } from "vue"
 import { getWoAssignmentLotGrid } from "../../../api/woAssignment.js"
 import LinkField from "../../../components/common/LinkField.vue"
-import { formatQuantity, lotRowsFromPicks, picksFromLots, ratesFromLots, selectionTotals, setCellQuantity, toggleCells } from "./woAssignmentViews.js"
+import { formatQuantity, lotRowsFromPicks, missingRates, picksFromLots, ratesFromLots, selectionTotals, setCellQuantity, toggleCells } from "./woAssignmentViews.js"
 
 const props = defineProps({
 	visible: Boolean,
@@ -79,13 +78,9 @@ let sequence = 0
 const fabric = computed(() => grid.value?.fabrics.find((row) => row.item === active.value) || null)
 const cells = computed(() => Object.fromEntries((fabric.value?.cells || []).map((cell) => [`${cell.row}|${cell.col}`, cell])))
 const totals = computed(() => selectionTotals(grid.value?.fabrics || [], picks.value))
-const rateHint = computed(() => {
-	if (!fabric.value) return ""
-	if (!fabric.value.process_cost) return "No Process Cost yet; a rate creates one for this Lot."
-	if (fabric.value.priced_by && rates.value[fabric.value.item] == null) return `${fabric.value.process_cost} is priced per ${fabric.value.priced_by}; enter a rate to set one flat rate for this Lot.`
-	const changed = rates.value[fabric.value.item] != null && Number(rates.value[fabric.value.item]) !== Number(fabric.value.rate)
-	return changed ? `Changed from ${fabric.value.process_cost}; a Process Cost for this Lot is created with the Work Order.` : `From ${fabric.value.process_cost}`
-})
+const missing = computed(() => missingRates(grid.value?.fabrics || [], picks.value, rates.value))
+const rateTried = ref(false)
+const showRateError = computed(() => rateTried.value && missing.value.includes(fabric.value?.item))
 const editing = computed(() => Boolean(lot.value) && props.lots.some((row) => row.lot === lot.value))
 
 watch(() => props.visible, (visible) => {
@@ -95,7 +90,7 @@ watch(() => props.visible, (visible) => {
 	if (props.initialLot) pick(props.initialLot)
 })
 
-function clear() { sequence += 1; lot.value = ""; grid.value = null; picks.value = {}; rates.value = {}; active.value = ""; error.value = ""; loading.value = false }
+function clear() { sequence += 1; lot.value = ""; grid.value = null; picks.value = {}; rates.value = {}; rateTried.value = false; active.value = ""; error.value = ""; loading.value = false }
 async function pick(name) {
 	if (!name) return clear()
 	const current = ++sequence
@@ -117,6 +112,7 @@ function toggle(group) { picks.value = { ...picks.value, [fabric.value.item]: to
 function typeQuantity(cell, value) { picks.value = { ...picks.value, [fabric.value.item]: setCellQuantity(picks.value[fabric.value.item] || new Map(), cell, value) } }
 function setRate(value) { rates.value = { ...rates.value, [fabric.value.item]: value } }
 function assign() {
+	if (missing.value.length) { rateTried.value = true; active.value = missing.value[0]; return }
 	emit("assign", { lot: lot.value, lotItem: grid.value.lot_item, rows: lotRowsFromPicks(lot.value, grid.value.fabrics, picks.value, rates.value), fabrics: grid.value.fabrics })
 	emit("update:visible", false)
 }
@@ -144,7 +140,8 @@ function assign() {
 .woa-cell:not(.is-on) .woa-qty { color: var(--erp-text-muted); }
 .woa-rate { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
 .woa-rate__field { display: grid; gap: 6px; max-width: 200px; }
-.woa-rate__hint { font-size: var(--erp-font-size-caption); padding-bottom: 8px; }
+.woa-rate__error { color: var(--erp-danger, #c0392b); font-size: var(--erp-font-size-caption); }
+.woa-assign--blocked { opacity: 0.55; }
 .woa-cell.is-on { border-color: var(--erp-accent-border, var(--erp-accent)); background: var(--erp-accent-soft); color: var(--erp-accent-ink, var(--erp-accent)); font-weight: 600; }
 .woa-cell--na { border-style: dashed; background: none; cursor: default; }
 .woa-cell--taken { background: var(--erp-surface-muted); color: var(--erp-text-subtle, var(--erp-text-muted)); cursor: not-allowed; font-size: var(--erp-font-size-caption); }

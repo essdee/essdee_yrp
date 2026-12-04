@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { assignmentActions, cellSummary, isCellAvailable, isClosable, lotRowsFromPicks, picksFromLots, ratesFromLots, setCellQuantity, rowsForTab, selectionTotals, tabCounts, toggleCells, WO_ASSIGNMENT_ROUTES } from "../src/departments/merch-pd/wo-assignment/woAssignmentViews.js"
+import { assignmentActions, cellSummary, isCellAvailable, isClosable, lotRowsFromPicks, missingRates, picksFromLots, ratesFromLots, setCellQuantity, rowsForTab, selectionTotals, tabCounts, toggleCells, WO_ASSIGNMENT_ROUTES } from "../src/departments/merch-pd/wo-assignment/woAssignmentViews.js"
 
 const cell = (row, col, remaining, extra = {}) => ({ key: `${row}|${col}`, row, col, colour: row, dia: col, remaining, program: remaining || 10, taken: false, ...extra })
 const fabric = { item: "30's OE Cloth", production_detail: "OE-2", cols: ["20 Dia", "24 Dia"], rows: ["Navy", "Black"], uom: "Kg",
@@ -91,4 +91,13 @@ test("routes live under Merch PD so a Merch PD layout lock keeps Work Orders rea
 	assert.equal(WO_ASSIGNMENT_ROUTES.listPath, "/merch-pd/work-order-assignments")
 	assert.equal(WO_ASSIGNMENT_ROUTES.workOrderPath("WO-1"), "/merch-pd/work-order-assignments/work-orders/WO-1")
 	assert.equal(WO_ASSIGNMENT_ROUTES.bulkWorkOrderPath("BWO 1"), "/merch-pd/work-order-assignments/bulk-work-orders/BWO%201")
+})
+
+test("every cloth with ticked cells needs a rate above 0 before Assign; a prefilled rate counts", () => {
+	const other = { item: "Other", production_detail: "O-1", cells: [] }
+	const picks = { [fabric.item]: new Map([["Navy|20 Dia", 10]]), Other: new Map() }
+	assert.deepEqual(missingRates([fabric, other], picks, {}), [fabric.item])
+	assert.deepEqual(missingRates([fabric, other], picks, { [fabric.item]: 0 }), [fabric.item])
+	assert.deepEqual(missingRates([fabric, other], picks, { [fabric.item]: 5 }), [])
+	assert.deepEqual(missingRates([fabric, other], { [fabric.item]: new Map() }, {}), [], "a cloth with no ticks needs no rate")
 })

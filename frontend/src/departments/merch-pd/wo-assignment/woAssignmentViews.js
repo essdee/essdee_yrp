@@ -60,6 +60,9 @@ export function picksFromLots(lots, lot) {
 	return Object.fromEntries(lots.filter((row) => row.lot === lot).map((row) => [row.item, new Map(row.cells.map((cell) => [cell.key || cellKey(cell), quantity(cell.quantity)]))]))
 }
 
+/** Cloths with ticked cells but no rate above 0; Assign waits for them. */
+export const missingRates = (fabrics, picks, rates) => fabrics.filter((fabric) => picks[fabric.item]?.size && !(Number(rates[fabric.item]) > 0)).map((fabric) => fabric.item)
+
 /** Each cloth's rate: the one already on the lot row, else the Process Cost rate the grid prefilled. */
 export function ratesFromLots(lots, lot, fabrics) {
 	const saved = Object.fromEntries(lots.filter((row) => row.lot === lot && Number(row.rate) > 0).map((row) => [row.item, row.rate]))

@@ -16,6 +16,8 @@ class SDYRPWorkOrderAssignment(Document):
 		self.set_lot_rows()
 		for line in self.lots:
 			self.set_line_cells(line)
+			if flt(line.rate) <= 0:
+				frappe.throw(_("Lot {0} ({1}): enter a Rate.").format(line.lot, line.item))
 			line.line_status = grid.OPEN
 		self.total_quantity = flt(sum(flt(line.quantity) for line in self.lots), 3)
 		self.status = get_status(self)
