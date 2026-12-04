@@ -5,6 +5,7 @@ from frappe import _
 
 from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
+from essdee_yrp.time_and_action.lot_progress import LotProgress
 from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
 
 DETAIL = "SD YRP Time and Action Detail"
@@ -58,14 +59,27 @@ def get_time_and_action_sheet(
 	records = get_sheet_query(masters, status, search, season).run(as_dict=True)
 	payload = group_sheet_rows(records)
 	queue_starts = get_queue_starts()
-	cut_quantities = get_lot_cut_quantities({row["lot"] for row in payload["rows"] if row["against"] == LOT})
+	lots = {row["lot"] for row in payload["rows"] if row["against"] == LOT}
+	cut_quantities = get_lot_cut_quantities(lots)
+	progress = LotProgress(lots)
 	for row in payload["rows"]:
 		row["is_cutting_start"] = row["name"] in queue_starts
-		row["cutting_qty"] = cut_quantities.get(row["lot"], 0) if row["against"] == LOT else None
+		row["cutting_qty"] = row["finishing_grn_qty"] = row["dispatched_qty"] = None
+		if row["against"] == LOT:
+			add_lot_progress(row, progress, cut_quantities)
 	return {
 		**payload,
 		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write")),
 	}
+
+
+def add_lot_progress(row: dict, progress: LotProgress, cut_quantities: dict) -> None:
+	"""Cut, Finishing Plan GRN and dispatched pieces of a Lot row, and its quantity-based status."""
+	lot = row["lot"]
+	row["cutting_qty"] = cut_quantities.get(lot, 0)
+	row["finishing_grn_qty"] = progress.packed_pieces.get(lot, 0)
+	row["dispatched_qty"] = progress.dispatched_pieces.get(lot, 0)
+	row["stage"] = progress.get_status(lot, row["steps"], row["stage"])
 
 
 def get_sheet_query(masters=None, status=None, search=None, season=None):
@@ -164,8 +178,11 @@ def get_completed_lots(lots) -> set[str]:
 def get_lot_stages(lots) -> dict[str, str]:
 	"""{lot: sheet Status} of each Lot's non-Frozen T&A, an In Progress one first; Lots without a T&A are left out."""
 	stages = {}
-	for owner in sorted(get_lot_steps(lots), key=lambda owner: owner.status != "In Progress"):
-		stages.setdefault(owner.lot, get_stage(owner.steps))
+	owners = get_lot_steps(lots)
+	progress = LotProgress(owner.lot for owner in owners)
+	for owner in sorted(owners, key=lambda owner: owner.status != "In Progress"):
+		if owner.lot not in stages:
+			stages[owner.lot] = progress.get_status(owner.lot, owner.steps, get_stage(owner.steps))
 	return stages
 
 
