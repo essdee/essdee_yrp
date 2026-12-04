@@ -82,7 +82,7 @@ import EntryGrid from "../../../../components/common/EntryGrid.vue"
 import IpdSection from "../IpdSection.vue"
 import { IPD_EDITOR_KEY } from "../useIpdEditor.js"
 import { clothNames } from "./attributeValues.js"
-import { clothDetailChanges, duplicateClothNames } from "./clothRename.js"
+import { CLOTH_COLUMNS, clothDetailChanges, duplicateClothNames } from "./clothRename.js"
 import { choiceList, itemsFromModel, itemsGrid, removeTableRow, tableFromModel, tableGrid, toggleChoice } from "./garmentGrids.js"
 import IpdChoiceChips from "./IpdChoiceChips.vue"
 import IpdFields from "./IpdFields.vue"
@@ -94,12 +94,6 @@ import "./sections.css"
 const CUTTING_CARRY = ["Dia", "Weight", "Required GSM"]
 const CLOTH_CARRY = ["Cloth"]
 const CLOTH_FIELDS = ["name1", "cloth", "required_gsm", "is_bom_item"]
-const CLOTH_COLUMNS = [
-	{ key: "name1", label: "Name", type: "text" },
-	{ key: "cloth", label: "Cloth", type: "link", fieldtype: "Link", link_doctype: "Item", doctype: "Item" },
-	{ key: "required_gsm", label: "Required GSM", type: "number", min: 0 },
-	{ key: "is_bom_item", label: "Is BOM Item", type: "check" },
-]
 
 const props = defineProps({
 	part: { type: String, required: true },
