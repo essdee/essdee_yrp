@@ -123,7 +123,7 @@ def apply_goods_received_note(grn, *, cancelled):
 
 	apply_auto_fp_status(finishing_doc)
 	finishing_doc.save(ignore_permissions=True)
-	apply_finishing_plan(finishing_doc)
+	apply_finishing_plan(finishing_doc, grn.posting_date if cancelled else None)
 
 
 def _update_packing_receipt(finishing_doc, grn, *, cancelled):

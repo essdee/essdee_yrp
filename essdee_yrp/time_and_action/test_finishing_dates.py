@@ -5,6 +5,7 @@ from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.finishing_dates import (
 	DISPATCH_ACTION,
 	apply_finishing_plan,
+	get_packed_pieces,
 	get_threshold_date,
 )
 from essdee_yrp.time_and_action.test_rules import save_actuals, set_window
@@ -57,6 +58,7 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 		)
 		doc.name = f"TA-TEST-GRN-{frappe.generate_hash(length=8)}"
 		doc.db_insert()
+		return doc.name
 
 	def plan(self, dispatches, packed_boxes=10):
 		"""`dispatches`: [(posting_date, pieces) or (posting_date, pieces, cancelled)]; 10 pieces a box."""
@@ -76,8 +78,8 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 			)
 		return doc
 
-	def apply(self, dispatches, packed_boxes=10):
-		apply_finishing_plan(self.plan(dispatches, packed_boxes))
+	def apply(self, dispatches, packed_boxes=10, cancelled_on=None):
+		apply_finishing_plan(self.plan(dispatches, packed_boxes), cancelled_on)
 		return self.actual_dates()
 
 	def actual_dates(self):
@@ -103,18 +105,83 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 		dates = self.apply([("2026-11-06", 80), ("2026-11-07", 9), ("2026-11-09", 1)], packed_boxes=10)
 		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-09")
 		dates = self.apply([("2026-11-06", 80), ("2026-11-07", 9), ("2026-11-09", 1)], packed_boxes=9)
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-09", "a later recompute keeps the first date")
+		dates = self.apply(
+			[("2026-11-06", 80), ("2026-11-07", 9), ("2026-11-09", 1, 1), ("2026-11-10", 1)],
+			packed_boxes=9,
+			cancelled_on="2026-11-09",
+		)
 		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-07")
 
 	def test_cancel_moves_to_the_next_qualifying_dispatch_then_clears(self):
 		self.add_packing_grn("2026-11-03")
 		self.apply([("2026-11-06", 92), ("2026-11-09", 5)])
 		self.assertEqual(self.actual_dates()[DISPATCH_ACTION], "2026-11-06")
-		dates = self.apply([("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5)])
+		dates = self.apply(
+			[("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5)], cancelled_on="2026-11-06"
+		)
 		self.assertEqual(dates[PACKING], "2026-11-03")
 		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-09")
-		dates = self.apply([("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5, 1)])
+		dates = self.apply(
+			[("2026-11-06", 92, 1), ("2026-11-07", 88), ("2026-11-09", 5, 1)], cancelled_on="2026-11-09"
+		)
 		self.assertIsNone(dates[PACKING])
 		self.assertIsNone(dates[DISPATCH_ACTION])
+
+	def test_later_grn_and_dispatch_keep_the_dates_and_update_the_quantity(self):
+		self.add_packing_grn("2026-12-02")
+		dates = self.apply([("2026-12-02", 90)], packed_boxes=9)
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-12-02", "2026-12-02"))
+		self.add_packing_grn("2026-12-04")
+		dates = self.apply([("2026-12-02", 90), ("2026-12-04", 6)], packed_boxes=10)
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-12-02", "2026-12-02"))
+		self.assertEqual(get_packed_pieces(self.plan([], packed_boxes=10)), 100)
+
+	def test_more_packed_pieces_do_not_move_or_clear_the_dispatch_date(self):
+		self.add_packing_grn("2026-12-02")
+		save_actuals(self.name, {PACKING: "2026-12-02"})
+		self.assertEqual(self.apply([("2026-12-02", 81)], packed_boxes=9)[DISPATCH_ACTION], "2026-12-02")
+		self.add_packing_grn("2026-12-03")
+		self.assertEqual(self.apply([("2026-12-02", 81)], packed_boxes=10)[DISPATCH_ACTION], "2026-12-02")
+		dates = self.apply([("2026-12-02", 81), ("2026-12-04", 9)], packed_boxes=10)
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-12-02")
+
+	def test_cancelling_a_later_dispatch_keeps_the_date(self):
+		self.add_packing_grn("2026-12-02")
+		self.apply([("2026-12-02", 90)], packed_boxes=9)
+		self.add_packing_grn("2026-12-03")
+		dates = self.apply(
+			[("2026-12-02", 90), ("2026-12-04", 5, 1)], packed_boxes=11, cancelled_on="2026-12-04"
+		)
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-12-02", "2026-12-02"))
+
+	def test_cancelling_the_crossing_dispatch_recomputes_or_clears(self):
+		self.add_packing_grn("2026-12-02")
+		save_actuals(self.name, {PACKING: "2026-12-02"})
+		self.apply([("2026-12-02", 81), ("2026-12-03", 85)], packed_boxes=9)
+		dates = self.apply(
+			[("2026-12-02", 81, 1), ("2026-12-03", 85)], packed_boxes=9, cancelled_on="2026-12-02"
+		)
+		self.assertEqual(dates[DISPATCH_ACTION], "2026-12-03")
+		dates = self.apply(
+			[("2026-12-02", 81, 1), ("2026-12-03", 85, 1)], packed_boxes=9, cancelled_on="2026-12-03"
+		)
+		self.assertIsNone(dates[DISPATCH_ACTION])
+
+	def test_cancelling_the_packing_grn_recomputes_and_a_later_one_keeps(self):
+		self.add_packing_grn("2026-12-01")
+		crossing = self.add_packing_grn("2026-12-02")
+		later = self.add_packing_grn("2026-12-05")
+		dispatches = [("2026-12-04", 90)]
+		self.assertEqual(self.apply(dispatches, packed_boxes=20)[PACKING], "2026-12-02")
+		frappe.db.set_value("YRP Goods Received Note", later, "docstatus", 2)
+		self.assertEqual(
+			self.apply(dispatches, packed_boxes=20, cancelled_on="2026-12-05")[PACKING], "2026-12-02"
+		)
+		frappe.db.set_value("YRP Goods Received Note", crossing, "docstatus", 2)
+		self.assertEqual(
+			self.apply(dispatches, packed_boxes=20, cancelled_on="2026-12-02")[PACKING], "2026-12-01"
+		)
 
 	def test_manual_dispatch_date_is_untouched(self):
 		self.add_packing_grn("2026-11-03")
