@@ -157,8 +157,9 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def validate(self):
 		super().validate()
-		from essdee_yrp.fabric_grn import validate_actual_dia_rows
+		from essdee_yrp.fabric_grn import validate_actual_dia_rows, validate_dia_locked_receipt_rows
 
+		validate_dia_locked_receipt_rows(self)
 		validate_actual_dia_rows(self)
 		if self.docstatus == 0:
 			preview_consumed_materials(self)

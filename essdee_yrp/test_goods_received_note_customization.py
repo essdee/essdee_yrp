@@ -922,6 +922,32 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 			validate_actual_dia_rows(frappe._dict(against="YRP Work Order", against_id="WO-1", items=rows))
 		self.assertNotEqual(rows[0].row_index, rows[1].row_index)
 
+	def test_only_fabric_steps_after_knitting_lock_the_dia(self):
+		from essdee_yrp.fabric_grn import is_dia_locked_work_order
+
+		self.enterContext(patch.object(frappe, "get_cached_doc", return_value=frappe._dict()))
+		with patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "swap"}):
+			self.assertFalse(is_dia_locked_work_order(self.work_order))
+			self.work_order.process_name = "Dyeing"
+			self.assertTrue(is_dia_locked_work_order(self.work_order))
+		with patch("essdee_yrp.fabric_grn.get_fabric_step", return_value=None):
+			self.assertFalse(is_dia_locked_work_order(self.work_order))
+
+	def test_dia_locked_grn_rejects_split_and_new_dia_rows(self):
+		from essdee_yrp.fabric_grn import validate_dia_locked_receipt_rows
+
+		self.work_order.process_name = "Dyeing"
+		self.enterContext(patch.object(frappe, "get_cached_doc", return_value=self.work_order))
+		self.enterContext(patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "swap"}))
+		grn = frappe._dict(against="YRP Work Order", against_id="WO-1")
+		planned = frappe._dict(idx=1, ref_docname="REC-1", item_variant="Greige-14")
+		for extra in (frappe._dict(idx=2, ref_docname="REC-1", item_variant="Greige-14"), frappe._dict(idx=2, ref_docname="REC-1", item_variant="Greige-14.5")):
+			with self.subTest(extra=extra), self.assertRaisesRegex(frappe.ValidationError, "Row 2: Dia can be changed only in Knitting GRNs"):
+				validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned, extra]))
+		validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned]))
+		self.work_order.process_name = "Knitting"
+		validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned, frappe._dict(planned, idx=2)]))
+
 	def test_saved_actual_rows_have_pending_without_receipt_cap(self):
 		from essdee_yrp.fabric_grn import get_saved_actual_dia_rows
 

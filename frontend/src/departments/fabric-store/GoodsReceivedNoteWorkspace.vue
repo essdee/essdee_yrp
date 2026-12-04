@@ -172,7 +172,7 @@
 												<small><DocumentLink doctype="UOM" :name="secondaryUom(row, 'default')" :label="secondaryUom(row, 'default')" /></small>
 											</td>
 										</template>
-											<td class="goods-received-note-matrix__comments"><InputText v-model="row.comments" aria-label="Row comments" :disabled="!canEditMatrix" @update:model-value="markDirty" /><Button v-if="block.kind === 'items' && canEditDraft && !workspace.special_source?.read_only" label="Add split" size="small" severity="secondary" text @click="openSplit(section.group, row)" /></td><td class="erp-number goods-received-note-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
+											<td class="goods-received-note-matrix__comments"><InputText v-model="row.comments" aria-label="Row comments" :disabled="!canEditMatrix" @update:model-value="markDirty" /><Button v-if="block.kind === 'items' && canAddSplit" label="Add split" size="small" severity="secondary" text @click="openSplit(section.group, row)" /></td><td class="erp-number goods-received-note-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
 											<td class="erp-number goods-received-note-matrix__value">{{ formatMoney(rowValue(row)) }}</td>
 											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" /></td>
 										</tr>
@@ -310,7 +310,7 @@ import { getTableTotals } from "../../engine/stock/deliveryChallanTotals.js"
 import FabricDocumentWorkspace from "./FabricDocumentWorkspace.vue"
 import { useCollapsedStockGuard } from "./collapsedStock.js"
 import FabricStockOperationDialog from "./FabricStockOperationDialog.vue"
-import { addActualDia, canRemoveActualDia, changeActualDia, clearSavedRowIdentity, diaSiblings, prepareActualDiaGroups, receivableBalance, searchDias, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
+import { addActualDia, canAddReceiptSplit, canRemoveActualDia, changeActualDia, clearSavedRowIdentity, diaSiblings, prepareActualDiaGroups, receivableBalance, searchDias, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
 import { additionalGrnFieldState, additionalGrnSourceContext } from "./grnAdditional.js"
 import { autofillGoodsReceivedNoteLocation, GRN_LOCATION_AUTOFILL } from "./grnLocationAutofill.js"
 import { canEditLotForEntry, itemsNeedLotEditor, lotChoicesForEntry, lotNamesInOptions, unusedLotsForEntry } from "./grnLotOptions.js"
@@ -435,6 +435,7 @@ const removableSubRows = computed(() => itemGroups.value.flatMap((group) => (gro
 const subRowSelection = useRowSelection(removableSubRows)
 const canEditLots = computed(() => canEditDraft.value && form.against === "Purchase Order" && !form.is_return && itemsNeedLotEditor(itemGroups.value, workspace.value.lot_options, lotFieldname.value))
 const canEditMatrix = computed(() => canEditDraft.value && !workspace.value.special_source?.read_only)
+const canAddSplit = computed(() => canEditDraft.value && canAddReceiptSplit(workspace.value))
 // A Cut Panel Movement decides exact or collapsed bundle handling for its GRN.
 const cutPanelMovementOwned = computed(() => Boolean(form.cut_panel_movement || workspace.value.record?.cut_panel_movement))
 const additionalGrn = computed(() => additionalGrnFieldState({ against: form.against || workspace.value.record?.against, isReturn: form.is_return, isRework: form.is_rework, isNew: !currentName.value, canEditDraft: canEditDraft.value }))

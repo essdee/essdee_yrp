@@ -35,6 +35,10 @@ export function addActualDia(group, row, context, dia) {
 	group.items.push(entry)
 	return entry
 }
+// After Knitting the Dia is fixed, so fabric processes cannot split a receivable.
+export function canAddReceiptSplit(workspace) {
+	return !workspace?.special_source?.read_only && !workspace?.is_dia_locked
+}
 // A copied row is a new receipt; a saved child identity would make it a duplicate of its source.
 export function clearSavedRowIdentity(row) {
 	for (const value of cells(row)) {
