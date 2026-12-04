@@ -90,8 +90,11 @@ def clear_auto_actual_date(lot: str, process_names: list[str]) -> list[str]:
 	return cleared if cleared and save_quietly(doc, cleared) else []
 
 
-def sync_auto_actual_dates(lot: str, dates: dict) -> list[str]:
-	"""Make each action's automation date equal `dates[action]`: set, move or clear it; manual dates stay."""
+def sync_auto_actual_dates(lot: str, dates: dict, keep_before=None) -> list[str]:
+	"""Make each action's automation date equal `dates[action]`: set, move or clear it; manual dates stay.
+
+	Automation dates earlier than `keep_before` stay as they are.
+	"""
 	doc = get_open_lot_time_and_action(lot)
 	if not doc:
 		return []
@@ -103,6 +106,7 @@ def sync_auto_actual_dates(lot: str, dates: dict) -> list[str]:
 		for row in reversed(rows)
 		if row.actual_date
 		and row.auto_actual_date
+		and not (keep_before and getdate(row.actual_date) < keep_before)
 		and getdate(row.actual_date) != targets[row.action]
 		and try_clear_row(state, row)
 	]

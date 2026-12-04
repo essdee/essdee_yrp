@@ -1,5 +1,7 @@
 """Auto actual dates for the Ironing + Packing and Dispatch actions from a Finishing Plan's GRNs and dispatches."""
 
+from datetime import date
+
 import frappe
 from frappe.utils import flt, getdate
 
@@ -15,12 +17,25 @@ DISPATCH_ACTION = "DISPATCH"
 GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
 
 
-def apply_finishing_plan(finishing_doc) -> None:
-	"""Set, move or clear the lot's Ironing + Packing and Dispatch auto dates from the plan as saved now."""
+def apply_finishing_plan(finishing_doc, cancelled_on=None) -> None:
+	"""Date the lot's Ironing + Packing and Dispatch actions at their first threshold crossing.
+
+	Later GRNs and dispatches never move a date. Cancelling a document posted on `cancelled_on` recomputes
+	the dates from that day on, and every date once the plan is no longer Dispatched.
+	"""
 	percentage = get_actual_date_percentage()
 	if not percentage or not finishing_doc.work_order or not finishing_doc.lot:
 		return
-	sync_auto_actual_dates(finishing_doc.lot, get_finishing_actual_dates(finishing_doc, percentage))
+	dates = get_finishing_actual_dates(finishing_doc, percentage)
+	sync_auto_actual_dates(finishing_doc.lot, dates, get_keep_before(dates, cancelled_on))
+
+
+def get_keep_before(dates: dict, cancelled_on):
+	"""Day before which automation dates stay: all on a submit, none once a cancel undoes Dispatched."""
+	if not cancelled_on:
+		return date.max
+	is_dispatched = all(day for action, day in dates.items() if action != DISPATCH_ACTION)
+	return getdate(cancelled_on) if is_dispatched else None
 
 
 def get_finishing_actual_dates(finishing_doc, percentage: float) -> dict:

@@ -94,7 +94,7 @@ def _update_dispatch_document(stock_entry, *, cancelled):
 			)
 		apply_auto_fp_status(finishing_doc)
 		finishing_doc.save(ignore_permissions=True)
-		apply_finishing_plan(finishing_doc)
+		apply_finishing_plan(finishing_doc, stock_entry.posting_date if cancelled else None)
 
 
 def _update_finishing_plan(stock_entry, *, cancelled):
@@ -166,7 +166,7 @@ def _update_direct_dispatch(finishing_doc, stock_entry, *, cancelled):
 	finishing_doc.stock_entry_list = frappe.json.dumps(stock_entry_list)
 	apply_auto_fp_status(finishing_doc)
 	finishing_doc.save(ignore_permissions=True)
-	apply_finishing_plan(finishing_doc)
+	apply_finishing_plan(finishing_doc, stock_entry.posting_date if cancelled else None)
 
 
 def _update_ironing_excess(finishing_doc, stock_entry, *, cancelled):
