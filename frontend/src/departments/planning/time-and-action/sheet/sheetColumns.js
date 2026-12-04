@@ -30,11 +30,21 @@ const STEP_PARTS = [
 	{ field: "diff", label: "Diff", width: 84, kind: "step-diff" },
 ]
 
-/** Sheet columns: Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order, then Status (the delivery plan stage) and T&A Status. */
+/** Lot quantity column shown just before the step group of an action, by normalised action name. */
+const QUANTITY_BEFORE_ACTION = {
+	"ironning and packing": { key: "finishing_grn_qty", label: "Finishing GRN Qty", width: 120, kind: "number" },
+	dispatch: { key: "dispatched_qty", label: "Dispatched Qty", width: 120, kind: "number" },
+}
+
+const normaliseAction = (action) => action.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
+
+/** Sheet columns: Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status. */
 export function getSheetColumns(steps) {
-	const stepColumns = steps.flatMap(({ action }, index) => STEP_PARTS.map((part) => ({
-		...part, key: `${action}::${part.field}`, group: action, band: index % 2,
-	})))
+	const stepColumns = steps.flatMap(({ action }, index) => {
+		const quantity = QUANTITY_BEFORE_ACTION[normaliseAction(action)]
+		const parts = STEP_PARTS.map((part) => ({ ...part, key: `${action}::${part.field}`, group: action, band: index % 2 }))
+		return quantity ? [quantity, ...parts] : parts
+	})
 	return [...LEAD_COLUMNS, ...CUTTING_COLUMNS, ...stepColumns, ...TAIL_COLUMNS]
 }
 
