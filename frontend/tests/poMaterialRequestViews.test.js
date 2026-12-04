@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { additionRows, applyAddition, draftValues, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
+import { additionRows, applyAddition, draftValues, isColourSelected, setColourSelected, valuesSignature, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
 import { merchPdLauncherItems } from "../src/departments/merch-pd/merchPdViews.js"
@@ -40,7 +40,7 @@ test("PO Material Request DocumentLinks stay in the current department", () => {
 
 test("draft payload preserves lots and editable additions only", () => {
 	assert.deepEqual(draftValues({ posting_date: "2026-12-03" }, [{ lot: "L1", item: "Item" }], [{ lot: "L1", colour: null, additional_weight: -2 }]), {
-		posting_date: "2026-12-03", lots: [{ lot: "L1" }], cloth_programs: [{ lot: "L1", cloth_item: undefined, fabric_type: undefined, colour: "", additional_weight: -2 }],
+		posting_date: "2026-12-03", supplier: "", lots: [{ lot: "L1" }], cloth_programs: [{ selected: 1, lot: "L1", cloth_item: undefined, fabric_type: undefined, colour: "", additional_weight: -2 }],
 	})
 })
 
@@ -89,4 +89,24 @@ test("an unsaved new request offers no Delete", async () => {
 	const keys = (record) => requestActions({ record, permissions }, { dirty: true, busy: false }).map((action) => action.key)
 	assert.ok(!keys({ name: "", docstatus: 0 }).includes("delete"))
 	assert.ok(keys({ name: "YRP-PMR-1", docstatus: 0 }).includes("delete"))
+})
+
+test("colour header checkbox ticks every fabric row of that lot, cloth and colour", () => {
+	const values = draftValues({ posting_date: "2026-12-04", supplier: "S1" }, [{ lot: "L1" }], [
+		{ lot: "L1", cloth_item: "C", fabric_type: "Main", colour: "Red", selected: 1 },
+		{ lot: "L1", cloth_item: "C", fabric_type: "Folding", colour: "Red" },
+		{ lot: "L1", cloth_item: "C", fabric_type: "Main", colour: "", selected: 0 },
+		{ lot: "L2", cloth_item: "C", fabric_type: "Main", colour: "Red", selected: 1 },
+	])
+	assert.deepEqual(values.cloth_programs.map((row) => row.selected), [1, 1, 0, 1])
+	assert.equal(isColourSelected(values.cloth_programs, "L1", "C", "No Colour"), false)
+	const saved = valuesSignature(values)
+	setColourSelected(values, "L1", "C", "Red", false)
+	assert.deepEqual(values.cloth_programs.map((row) => row.selected), [0, 0, 0, 1])
+	assert.equal(isColourSelected(values.cloth_programs, "L1", "C", "Red"), false)
+	assert.equal(isColourSelected(values.cloth_programs, "L2", "C", "Red"), true)
+	assert.notEqual(valuesSignature(values), saved)
+	setColourSelected(values, "L1", "C", "Red", true)
+	assert.equal(valuesSignature(values), saved)
+	assert.notEqual(valuesSignature({ ...values, supplier: "S2" }), saved)
 })

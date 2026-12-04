@@ -8,6 +8,7 @@
  "field_order": [
   "naming_series",
   "posting_date",
+  "supplier",
   "section_break_lots",
   "lots",
   "section_break_cloth_program",
@@ -35,6 +36,15 @@
    "in_list_view": 1,
    "label": "Date",
    "reqd": 1
+  },
+  {
+   "description": "Only the ticked colours are ordered from this Supplier; carried to the Purchase Order.",
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Supplier",
+   "options": "Supplier"
   },
   {
    "fieldname": "section_break_lots",
@@ -90,7 +100,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP PO Material Request",
