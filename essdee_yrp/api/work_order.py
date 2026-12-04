@@ -816,11 +816,12 @@ def _merge_source_context(current, incoming):
 def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 	"""Stamp program/plan/ordered/available/prefill onto each popup qty row.
 
-	Knitting prefills the saved Lot Fabric Program's remaining balance; ordering
-	beyond it stays a non-blocking popup warning. Other steps prefill from the
-	back-computed PLAN when one exists (else 0 for swaps, per the 2026-07-04
-	decision). Actual availability is deliberately not read from the Lot: the
-	Fill Quantity action derives it live from submitted GRNs."""
+	Calculate prefills the full program like stitching prefills the full Lot
+	quantity: knitting from the saved Lot Fabric Program, other steps from the
+	back-computed PLAN (0 for alternatives). Existing Work Orders are shown as
+	`ordered` info only and never subtracted; ordering beyond the balance stays a
+	non-blocking popup warning. Actual availability is deliberately not read from
+	the Lot: the Fill Quantity action derives it live from submitted GRNs."""
 	from essdee_yrp.fabric_tracking import (
 		get_produced_by_dia_colour,
 		get_produced_by_reference,
@@ -853,7 +854,7 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 					"program": program,
 					"ordered": already,
 					"balance": balance,
-					"prefill": balance,
+					"prefill": program,
 				}
 			)
 		return
@@ -913,7 +914,7 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 				# A many-to-one process (Red -> White and Bleached -> White) is
 				# intentionally chosen by the operator. Never prefill every alternative
 				# with the same plan and accidentally double the required quantity.
-				"prefill": 0 if is_alternative else (max(plan - already, 0) if plan else 0),
+				"prefill": 0 if is_alternative else plan,
 				"is_alternative": is_alternative,
 			}
 		)
@@ -1069,7 +1070,8 @@ def _hydrate_knitting_execution_defaults(qty_rows, wo):
 
 	for qty_row in qty_rows:
 		reference = qty_row.get("reference_item_variant")
-		if reference and reference in output_by_reference:
+		qty_row["is_saved"] = bool(reference and reference in output_by_reference)
+		if qty_row["is_saved"]:
 			qty_row["prefill"] = flt(output_by_reference[reference], 3)
 		for option in qty_row.get("knitting_inputs") or []:
 			declared = set(_item_attribute_names(option["item"]))

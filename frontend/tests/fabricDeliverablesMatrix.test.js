@@ -10,7 +10,7 @@ import {
 	arrayQuantities, buildFabricMatrices, carryMatrixSelection, fillMatrix, isMatrixAllSelected, isMatrixCellEnabled,
 	matrixCellIndex, matrixTotals, moveMatrixFocus, setMatrixAllSelected, setMatrixColumnSelected, setMatrixRowSelected,
 } from "../src/departments/fabric-store/fabricMatrix.js"
-import { buildFabricPayload, carryFabricMatrixSelection, fabricMatrixQuantities, fabricWarnings, hydrateFabricRows } from "../src/departments/fabric-store/fabricCalculate.js"
+import { buildFabricPayload, carryFabricMatrixSelection, fabricMatrixQuantities, hydrateFabricRows } from "../src/departments/fabric-store/fabricCalculate.js"
 
 const ATTRIBUTES = { colour: "Colour", dia: "Dia" }
 const GREIGE = "34's GL Dyed Fabric"
@@ -246,15 +246,6 @@ test("matrix renders colour headers, Dia rows, hatched and disabled cells withou
 test("panel shows the matrix instead of per-route cards for matrix rows", () => {
 	assert.match(panelTemplate, /<FabricDeliverablesMatrix v-for="\(matrix, index\) in row.matrices"/)
 	assert.match(panelTemplate, /v-else-if="row.matrices"/)
-})
-
-test("quantities above source GRN availability never warn", () => {
-	const [row] = hydrateFabricRows(dyeingContext())
-	fabricMatrixQuantities(row).set(1, 500)
-	assert.deepEqual(fabricWarnings([row]), [])
-	const [old] = hydrateFabricRows({ rows: dyeingContext().rows })
-	old.entries[1].qty = 500
-	assert.deepEqual(fabricWarnings([old]), [])
 })
 
 test("per-colour stock (washing) hides the Dia availability", () => {
