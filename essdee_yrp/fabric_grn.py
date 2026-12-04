@@ -686,10 +686,10 @@ def _allocate_to_work_order_deliverables(
 
 
 def get_process_excess_percentage(wo):
-	"""The Work Order Process's ``wo_excess_allowed_percentage``."""
+	"""The Work Order Process's ``default_excess`` (Default Excess %)."""
 	if not wo.get("process_name"):
 		return 0
-	return flt(frappe.get_cached_value("YRP Process", wo.process_name, "wo_excess_allowed_percentage"))
+	return flt(frappe.get_cached_value("YRP Process", wo.process_name, "default_excess"))
 
 
 def _work_order_input_sources(wo):
