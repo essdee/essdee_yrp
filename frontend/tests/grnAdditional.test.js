@@ -31,5 +31,5 @@ test("GRN workspace renders the Additional GRN checkbox and reloads rows when it
 })
 
 test("Additional GRN rows can add Received Type splits like a regular GRN", () => {
-	assert.match(workspaceSource, /v-if="block\.kind === 'items' && canEditDraft && !workspace\.special_source\?\.read_only" label="Add split"/)
+	assert.match(workspaceSource, /v-if="block\.kind === 'items' && canAddSplit" label="Add split"/)
 })

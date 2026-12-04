@@ -49,6 +49,40 @@ def get_actual_dia_context(work_order):
 	}
 
 
+def is_dia_locked_work_order(work_order):
+	"""True for a fabric-chain process after Default Knitting: it keeps the knitted Dia."""
+	if not (work_order.get("production_detail") and work_order.get("process_name")):
+		return False
+	default_knitting = frappe.db.get_single_value(
+		"SD YRP IPD Settings", "default_knitting_process"
+	)
+	if work_order.process_name == default_knitting:
+		return False
+	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
+	return bool(get_fabric_step(ipd, work_order.process_name))
+
+
+def validate_dia_locked_receipt_rows(grn):
+	"""Reject split or new-Dia receivable rows on a Dia-locked fabric Work Order."""
+	if grn.get("against") != "YRP Work Order" or not grn.get("against_id"):
+		return
+	work_order = frappe.get_cached_doc("YRP Work Order", grn.against_id)
+	if not is_dia_locked_work_order(work_order):
+		return
+	variants = {row.name: row.item_variant for row in work_order.get("receivables") or []}
+	seen = set()
+	for row in grn.get("items") or []:
+		reference = row.get("ref_docname")
+		if reference not in variants:
+			continue
+		if reference in seen or row.get("item_variant") != variants[reference]:
+			frappe.throw(
+				_("Row {0}: Dia can be changed only in Knitting GRNs. Remove the split row.").format(row.idx),
+				title=_("Split Not Allowed"),
+			)
+		seen.add(reference)
+
+
 def _configured_dia_values():
 	return frappe.get_all(
 		"Item Attribute Value",
@@ -276,7 +310,7 @@ def calculate_consumption_plan(grn, work_order_doc=None):
 			ipd,
 			identity=bool(identity_row or (step and step.get("shape") == "identity")),
 		)
-	return _allocate_to_work_order_deliverables(rows, wo, grn)
+	return _allocate_to_work_order_deliverables(rows, wo, grn, allow_process_excess=True)
 
 
 def _align_cloth_input_rounding(rows, wo, ipd, *, identity=False):
@@ -605,12 +639,16 @@ def _aggregate_rows(rows):
 	]
 
 
-def _allocate_to_work_order_deliverables(rows, wo, grn, *, exact_business_key=False):
+def _allocate_to_work_order_deliverables(
+	rows, wo, grn, *, exact_business_key=False, allow_process_excess=False
+):
 	"""Allocate each exact input demand to its Work Order input rows.
 
 	Delivered-and-unconsumed quantity is taken first. Like Production API, any
 	remainder is still consumed from the preferred matching row; the gate is the
-	supplier's stock balance, checked once for the whole GRN.
+	supplier's stock balance, checked once for the whole GRN. With
+	``allow_process_excess`` a shortage within the Process excess % consumes
+	only the available stock.
 	"""
 	from yrp.stock.utils import get_conversion_factor
 
@@ -642,8 +680,16 @@ def _allocate_to_work_order_deliverables(rows, wo, grn, *, exact_business_key=Fa
 			title=_("Input Not On Work Order"),
 		)
 	if not (getattr(grn, "flags", None) or {}).get("skip_input_stock_check"):
-		validate_supplier_input_stock(wo, grn, plan, stock_cache)
+		excess_percentage = get_process_excess_percentage(wo) if allow_process_excess else 0
+		validate_supplier_input_stock(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
 	return plan
+
+
+def get_process_excess_percentage(wo):
+	"""The Work Order Process's ``wo_excess_allowed_percentage``."""
+	if not wo.get("process_name"):
+		return 0
+	return flt(frappe.get_cached_value("YRP Process", wo.process_name, "wo_excess_allowed_percentage"))
 
 
 def _work_order_input_sources(wo):
@@ -747,16 +793,19 @@ def _supplier_stock(item_variant, dimensions, grn, stock_cache):
 	return stock_cache[key]
 
 
-def validate_supplier_input_stock(wo, grn, plan, stock_cache):
+def validate_supplier_input_stock(wo, grn, plan, stock_cache, *, excess_percentage=0):
 	"""Reject the GRN when the supplier lacks stock for its consumed inputs.
 
 	Mirrors Production API's ``validate_deliverable_stock``: one line per
-	short item and stock bucket.
+	short item and stock bucket. A shortage within ``excess_percentage`` of the
+	stock is a process gain: that bucket's plan rows shrink to the stock.
 	"""
 	need = defaultdict(float)
+	rows_by_key = defaultdict(list)
 	for item in plan:
 		key = (item["item_variant"], tuple(sorted(item["dimensions"].items())))
 		need[key] += flt(item["stock_qty"])
+		rows_by_key[key].append(item)
 	precision = get_stock_qty_precision()
 	lines = []
 	for key, required_qty in need.items():
@@ -764,6 +813,11 @@ def validate_supplier_input_stock(wo, grn, plan, stock_cache):
 		balance = flt(_supplier_stock(item_variant, dict(dimensions), grn, stock_cache)[0])
 		shortage = get_stock_shortage(balance, required_qty, precision)
 		if not shortage:
+			continue
+		if balance > 0 and flt(required_qty, precision) <= flt(
+			balance * (1 + flt(excess_percentage) / 100), precision
+		):
+			scale_plan_rows_to_stock(rows_by_key[key], required_qty, balance)
 			continue
 		lines.append(
 			_("{0} - Need: {1}, Stock: {2}, Short: {3}").format(
@@ -775,6 +829,17 @@ def validate_supplier_input_stock(wo, grn, plan, stock_cache):
 		)
 	if lines:
 		frappe.throw("<br>".join(lines), title=_("Not enough stock"))
+
+
+def scale_plan_rows_to_stock(rows, required_qty, balance):
+	"""Shrink one stock bucket's plan rows pro rata so they consume exactly ``balance``."""
+	remaining = flt(balance, 6)
+	for position, row in enumerate(rows):
+		is_last = position == len(rows) - 1
+		stock_qty = remaining if is_last else flt(flt(row["stock_qty"]) * balance / required_qty, 6)
+		remaining = flt(remaining - stock_qty, 6)
+		row["stock_qty"] = stock_qty
+		row["quantity"] = stock_qty / (flt(row.get("conversion_factor")) or 1)
 
 
 def populate_grn_deliverables(grn, plan):

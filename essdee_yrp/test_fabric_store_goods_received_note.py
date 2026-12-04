@@ -33,6 +33,10 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			"essdee_yrp.fabric_store.documents.goods_received_note._actual_dia_context",
 			return_value={"enabled": False, "dia_options": []},
 		))
+		self.is_dia_locked = self.enterContext(patch(
+			"essdee_yrp.fabric_store.documents.goods_received_note._is_dia_locked",
+			return_value=False,
+		))
 		self.missing_receivables = self.enterContext(patch(
 			"essdee_yrp.fabric_store.documents.goods_received_note.get_missing_draft_receivable_rows",
 			return_value=[],
@@ -543,6 +547,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 		self.assertTrue(workspace["dimensions"][0]["locked"])
 
 		self.assertEqual(workspace["actual_dia"], self.actual_dia_context.return_value)
+		self.assertFalse(workspace["is_dia_locked"])
 
 	def test_workspace_hides_calculate_for_rework_but_offers_it_for_additional_grn(self):
 		for flags, has_calculate in (({"is_rework": 1}, False), ({"additional_grn": 1}, True)):
