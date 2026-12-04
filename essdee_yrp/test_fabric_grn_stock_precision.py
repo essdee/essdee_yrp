@@ -98,6 +98,11 @@ class TestSupplierInputStockProcessExcess(UnitTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "NAVY-FABRIC - Need: 106, Stock: 100, Short: 6"):
 			self._allocate(excess=5, received=(55.0, 51.0))
 
+	def test_excess_reads_the_process_default_excess(self):
+		with patch("frappe.get_cached_value", return_value=15) as get_value:
+			self.assertEqual(fabric_grn.get_process_excess_percentage(frappe._dict(process_name="Steaming")), 15)
+		get_value.assert_called_once_with("YRP Process", "Steaming", "default_excess")
+
 	def test_zero_excess_keeps_the_strict_check(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "NAVY-FABRIC - Need: 103, Stock: 100, Short: 3"):
 			self._allocate(excess=0)
