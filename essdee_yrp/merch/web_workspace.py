@@ -14,6 +14,7 @@ SECTIONS = {
 	"production_orders": ("Production Order", "YRP Production Order"),
 	"work_orders": ("Work Order", "YRP Work Order"),
 	"bulk_work_orders": ("Bulk Work Order", "SD YRP Bulk Work Order"),
+	"fabric_bills": ("Fabric Bills", "SD YRP Fabric Bill"),
 	"delivery_challans": ("Delivery Challans", "YRP Delivery Challan"),
 	"goods_received_notes": ("Goods Received Notes", "YRP Goods Received Note"),
 	"cutting_plans": ("Cutting Plan", "SD YRP Cutting Plan"),
@@ -24,6 +25,9 @@ SECTIONS = {
 	"suppliers": ("Supplier", "Supplier"),
 	"laysheet_grammage_approvals": ("LaySheet Grammage Approval", "SD YRP Cutting LaySheet"),
 }
+
+# /web shows Fabric Bills read-only; the Fabric User creates them in /partner.
+READ_ONLY = {"fabric_bills": {"can_create": False}}
 
 REPORTS = {
 	"work_in_progress": ("Work In Progress", can_view_work_in_progress),
@@ -47,7 +51,7 @@ def get_capabilities() -> dict:
 
 	return {
 		"sections": {
-			key: {"label": _(label), **permission_flags(doctype, ("read", "create"))}
+			key: {"label": _(label), **permission_flags(doctype, ("read", "create")), **READ_ONLY.get(key, {})}
 			for key, (label, doctype) in SECTIONS.items()
 		} | {"reports": {"label": _("Reports"), "can_read": any(report["can_read"] for report in reports.values()), "can_create": False}},
 		"reports": reports,

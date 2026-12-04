@@ -7,9 +7,11 @@
 </template>
 
 <script setup>
+import { useToast } from "primevue/usetoast"
 import { computed } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
+import { linkFabricBillWorkOrder } from "../api/fabricBill.js"
 import DepartmentPage from "../components/DepartmentPage.vue"
 import { preserveListNavigationState } from "../router/listDocumentNavigation.js"
 import WorkOrderEditor from "./fabric-store/WorkOrderEditor.vue"
@@ -30,9 +32,22 @@ const duplicateSource = computed(() => duplicateFrom.value ? { duplicate_from: d
 const filterDefaults = takeNewDocumentDefaults("YRP Work Order")
 const newDefaults = workOrderId.value || duplicateFrom.value ? {} : filterDefaults
 
-function saved(record) {
+const toast = useToast()
+const fabricBill = computed(() => String(route.query.fabric_bill || ""))
+
+async function saved(record) {
 	if (!record?.name) return
+	if (fabricBill.value && !workOrderId.value) await linkFabricBill(record.name)
 	router.replace({ name: props.viewRouteName, params: { workOrderId: record.name }, state: preserveListNavigationState(record.name, record.modified) })
+}
+/** A Work Order created from a Fabric Bill is linked to it; its submit closes the bill. */
+async function linkFabricBill(workOrder) {
+	try {
+		await linkFabricBillWorkOrder(fabricBill.value, workOrder)
+		toast.add({ severity: "success", summary: `Linked to Fabric Bill ${fabricBill.value}`, life: 3000 })
+	} catch (reason) {
+		toast.add({ severity: "error", summary: `Not linked to Fabric Bill ${fabricBill.value}`, detail: reason?.message, life: 6000 })
+	}
 }
 function cancel() {
 	if (workOrderId.value) router.push({ name: props.viewRouteName, params: { workOrderId: workOrderId.value }, state: preserveListNavigationState(workOrderId.value) })

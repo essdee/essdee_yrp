@@ -51,6 +51,7 @@ fixtures = [
 					"Custom User Dashboard Manager",
 					"DocType Reader",
 					"FG Item Manager",
+					"Fabric User",
 					"Factory Manager",
 					"Finishing User",
 					"Folding Lot Manager",
@@ -461,6 +462,8 @@ after_build = "essdee_yrp.web_build.build_web_spa"
 # -----------
 # Permissions evaluated in scripted ways
 
+has_permission = {"SD YRP Fabric Bill": "essdee_yrp.fabric_bill.permissions.has_permission"}
+
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
@@ -573,12 +576,14 @@ doc_events = {
 			"essdee_yrp.finishing.work_order.on_submit",
 			"essdee_yrp.sewing.plan.on_work_order_submit",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.fabric_bill.closing.close_bills",
 			"essdee_yrp.wo_assignment.work_orders.on_work_order_submit",
 		],
 		"on_cancel": [
 			"essdee_yrp.finishing.work_order.on_cancel",
 			"essdee_yrp.sewing.plan.on_work_order_cancel",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.fabric_bill.closing.reopen_bills",
 			"essdee_yrp.wo_assignment.work_orders.on_work_order_cancel",
 		],
 		"on_trash": "essdee_yrp.wo_assignment.work_orders.on_work_order_trash",

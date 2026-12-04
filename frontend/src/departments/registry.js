@@ -23,7 +23,7 @@ export const departments = [
 		label: "Fabric Store",
 		shortLabel: "FS",
 		path: "/fabric-store",
-		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", reports: "reports" },
+		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], fabric_bills: "fabric-bills", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", reports: "reports" },
 		component: landing("fabric-store", () => import("./FabricStore.vue")),
 	},
 	{
@@ -73,7 +73,7 @@ export const departments = [
 		label: "Merch",
 		shortLabel: "MR",
 		path: "/merch",
-		sections: { lots: "lots", item_production_details: "item-production-details", production_orders: "production-orders", work_orders: "work-orders", bulk_work_orders: "bulk-work-orders", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", cutting_plans: "cutting-plans", process_costs: "process-costs", po_material_requests: "po-material-requests", bill_tracking: "bill-tracking", purchase_invoices: "purchase-invoices", suppliers: "suppliers", laysheet_grammage_approvals: "laysheet-grammage-approvals", reports: "reports" },
+		sections: { lots: "lots", item_production_details: "item-production-details", production_orders: "production-orders", work_orders: "work-orders", bulk_work_orders: "bulk-work-orders", fabric_bills: "fabric-bills", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", cutting_plans: "cutting-plans", process_costs: "process-costs", po_material_requests: "po-material-requests", bill_tracking: "bill-tracking", purchase_invoices: "purchase-invoices", suppliers: "suppliers", laysheet_grammage_approvals: "laysheet-grammage-approvals", reports: "reports" },
 		component: landing("merch", () => import("./Merch.vue")),
 	},
 	{
@@ -81,7 +81,7 @@ export const departments = [
 		label: "Purchase",
 		shortLabel: "PU",
 		path: "/purchase",
-		sections: { lots: "lots", production_orders: "production-orders", items: "items", item_prices: "item-prices", bill_tracking: "bill-tracking", po_material_requests: "po-material-requests", goods_received_notes: "goods-received-notes", purchase_orders: "purchase-orders", stock_transfers: "stock-transfers", item_conversions: "item-conversions", box_stickers: "box-sticker-prints", excel_stickers: "excel-sticker-prints", reports: "reports" },
+		sections: { lots: "lots", production_orders: "production-orders", items: "items", item_prices: "item-prices", bill_tracking: "bill-tracking", po_material_requests: "po-material-requests", fabric_bills: "fabric-bills", goods_received_notes: "goods-received-notes", purchase_orders: "purchase-orders", stock_transfers: "stock-transfers", item_conversions: "item-conversions", box_stickers: "box-sticker-prints", excel_stickers: "excel-sticker-prints", reports: "reports" },
 		component: landing("purchase", () => import("./Purchase.vue")),
 	},
 	{

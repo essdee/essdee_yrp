@@ -7,6 +7,7 @@ const SEGMENT_DOCTYPES = {
 	"work-orders": "YRP Work Order",
 	"bulk-work-orders": "SD YRP Bulk Work Order",
 	"work-order-assignments": "SD YRP Work Order Assignment",
+	"fabric-bills": "SD YRP Fabric Bill",
 	"purchase-orders": "Purchase Order",
 	"delivery-challans": "YRP Delivery Challan",
 	"goods-received-notes": "YRP Goods Received Note",

@@ -81,6 +81,8 @@ MRP_ROLE_GRANTS = {
 	"Purchase Order": {"Production Planner": VIEW},
 	# Attribute values back link fields on every department's forms.
 	"YRP Item Attribute Value": {"All": ("read", "select")},
+	# Fabric Bill pickers in /partner.
+	**{doctype: {"Fabric User": READ} for doctype in ("SD YRP Lot", "YRP Process", "Supplier")},
 }
 # YRP grants these roles access production never gave them.
 MRP_ROLE_REVOKES = {
