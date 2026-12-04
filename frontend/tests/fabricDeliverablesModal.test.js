@@ -7,7 +7,7 @@ import { renderToString } from "@vue/server-renderer"
 import * as Vue from "vue"
 import { collectManualKnittingContract, createFabricEntries } from "../src/composables/useFabricDeliverableContext.js"
 
-import { buildFabricPayload, canCalculateFabric, fabricColourError, fabricContractError, fabricContractLists, fabricEntryError, fabricEntryLabel, fabricPlanningHint, fabricWarnings, fabricYarnTotals, hydrateFabricRows } from "../src/departments/fabric-store/fabricCalculate.js"
+import { buildFabricPayload, canCalculateFabric, fabricColourError, fabricContractError, fabricContractItemText, fabricContractLists, fabricEntryError, fabricEntryLabel, fabricPlanningHint, fabricYarnTotals, hydrateFabricRows } from "../src/departments/fabric-store/fabricCalculate.js"
 import { fabricClothTotal } from "../src/departments/fabric-store/workOrderTotals.js"
 
 const source = fs.readFileSync(new URL("../src/departments/fabric-store/WorkOrderActionPanel.vue", import.meta.url), "utf8")
@@ -25,10 +25,9 @@ async function renderPanel(row, sourceProcess = {}, hydrated = null) {
 			fabricRows: hydrated ? [hydrated] : hydrateFabricRows({ rows: [row] }), isCloseMode: false, canApply: true, discardVisible: false,
 		}),
 		computed: {
-			fabricQuantityWarnings() { return fabricWarnings(this.fabricRows) },
 		},
 		methods: {
-			fabricColourError, fabricContractError, fabricContractLists, fabricEntryError, fabricEntryLabel, fabricPlanningHint, fabricYarnTotals, fabricClothTotal,
+			fabricColourError, fabricContractError, fabricContractItemText, fabricContractLists, fabricEntryError, fabricEntryLabel, fabricPlanningHint, fabricYarnTotals, fabricClothTotal,
 			discardAction() {}, submit() {}, requestVisibility() {}, refreshFabricSource() {}, apply() {}, discardAndClose() {},
 			attributeText: (attrs) => Object.values(attrs || {}).join(" · "),
 			number: (value) => String(value || 0),
@@ -48,6 +47,7 @@ test("current fabric panel edits physical knitting inputs and outputs with exact
 	}
 	const [hydrated] = hydrateFabricRows({ rows: [row] })
 	hydrated.manualEntry.manualDeliverables[0].qty = 8
+	hydrated.manualEntry.manualDeliverables[0].selected = true
 	const html = await renderPanel(row, {}, hydrated)
 	assert.match(html, /Yarn Deliverables/)
 	assert.match(html, /Fabric Receivables/)
@@ -69,6 +69,7 @@ test("manual knitting shows one Greige receivable per Dia and saves per finished
 		}))),
 	}
 	const [hydrated] = hydrateFabricRows({ rows: [row] })
+	hydrated.manualEntry.manualDeliverables[0].selected = true
 	const [deliverables, receivables] = fabricContractLists(hydrated)
 	assert.deepEqual(receivables.items.map((item) => [item.attrs.Dia, item.attrs.Colour, item.qty]), [["24 Dia", "Greige", 365], ["26 Dia", "Greige", 365]])
 	assert.deepEqual(deliverables.items.map((item) => [item.item, item.qty]), [["Yarn", 730]])

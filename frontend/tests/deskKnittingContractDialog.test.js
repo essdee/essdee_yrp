@@ -25,6 +25,11 @@ function floatFields(fields) {
 	return fields.filter((field) => field.fieldtype === "Float")
 }
 
+function dialogValues(rows) {
+	const fields = getKnittingContractFields(rows).filter((field) => ["Float", "Check"].includes(field.fieldtype))
+	return Object.fromEntries(fields.map((field) => [field.fieldname, field.fieldtype === "Check" ? 1 : field.default]))
+}
+
 test("Desk uses the contract popup only when every fabric row is manual knitting", () => {
 	assert.equal(isKnittingContract({ rows: [knittingRow()] }), true)
 	assert.equal(isKnittingContract({ rows: [knittingRow(), { kind: "dyeing" }] }), false)
@@ -33,23 +38,26 @@ test("Desk uses the contract popup only when every fabric row is manual knitting
 
 test("Desk contract fields show one prefilled yarn row and one Greige row per Dia", () => {
 	const rows = hydrateFabricRows({ rows: [knittingRow()] })
+	const picks = getKnittingContractFields(rows).filter((field) => field.fieldtype === "Check")
+	assert.deepEqual(picks.map((field) => [field.label, field.default]), [["Yarn", 0]])
 	const fields = floatFields(getKnittingContractFields(rows))
 	assert.deepEqual(fields.map((field) => [field.label, field.default]), [
-		["Yarn (Kg)", 146 * 2],
-		["Cloth · 24 Dia · Greige (Kg)", 146],
-		["Cloth · 26 Dia · Greige (Kg)", 146],
+		["Quantity (Kg)", 146 * 2],
+		["Greige · 24 Dia (Kg)", 146],
+		["Greige · 26 Dia (Kg)", 146],
 	])
 })
 
 test("Desk payload equals the /web payload for the same edited quantities", () => {
 	const context = { rows: [knittingRow()] }
 	const deskRows = hydrateFabricRows(context)
-	const values = Object.fromEntries(floatFields(getKnittingContractFields(deskRows)).map((field) => [field.fieldname, field.default]))
+	const values = dialogValues(deskRows)
 	const [yarnField, firstDiaField] = floatFields(getKnittingContractFields(deskRows))
 	values[yarnField.fieldname] = 250
 	values[firstDiaField.fieldname] = 100
 
 	const webRows = hydrateFabricRows(context)
+	webRows[0].manualEntry.manualDeliverables[0].selected = true
 	const [deliverables, receivables] = fabricContractLists(webRows[0])
 	deliverables.items[0].qty = 250
 	receivables.items[0].qty = 100
@@ -64,6 +72,17 @@ test("Desk payload equals the /web payload for the same edited quantities", () =
 test("Desk payload reports the /web contract error for yarn without fabric", () => {
 	const context = { rows: [knittingRow()] }
 	const rows = hydrateFabricRows(context)
-	const values = Object.fromEntries(floatFields(getKnittingContractFields(rows)).map((field, index) => [field.fieldname, index ? 0 : 50]))
+	const values = Object.fromEntries(Object.entries(dialogValues(rows)).map(([fieldname, value], index) => [fieldname, index > 1 ? 0 : index ? 50 : value]))
 	assert.equal(getKnittingContractPayload(context, rows, values).error, "Enter a fabric receivable quantity before sending Yarn.")
+})
+
+test("Desk hides receivables until their yarn is ticked and leaves unticked yarn out", () => {
+	const context = { rows: [knittingRow()] }
+	const rows = hydrateFabricRows(context)
+	const fields = floatFields(getKnittingContractFields(rows))
+	const pick = getKnittingContractFields(rows).find((field) => field.fieldtype === "Check").fieldname
+	assert.equal(fields[0].depends_on, `eval:doc.${pick}`)
+	assert.deepEqual(fields.slice(1).map((field) => field.depends_on), [`eval:doc.${pick}`, `eval:doc.${pick}`])
+	const values = { ...dialogValues(rows), [pick]: 0 }
+	assert.equal(getKnittingContractPayload(context, rows, values).error, "Enter a quantity for at least one row.")
 })
