@@ -54,7 +54,14 @@ class TestSDYRPBulkWorkOrder(IntegrationTestCase):
 		for result in oracle.values():
 			receive_stock(result["deliverables"], result["stock_rows"])
 
-		bulk = make_bulk(garment_header(), [(lot, oracle[lot]["calc_input"]) for lot in GARMENT_LOTS])
+		dispatch = {
+			"vehicle_no": "TN01AB1234",
+			"supplier_document_no": "SUP-DOC-1",
+			"comments": "Pack by size",
+		}
+		bulk = make_bulk(
+			{**garment_header(), **dispatch}, [(lot, oracle[lot]["calc_input"]) for lot in GARMENT_LOTS]
+		)
 
 		for row in bulk.lots:
 			self.assertEqual(row.calc_kind, bulk_work_order.GARMENT)
@@ -77,6 +84,7 @@ class TestSDYRPBulkWorkOrder(IntegrationTestCase):
 				(challan.from_location, challan.from_warehouse), (SOURCE_LOCATION, bulk.source_warehouse)
 			)
 			self.assertEqual(stock_rows(challan.items), oracle[row.lot]["deliverables"])
+			self.assertEqual({field: challan.get(field) for field in dispatch}, dispatch)
 			self.assertEqual(row.row_status, bulk_work_order.DC_SUBMITTED)
 
 		bulk.cancel()

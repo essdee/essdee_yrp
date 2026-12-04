@@ -63,6 +63,8 @@
 						<div class="bulk-card__fields">
 							<label class="bulk-card__toggle bulk-card__wide"><ToggleSwitch v-model="submitChallans" input-id="bulk-submit-dcs" :disabled="locked" /><strong>Submit DCs</strong><small>{{ submitChallans ? "DCs are submitted with the Work Orders" : "DCs stay in Draft" }}</small></label>
 							<label class="bulk-card__text bulk-card__wide" for="bulk-vehicle-no"><span>Vehicle No</span><InputText id="bulk-vehicle-no" v-model="form.vehicle_no" :disabled="locked" fluid @input="markDirty" /></label>
+							<label class="bulk-card__text bulk-card__wide" for="bulk-supplier-document-no"><span>Supplier Document No</span><InputText id="bulk-supplier-document-no" v-model="form.supplier_document_no" :disabled="locked" fluid @input="markDirty" /></label>
+							<label class="bulk-card__text bulk-card__wide" for="bulk-comments"><span>Comments</span><Textarea id="bulk-comments" v-model="form.comments" :disabled="locked" rows="2" auto-resize fluid @input="markDirty" /></label>
 						</div>
 					</section>
 				</div>
@@ -102,6 +104,7 @@ import Button from "primevue/button"
 import InputText from "primevue/inputtext"
 import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
+import Textarea from "primevue/textarea"
 import ToggleSwitch from "primevue/toggleswitch"
 import { useToast } from "primevue/usetoast"
 import { computed, nextTick, reactive, ref, watch } from "vue"

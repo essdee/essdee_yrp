@@ -240,6 +240,8 @@ def build_delivery_challan(bulk, work_order):
 			"from_address": bulk.source_address,
 			"from_address_details": get_address_text(bulk.source_address),
 			"vehicle_no": bulk.vehicle_no,
+			"supplier_document_no": bulk.supplier_document_no,
+			"comments": bulk.comments,
 		}
 	)
 	return challan

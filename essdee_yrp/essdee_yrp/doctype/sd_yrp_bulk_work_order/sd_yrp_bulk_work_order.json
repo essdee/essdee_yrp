@@ -24,6 +24,8 @@
   "submit_delivery_challans",
   "column_break_vehicle",
   "vehicle_no",
+  "supplier_document_no",
+  "comments",
   "section_break_lots",
   "lots",
   "section_break_status",
@@ -143,6 +145,16 @@
    "label": "Vehicle No"
   },
   {
+   "fieldname": "supplier_document_no",
+   "fieldtype": "Data",
+   "label": "Supplier Document No"
+  },
+  {
+   "fieldname": "comments",
+   "fieldtype": "Small Text",
+   "label": "Comments"
+  },
+  {
    "fieldname": "section_break_lots",
    "fieldtype": "Section Break",
    "label": "Lots"
@@ -189,7 +201,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-03 18:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Bulk Work Order",
