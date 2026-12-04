@@ -449,6 +449,8 @@ def get_purchase_order_editor(name: str | None = None, source=None, *, _adapter=
 			)
 			mapped_items = mapped.get_onload().get("item_details") or []
 			doc.set("items", ungroup_items_from_ui(mapped_items, "Purchase Order"))
+			if mapped.get("supplier"):
+				doc.supplier = mapped.supplier
 			if source.get("delivery_location") and "default_delivery_location" in PURCHASE_ORDER_EDITOR_FIELDS:
 				doc.default_delivery_location = source["delivery_location"]
 			if source.get("delivery_date") and "schedule_date" in PURCHASE_ORDER_EDITOR_FIELDS:

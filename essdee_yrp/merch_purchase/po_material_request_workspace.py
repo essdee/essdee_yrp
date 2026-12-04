@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import nowdate
+from frappe.utils import cint, nowdate
 
 from essdee_yrp.web_common import assert_expected_modified, parse_mapping, permission_flags
 
@@ -13,9 +13,11 @@ def _request_values(values):
 	return {
 		"naming_series": frappe.get_meta(DOCTYPE).get_field("naming_series").default,
 		"posting_date": values.get("posting_date") or nowdate(),
+		"supplier": values.get("supplier") or None,
 		"lots": [{"lot": row.get("lot")} for row in values.get("lots") or [] if row.get("lot")],
 		"cloth_programs": [
 			{
+				"selected": cint(row.get("selected", 1)),
 				"lot": row.get("lot"),
 				"cloth_item": row.get("cloth_item"),
 				"fabric_type": row.get("fabric_type"),
@@ -51,7 +53,7 @@ def _workspace(doc):
 	return {
 		"record": {
 			key: doc.get(key)
-			for key in ("name", "posting_date", "docstatus", "modified", "owner", "amended_from")
+			for key in ("name", "posting_date", "supplier", "docstatus", "modified", "owner", "amended_from")
 		},
 		**_program(doc),
 		"permissions": permission_flags(DOCTYPE, PERMISSIONS, doc),
@@ -107,6 +109,7 @@ def save_po_material_request(values, name=None, expected_modified=None):
 		if doc.docstatus != 0:
 			frappe.throw(_("Only Draft PO Material Requests can be edited."), frappe.PermissionError)
 		doc.posting_date = values["posting_date"]
+		doc.supplier = values["supplier"]
 		doc.set("lots", values["lots"])
 		doc.set("cloth_programs", values["cloth_programs"])
 		doc.save()

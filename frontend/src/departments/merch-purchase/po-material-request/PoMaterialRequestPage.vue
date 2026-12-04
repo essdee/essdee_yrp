@@ -11,10 +11,11 @@
 			<section class="pmr-card">
 				<div class="pmr-fields">
 					<DateField v-model="values.posting_date" label="Date *" :disabled="!editable || busy" />
+					<LinkField v-model="values.supplier" doctype="Supplier" label="Supplier" placeholder="Search Supplier…" :allow-create="false" :disabled="!editable || busy" />
 					<div class="pmr-lot-picker"><span class="erp-field-label">Lots<span v-if="editable" class="erp-required-mark">*</span></span><div class="pmr-chips"><span v-for="row in lots" :key="row.lot" class="pmr-chip"><strong>{{ row.lot }}</strong><small>{{ row.item }}</small><Button v-if="editable" text rounded severity="secondary" icon="pi pi-times" :disabled="busy" :aria-label="`Remove ${row.lot}`" @click="removeLot(row.lot)" /></span><LinkField v-if="editable" ref="lotPicker" model-value="" :reset-version="lotPickerVersion" doctype="SD YRP Lot" label="" placeholder="Search Lot…" :allow-create="false" :disabled="busy" @select="pickLot" /></div></div>
 				</div>
 			</section>
-			<PoMaterialRequestProgram :lots="lots" :previews="previews" :cloth-programs="values.cloth_programs" :yarns="yarns" :editable="editable && !busy" :dirty="dirty" :fetched="fetched" :updating="previewing" :preview-error="previewError" @addition="changeAddition" />
+			<PoMaterialRequestProgram :lots="lots" :previews="previews" :cloth-programs="values.cloth_programs" :yarns="yarns" :editable="editable && !busy" :dirty="dirty" :fetched="fetched" :updating="previewing" :preview-error="previewError" @addition="changeAddition" @selection="changeSelection" />
 		</div>
 		<PoMaterialRequestSubmitDialog v-model:visible="submitVisible" :busy="busy" :lots="lots" :index="submitIndex" :values="values" :yarns="yarns" @confirm="confirmSubmitStep" />
 		<PoMaterialRequestPurchaseOrderDialog v-model:visible="poVisible" :busy="busy" :yarns="yarns" @create="createPurchaseOrder" />
@@ -44,7 +45,7 @@ import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vu
 import PoMaterialRequestProgram from "./PoMaterialRequestProgram.vue"
 import PoMaterialRequestPurchaseOrderDialog from "./PoMaterialRequestPurchaseOrderDialog.vue"
 import PoMaterialRequestSubmitDialog from "./PoMaterialRequestSubmitDialog.vue"
-import { applyAddition, draftValues, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
+import { applyAddition, draftValues, setColourSelected, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
 
 const props = defineProps({ requestId: { type: String, default: "" }, poMaterialRequestRoutes: { type: Object, default: () => MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } })
 const poMaterialRequestRoutes = props.poMaterialRequestRoutes
@@ -64,7 +65,7 @@ const previewing = ref(false)
 const record = reactive({})
 const permissions = ref({})
 const lots = ref([])
-const values = reactive({ posting_date: "", lots: [], cloth_programs: [] })
+const values = reactive({ posting_date: "", supplier: "", lots: [], cloth_programs: [] })
 const previews = ref({})
 const yarns = ref([])
 const lotPickerVersion = ref(0)
@@ -114,7 +115,7 @@ async function load() {
 			if (sequence !== loadSequence) return
 			record.name = ""; record.docstatus = 0; record.modified = ""
 			permissions.value = defaults.permissions
-			values.posting_date = defaults.posting_date || ""; values.lots = []; values.cloth_programs = []
+			values.posting_date = defaults.posting_date || ""; values.supplier = ""; values.lots = []; values.cloth_programs = []
 			lots.value = []; previews.value = {}; yarns.value = []; fetched.value = false; baseline.value = valuesSignature(values)
 		}
 	} catch (reason) { if (sequence === loadSequence) loadError.value = reason.message }
@@ -166,6 +167,11 @@ async function fetch() {
 function changeAddition(lot, clothItem, fabricType, colour, weight) {
 	applyAddition(values, lot, clothItem, fabricType, colour, weight)
 	if (fetched.value) schedulePreview()
+}
+function changeSelection(lot, clothItem, colour, checked) {
+	setColourSelected(values, lot, clothItem, colour, checked)
+	cancelPreview()
+	refreshPreview()
 }
 function cancelPreview() {
 	clearTimeout(previewTimer)
@@ -238,7 +244,7 @@ async function discardAndLeave() { const to = pendingRoute; leaveVisible.value =
 .pmr-identity h1 { margin: 0; }
 .pmr-unsaved { padding: 2px var(--erp-space-2); border-radius: var(--erp-control-radius); background: var(--erp-attention-soft); color: var(--erp-attention); font-size: var(--erp-font-size-caption); font-weight: 600; }
 .pmr-card { border: 1px solid var(--erp-border); border-radius: var(--erp-panel-radius); background: var(--erp-surface); padding: 18px; margin-bottom: var(--erp-space-3); }
-.pmr-fields { display: grid; grid-template-columns: minmax(220px, .5fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
+.pmr-fields { display: grid; grid-template-columns: minmax(180px, .45fr) minmax(220px, .8fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
 .pmr-lot-picker { display: grid; gap: 6px; min-width: 0; }
 .pmr-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 5px 6px; border: 1px solid var(--erp-border-strong); border-radius: var(--erp-control-radius); background: var(--erp-surface); }
 .pmr-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 10px; border: 1px solid var(--erp-border); border-radius: var(--erp-pill-radius); background: var(--erp-surface-muted); }
@@ -247,5 +253,6 @@ async function discardAndLeave() { const to = pendingRoute; leaveVisible.value =
 .pmr-chips :deep(.common-field) { flex: 1 1 190px; min-width: 170px; }
 .pmr-chips :deep(.common-field__label) { display: none; }
 .pmr-loading { padding: 28px; text-align: center; }
-@media(max-width:640px) { .pmr-card { padding: 12px; } .pmr-fields { grid-template-columns: minmax(0,1fr); } .pmr-header { align-items: flex-start; } .pmr-header-actions { width: 100%; justify-content: flex-start; } }
+@media(max-width:760px) { .pmr-fields { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:640px) { .pmr-card { padding: 12px; } .pmr-header { align-items: flex-start; } .pmr-header-actions { width: 100%; justify-content: flex-start; } }
 </style>

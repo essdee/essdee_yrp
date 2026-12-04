@@ -5,7 +5,7 @@
 			<div class="pmr-summary__stat"><span>Yarn lines</span><strong>{{ rows.length }}</strong></div>
 			<div class="pmr-summary__stat pmr-summary__stat--accent"><span>Total Kg</span><strong>{{ formatKg3(totals.total) }}</strong></div>
 		</div>
-		<p class="pmr-summary__note">Live from the Add Weight on every Lot tab{{ dirty ? " · stored on Save" : "" }}.</p>
+		<p class="pmr-summary__note">Live from the Add Weight on every Lot tab · ticked colours only{{ dirty ? " · stored on Save" : "" }}.</p>
 		<div class="erp-table-wrap" role="region" tabindex="0" aria-label="All Lots yarn summary">
 			<table class="erp-data-table">
 				<thead>
