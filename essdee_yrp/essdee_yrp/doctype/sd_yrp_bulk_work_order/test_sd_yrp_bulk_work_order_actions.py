@@ -42,7 +42,8 @@ class TestSDYRPBulkWorkOrderActions(IntegrationTestCase):
 		oracle = {lot: normal_garment_result(lot) for lot in GARMENT_LOTS}
 		for result in oracle.values():
 			receive_stock(result["deliverables"], result["stock_rows"])
-		bulk = make_bulk(garment_header(), [(lot, oracle[lot]["calc_input"]) for lot in GARMENT_LOTS])
+		header = {**garment_header(), "supplier_document_no": "SUP-DOC-1", "comments": "Pack by size"}
+		bulk = make_bulk(header, [(lot, oracle[lot]["calc_input"]) for lot in GARMENT_LOTS])
 		before = trace_counts()
 
 		previews = {row.lot: get_bulk_lot_work_order(bulk, row) for row in bulk.lots}
@@ -72,6 +73,8 @@ class TestSDYRPBulkWorkOrderActions(IntegrationTestCase):
 			self.assertIn(f"<td>{attribute}</td>", challan_print)
 		for row in bulk.lots:
 			self.assertIn(row.lot, challan_print)
+		self.assertIn("SUP-DOC-1", challan_print)
+		self.assertIn("Pack by size", challan_print)
 		for header in ("DC No", "WO No", "Size / Dia", "Stage / Panel"):
 			self.assertNotIn(header, challan_print)
 		for print_format in PRINT_FORMATS:

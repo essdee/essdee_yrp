@@ -25,6 +25,8 @@ HEADER_FIELDS = (
 	"expected_delivery_date",
 	"submit_delivery_challans",
 	"vehicle_no",
+	"supplier_document_no",
+	"comments",
 )
 ROW_INPUT_FIELDS = ("name", "lot", "item", "production_detail", "calc_input")
 ROW_FIELDS = (
