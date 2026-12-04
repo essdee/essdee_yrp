@@ -68,6 +68,7 @@ watch(() => props.lots.map((row) => row.lot), (names) => {
 .pmr-program h2 { margin: 0 0 var(--erp-space-3); font-size: var(--erp-font-size-section); }
 .pmr-program__updating, .pmr-program__tab-item { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); font-weight: 400; }
 .pmr-program--empty { padding: 28px; color: var(--erp-text-muted); text-align: center; }
+.pmr-program__tabs :deep(.lot-panels) { overflow-y: visible; overscroll-behavior: auto; }
 .pmr-program__tabs :deep(.p-tablist-tab-list) { flex-wrap: wrap; }
 .pmr-program__tabs :deep(.p-tablist-active-bar) { display: none; }
 .pmr-program__tabs :deep(.p-tab) { border-bottom: 2px solid transparent; white-space: nowrap; }

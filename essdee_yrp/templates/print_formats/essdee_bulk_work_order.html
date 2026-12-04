@@ -1,5 +1,5 @@
 {% from "essdee_yrp/templates/print_formats/essdee_work_order_challan.html" import work_order_challan %}
-{% from "essdee_yrp/templates/print_formats/essdee_challan.html" import challan_draft %}
+{% from "essdee_yrp/templates/print_formats/essdee_challan.html" import challan_draft, challan_comments %}
 
 {% macro bulk_lot_header(doc, row, work_order) %}
 <div class="border-style font_weight" style="padding:6px;margin-top:10px;background:#efefef;">
@@ -47,6 +47,7 @@
             <div class="border-group" style="height:15px;">Date : {{ get_created_date(first.posting_date if first else doc.wo_date) }}</div>
             <div class="border-group" style="height:15px;">Process: {{ doc.process_name }}</div>
             <div class="border-group" style="height:15px;">Vehicle No: {{ doc.vehicle_no or "NA" }}</div>
+            <div class="border-group" style="height:15px;">Supplier Doc No: {{ doc.supplier_document_no or "NA" }}</div>
             <div style="height:15px;text-align:center;">Delivery Challans: {{ data.challans | length }}</div>
         </div>
     </div>
@@ -77,5 +78,6 @@
     {% else %}
     <div class="border-style" style="padding:6px;">No Delivery Challan was created by this Bulk Work Order.</div>
     {% endif %}
+    {{ challan_comments(doc.comments) }}
 </div>
 {% endmacro %}

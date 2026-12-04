@@ -35,7 +35,7 @@ class TestMerchPdWebWorkspace(TestCase):
 
 	def test_sections_are_the_merch_pd_cards(self):
 		sections = self.get_capabilities()["sections"]
-		self.assertEqual(list(sections), ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests"])
+		self.assertEqual(list(sections), ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests", "work_order_assignments"])
 		self.assertEqual(sections["lotwise_item_profits"], PD["sections"]["lotwise_item_profits"])
 
 	def test_a_section_its_source_hides_stays_hidden(self):

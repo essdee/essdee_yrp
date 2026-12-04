@@ -1,4 +1,3 @@
-const FABRIC_QTY_EPSILON = 1e-9;
 const FABRIC_COLOUR_CARDS_PER_ROW = 3;
 
 // Every dialog takes an adapter: { title, load_context(source_process), submit(payload) }.
@@ -178,36 +177,6 @@ function render_garment_calculate_dialog(adapter, context) {
 		updateTotals();
 	});
 	updateTotals();
-}
-
-// Non-blocking preview of Knitting quantities above the Lot plan balance.
-function warn_balance_overshoot(ctx, manifest, values) {
-	const overs = [];
-	ctx.rows.forEach((row, i) => {
-		const fields = manifest.filter((m) => m.row === i);
-		if (row.kind === "knitting") {
-			const per_dia = {};
-			const dia_attribute = essdee_yrp.get_dia_attribute();
-			fields.forEach((m) => {
-				const dia = m.reference_item_variant || (m.out_attrs || {})[dia_attribute] || m.label;
-				const limit = m.balance;
-				if (!per_dia[dia]) per_dia[dia] = { sum: 0, limit };
-				per_dia[dia].sum += flt(values[m.fieldname]) || 0;
-			});
-			Object.entries(per_dia).forEach(([dia, agg]) => {
-				if (agg.limit != null && agg.sum > agg.limit + FABRIC_QTY_EPSILON) {
-					overs.push(`${row.cloth_item} · ${dia}: ${agg.sum} > ${__("balance")} ${agg.limit}`);
-				}
-			});
-		}
-	});
-	if (overs.length) {
-		frappe.show_alert({
-			message: __("Exceeds balance:") + "<br>"
-				+ overs.map((o) => frappe.utils.escape_html(o)).join("<br>"),
-			indicator: "orange",
-		}, 8);
-	}
 }
 
 // The IPD derives every attribute; the user only enters quantities. Every
@@ -675,7 +644,6 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 				frappe.msgprint(__("Enter a quantity for at least one row."));
 				return;
 			}
-			warn_balance_overshoot(ctx, manifest, values);
 			adapter.submit({ rows, source_process: ctx.source_process?.value || null }).then(() => d.hide());
 		},
 	};

@@ -42,6 +42,7 @@ test("Merch PD shows Lot, Item Production Detail, PO Material Request, Purchase 
 		["Vendor Bill Tracking", "/merch/bill-tracking"],
 		["Lotwise Item Profit", "/pd/lotwise-item-profits"],
 		["PO Material Request", "/merch-pd/po-material-requests"],
+		["Work Order Assignment", "/merch-pd/work-order-assignments"],
 	])
 	assert.deepEqual(pdLauncherItems().map((item) => item.key), ["products", "product_releases", "lotwise_item_profits", "lay_sheet_planner"])
 })
@@ -58,8 +59,9 @@ test("the department combines Merch, Purchase and PD sections in the registry", 
 		bill_tracking: ["/merch/bill-tracking", "/purchase/bill-tracking"],
 		lotwise_item_profits: ["/pd/lotwise-item-profits"],
 		po_material_requests: ["/merch-pd/po-material-requests", "/merch/po-material-requests", "/purchase/po-material-requests"],
+		work_order_assignments: ["/merch-pd/work-order-assignments"],
 	})
-	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 22, "other combined departments keep every section")
+	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 23, "other combined departments keep every section")
 	assert.deepEqual(locked.workspaces, workspaces)
 })
 
@@ -70,6 +72,12 @@ test("a Merch PD layout opens each card, its create flow and records; other sect
 		assert.notEqual(router.resolve(item.to).matched.length, 0, item.to)
 		assert.equal(getLockedRedirect(router.resolve(item.to), locked), undefined, item.to)
 	}
+	for (const path of ["/merch-pd/work-order-assignments/new", "/merch-pd/work-order-assignments/YRP-WOA-2026-00001", "/merch-pd/work-order-assignments/work-orders/YRP-WO-1", "/merch-pd/work-order-assignments/bulk-work-orders/YRP-BWO-1"]) {
+		assert.notEqual(router.resolve(path).matched.length, 0, path)
+		assert.equal(getLockedRedirect(router.resolve(path), locked), undefined, path)
+	}
+	assert.equal(router.resolve("/merch-pd/work-order-assignments/work-orders/YRP-WO-1").name, MERCH_PD_ROUTES.assignmentWorkOrder)
+	assert.equal(router.resolve("/merch-pd/work-order-assignments/bulk-work-orders/YRP-BWO-1").name, MERCH_PD_ROUTES.assignmentBulkWorkOrder)
 	for (const path of ["/merch-pd", "/merch/lots/new", "/merch/item-production-details/new", "/purchase/purchase-orders/new", "/pd/lotwise-item-profits/new", "/merch/lots/LOT-1"]) {
 		assert.equal(getLockedRedirect(router.resolve(path), locked), undefined, path)
 	}

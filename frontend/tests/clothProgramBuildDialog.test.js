@@ -25,7 +25,7 @@ const livePreview = additions => ({
 	display_totals: { required_weight: 96, extra_weight: 4, manual_additional_weight: additions, program_weight: 100 + additions },
 })
 
-function mountDialog(respond = args => (args.additions ? livePreview(JSON.parse(args.additions)[0].additional_weight) : preview)) {
+function mountDialog(respond = args => (args.additions ? livePreview(JSON.parse(args.additions).totals[0].additional_weight) : preview)) {
 	const calls = []
 	const component = loadComponent(new URL("../src/departments/purchase/lot/ClothProgramBuildDialog.vue", import.meta.url).pathname, {
 		"primevue/button": stub("button"), "primevue/dialog": stub("dialog"), "primevue/inputnumber": stub("inputnumber"), "primevue/message": stub("message"),
@@ -70,7 +70,7 @@ test("Add Weight updates the row total at once and the preview after a debounce"
 	await wait(450)
 	await tick()
 	assert.equal(page.calls.length, 2)
-	assert.deepEqual(JSON.parse(page.calls[1][1].additions), [{ cloth_item: "Cloth", fabric_type: "Main Fabric", colour: "Navy", additional_weight: 125 }])
+	assert.deepEqual(JSON.parse(page.calls[1][1].additions), { totals: [{ cloth_item: "Cloth", fabric_type: "Main Fabric", colour: "Navy", additional_weight: 125 }], cells: [] })
 	assert.match(page.footer(), /Added Kg: \+125/)
 	assert.match(page.footer(), /Total Knitting Program Kg: 225/)
 	assert.equal(page.addWeightTotal(), "+125")
@@ -90,7 +90,7 @@ test("A stale preview response never overwrites a newer one", async () => {
 	const pending = []
 	const page = await opened(args => {
 		if (!args.additions) return preview
-		const weight = JSON.parse(args.additions)[0].additional_weight
+		const weight = JSON.parse(args.additions).totals[0].additional_weight
 		return new Promise(resolve => pending.push(() => resolve(livePreview(weight))))
 	})
 	page.input("Add Weight Main Fabric Navy").onInput({ value: 10 })
@@ -106,8 +106,8 @@ test("A stale preview response never overwrites a newer one", async () => {
 
 test("A preview error is shown and blocks Save and Print until fixed", async () => {
 	const page = await opened(args => {
-		if (args.additions && JSON.parse(args.additions)[0].additional_weight < -200) throw new Error("Dia below zero")
-		return args.additions ? livePreview(JSON.parse(args.additions)[0].additional_weight) : preview
+		if (args.additions && JSON.parse(args.additions).totals[0].additional_weight < -200) throw new Error("Dia below zero")
+		return args.additions ? livePreview(JSON.parse(args.additions).totals[0].additional_weight) : preview
 	})
 	page.input("Add Weight Main Fabric Navy").onInput({ value: -500 })
 	await wait(450)
@@ -130,7 +130,7 @@ test("Save right after typing waits for the current inputs, then stores them and
 	await tick()
 	assert.deepEqual(page.calls.map(([method]) => method), ["get_cloth_program_preview", "get_cloth_program_preview", "recalculate_cloth_program"])
 	assert.deepEqual(page.calls[2], ["recalculate_cloth_program", { lot: "LOT-1", modified: "m1", excess_percentage: 4.8, additions: page.calls[2][1].additions }])
-	assert.equal(JSON.parse(page.calls[2][1].additions)[0].additional_weight, 30)
+	assert.equal(JSON.parse(page.calls[2][1].additions).totals[0].additional_weight, 30)
 	assert.deepEqual(page.events, [["saved"], ["visible", false]])
 	await wait(450)
 	assert.equal(page.calls.length, 3)
@@ -148,6 +148,79 @@ test("Print saves first, then opens the saved Lot's cloth program print", async 
 		assert.deepEqual(page.calls.map(([method]) => method), ["get_cloth_program_preview", "recalculate_cloth_program"])
 		assert.deepEqual(page.events, [["saved"]])
 		assert.equal(opened.location.href, "/printview?doctype=SD+YRP+Lot&name=LOT-1&trigger_print=1&format=Essdee+Lot+Cloth+Program&no_letterhead=1")
+	} finally {
+		delete globalThis.window
+	}
+})
+
+const cellKg = (additions, dia) => additions.cells.find(cell => cell.dia === dia)?.additional_weight
+function cellPreview(additions = { totals: [{ additional_weight: 5 }], cells: [] }, edited = []) {
+	const total = additions.totals[0].additional_weight
+	const share = additions.cells.length ? { "12 Dia": cellKg(additions, "12 Dia"), "14 Dia": cellKg(additions, "14 Dia") } : { "12 Dia": Math.round(total * 0.6), "14 Dia": total - Math.round(total * 0.6) }
+	const added = share["12 Dia"] + share["14 Dia"]
+	const route = (dia, base) => ({ fabric_type: "Main Fabric", dia, weights: { Navy: base + share[dia] }, additions: { Navy: share[dia] }, total: base + share[dia] })
+	const group = { fabric_type: "Main Fabric", routes: [route("12 Dia", 60), route("14 Dia", 40)], colour_totals: { Navy: 100 + added }, total: 100 + added, additions: { Navy: added }, additional_total: added, edited_colours: additions.cells.length ? ["Navy"] : edited }
+	return { ...preview, tables: [{ cloth_item: "Cloth", colours: ["Navy"], colour_totals: { Navy: 100 + added }, total: 100 + added, fabric_groups: [group] }], display_totals: { required_weight: 96, extra_weight: 4, manual_additional_weight: added, program_weight: 100 + added } }
+}
+const respondCells = args => cellPreview(args.additions ? JSON.parse(args.additions) : undefined)
+const lastAdditions = page => JSON.parse(page.calls.at(-1)[1].additions)
+
+test("Each Dia cell edits its own Add Weight and the colour total follows at once", async () => {
+	const page = await opened(respondCells)
+	assert.equal(page.input("Add Weight Main Fabric 12 Dia Navy").modelValue, 3)
+	assert.equal(page.input("Add Weight Main Fabric 14 Dia Navy").modelValue, 2)
+	page.input("Add Weight Main Fabric 14 Dia Navy").onInput({ value: 7 })
+	await tick()
+	assert.equal(page.input("Add Weight Main Fabric Navy").modelValue, 10)
+	assert.equal(page.addWeightTotal(), "+10")
+	await wait(450)
+	await tick()
+	assert.deepEqual(lastAdditions(page), {
+		totals: [{ cloth_item: "Cloth", fabric_type: "Main Fabric", colour: "Navy", additional_weight: 10 }],
+		cells: [
+			{ cloth_item: "Cloth", fabric_type: "Main Fabric", colour: "Navy", dia: "12 Dia", additional_weight: 3 },
+			{ cloth_item: "Cloth", fabric_type: "Main Fabric", colour: "Navy", dia: "14 Dia", additional_weight: 7 },
+		],
+	})
+	assert.match(page.footer(), /Added Kg: \+10/)
+})
+
+test("Typing the colour Add Weight again re-averages all its cells", async () => {
+	const page = await opened(respondCells)
+	page.input("Add Weight Main Fabric 14 Dia Navy").onInput({ value: 7 })
+	await tick()
+	page.input("Add Weight Main Fabric Navy").onInput({ value: 20 })
+	await wait(450)
+	await tick()
+	assert.deepEqual(lastAdditions(page).cells, [])
+	assert.equal(lastAdditions(page).totals[0].additional_weight, 20)
+	assert.equal(page.input("Add Weight Main Fabric 12 Dia Navy").modelValue, 12)
+	assert.equal(page.input("Add Weight Main Fabric 14 Dia Navy").modelValue, 8)
+})
+
+test("A colour saved per cell keeps its cells when saved again untouched", async () => {
+	const saved = { totals: [{ additional_weight: 9 }], cells: [{ dia: "12 Dia", additional_weight: 1 }, { dia: "14 Dia", additional_weight: 8 }] }
+	const page = await opened(args => cellPreview(args.additions ? JSON.parse(args.additions) : saved))
+	page.button("Save").onClick()
+	await wait(50)
+	await tick()
+	const sent = JSON.parse(page.calls.find(([method]) => method === "recalculate_cloth_program")[1].additions)
+	assert.deepEqual(sent.cells.map(cell => [cell.dia, cell.additional_weight]), [["12 Dia", 1], ["14 Dia", 8]])
+	assert.equal(sent.totals[0].additional_weight, 9)
+})
+
+test("Print right after a cell edit stores that edit before printing", async () => {
+	const printed = { location: {} }
+	globalThis.window = { open: () => printed }
+	try {
+		const page = await opened(respondCells)
+		page.input("Add Weight Main Fabric 12 Dia Navy").onInput({ value: 11 })
+		page.button("Print").onClick()
+		await wait(50)
+		await tick()
+		const sent = JSON.parse(page.calls.find(([method]) => method === "recalculate_cloth_program")[1].additions)
+		assert.deepEqual(sent.cells.map(cell => [cell.dia, cell.additional_weight]), [["12 Dia", 11], ["14 Dia", 2]])
+		assert.match(printed.location.href, /Essdee\+Lot\+Cloth\+Program/)
 	} finally {
 		delete globalThis.window
 	}
