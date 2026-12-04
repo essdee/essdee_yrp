@@ -84,6 +84,11 @@ MRP_ROLE_GRANTS = {
 	# Fabric Bill pickers in /partner.
 	**{doctype: {"Fabric User": READ} for doctype in ("SD YRP Lot", "YRP Process", "Supplier")},
 }
+# DocType -> permlevel -> role grants above level 0.
+PERMLEVEL_ROLE_GRANTS = {
+	# Accounts User sets Do Not Submit Invoice, the only permlevel 1 field.
+	"YRP Purchase Invoice": {1: {"Accounts User": ("read", "write")}},
+}
 # YRP grants these roles access production never gave them.
 MRP_ROLE_REVOKES = {
 	"YRP Process Cost": ("Purchase User", "Purchase Manager"),
@@ -109,6 +114,13 @@ def ensure_mrp_role_permissions():
 		for role, permission_types in grants.items():
 			grant_permissions(doctype, role, permission_types)
 		frappe.clear_cache(doctype=doctype)
+	for doctype, levels in PERMLEVEL_ROLE_GRANTS.items():
+		if not frappe.db.exists("DocType", doctype):
+			continue
+		for permlevel, grants in levels.items():
+			for role, permission_types in grants.items():
+				grant_permissions(doctype, role, permission_types, permlevel)
+		frappe.clear_cache(doctype=doctype)
 	for doctype, roles in MRP_ROLE_REVOKES.items():
 		if frappe.db.exists("DocType", doctype):
 			revoke_permissions(doctype, roles)
@@ -119,10 +131,10 @@ def ensure_mrp_role_permissions():
 		map_workflow_roles(PROCESS_COST_WORKFLOW)
 
 
-def grant_permissions(doctype, role, permission_types):
-	filters = {"parent": doctype, "role": role, "permlevel": 0, "if_owner": 0}
+def grant_permissions(doctype, role, permission_types, permlevel=0):
+	filters = {"parent": doctype, "role": role, "permlevel": permlevel, "if_owner": 0}
 	# Frappe copies the standard rows before the first custom grant.
-	name = frappe.db.get_value("Custom DocPerm", filters, "name") or add_permission(doctype, role)
+	name = frappe.db.get_value("Custom DocPerm", filters, "name") or add_permission(doctype, role, permlevel)
 	# add_permission returns None when copying the standard rows already created the role row.
 	name = name or frappe.db.get_value("Custom DocPerm", filters, "name")
 	frappe.db.set_value("Custom DocPerm", name, {ptype: 1 for ptype in permission_types})
