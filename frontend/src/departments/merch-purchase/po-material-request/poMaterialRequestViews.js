@@ -16,9 +16,10 @@ export const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", dep
 export function draftValues(record = {}, lots = [], clothPrograms = []) {
 	return {
 		posting_date: record.posting_date || "",
+		supplier: record.supplier || "",
 		lots: lots.map(({ lot }) => ({ lot })),
 		cloth_programs: clothPrograms.map((row) => ({
-			lot: row.lot, cloth_item: row.cloth_item, fabric_type: row.fabric_type,
+			selected: Number(row.selected ?? 1) ? 1 : 0, lot: row.lot, cloth_item: row.cloth_item, fabric_type: row.fabric_type,
 			colour: row.colour || "", additional_weight: Number(row.additional_weight) || 0,
 		})),
 	}
@@ -74,6 +75,17 @@ export function applyAddition(values, lot, clothItem, fabricType, colour, weight
 	if (target) target.additional_weight = Number(weight) || 0
 }
 
+const isColourRow = (row, lot, clothItem, colour) => row.lot === lot && row.cloth_item === clothItem && (row.colour || "") === rowColour(colour)
+
+/** A colour column is ticked while any of its cloth program rows is selected. */
+export function isColourSelected(clothPrograms, lot, clothItem, colour) {
+	return (clothPrograms || []).some((row) => isColourRow(row, lot, clothItem, colour) && Number(row.selected))
+}
+
+export function setColourSelected(values, lot, clothItem, colour, checked) {
+	for (const row of values.cloth_programs || []) if (isColourRow(row, lot, clothItem, colour)) row.selected = checked ? 1 : 0
+}
+
 export const rowColour = (colour) => (colour === "No Colour" ? "" : colour || "")
 export const formatKg = (value) => Math.round(Number(value) || 0).toLocaleString("en-IN")
 export const formatKg3 = (value) => (Number(value) || 0).toLocaleString("en-IN", { minimumFractionDigits: 3, maximumFractionDigits: 3 })
@@ -86,7 +98,7 @@ export const yarnKind = (colour) => (colour === "Greige" ? "non-dyed" : "dyed ya
 /** Order-insensitive fingerprint of the editable values, for the unsaved-changes check. */
 export function valuesSignature(values) {
 	const rows = (values.cloth_programs || [])
-		.map((row) => [row.lot, row.cloth_item, row.fabric_type, row.colour || "", Number(row.additional_weight) || 0])
+		.map((row) => [row.lot, row.cloth_item, row.fabric_type, row.colour || "", Number(row.additional_weight) || 0, Number(row.selected ?? 1) ? 1 : 0])
 		.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-	return JSON.stringify([values.posting_date || "", (values.lots || []).map((row) => row.lot), rows])
+	return JSON.stringify([values.posting_date || "", values.supplier || "", (values.lots || []).map((row) => row.lot), rows])
 }

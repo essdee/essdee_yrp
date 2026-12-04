@@ -103,6 +103,28 @@ class TestPOMaterialRequestWorkspace(TestSDYRPPOMaterialRequest):
 		self.assertEqual(payload["values"]["default_delivery_location"], supplier)
 		self.assertEqual(payload["values"]["schedule_date"], "2026-12-10")
 
+	def test_save_keeps_the_ticked_colours_and_supplier(self):
+		supplier = frappe.db.get_value("Supplier", {}, "name")
+		values = {**self._values(self.lot_a), "supplier": supplier}
+		next(row for row in values["cloth_programs"] if row["colour"] == self.red)["selected"] = 0
+		saved = workspace.save_po_material_request(values)
+		reloaded = workspace.get_po_material_request_workspace(saved["record"]["name"])
+		self.assertEqual(reloaded["record"]["supplier"], supplier)
+		self.assertEqual(
+			{(row["colour"], row["selected"]) for row in reloaded["cloth_programs"]},
+			{(self.red, 0), (self.navy, 1)},
+		)
+		self.assertEqual(self._preview_yarn_qty(reloaded, self.lot_a.name, self.red), 0)
+		self.assertEqual(self._preview_yarn_qty(reloaded, self.lot_a.name, self.greige), 10)
+
+	def test_rows_without_a_selection_default_to_ticked(self):
+		values = self._values(self.lot_a)
+		for row in values["cloth_programs"]:
+			row.pop("selected", None)
+		preview = workspace.preview_po_material_request(values)
+		self.assertEqual({row["selected"] for row in preview["cloth_programs"]}, {1})
+		self.assertEqual(self._preview_yarn_qty(preview, self.lot_a.name, self.red), 15)
+
 	def test_submit_and_save_need_a_draft(self):
 		draft = workspace.save_po_material_request(self._values(self.lot_a))
 		submitted = workspace.submit_po_material_request(draft["record"]["name"], draft["record"]["modified"])

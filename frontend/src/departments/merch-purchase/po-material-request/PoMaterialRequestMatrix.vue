@@ -7,7 +7,9 @@
 					<tr>
 						<th>Fabric Type</th>
 						<th>Dia</th>
-						<th v-for="colour in table.colours" :key="colour" class="erp-number">{{ colour }}</th>
+						<th v-for="colour in table.colours" :key="colour" class="erp-number" :class="{ 'pmr-matrix__col--on': selected(colour) }">
+							<label class="pmr-matrix__pick"><Checkbox :model-value="selected(colour)" binary :disabled="!editable" :aria-label="`Select ${colour}`" @update:model-value="emit('selection', table.cloth_item, rowColour(colour), $event)" />{{ colour }}</label>
+						</th>
 						<th class="erp-number">Total</th>
 					</tr>
 				</thead>
@@ -15,18 +17,18 @@
 					<tr v-for="route in group.routes" :key="route.dia">
 						<td>{{ group.fabric_type }}</td>
 						<td>{{ route.dia }}</td>
-						<td v-for="colour in table.colours" :key="colour" class="erp-number">{{ route.weights[colour] ? formatKg(route.weights[colour]) : "—" }}</td>
+						<td v-for="colour in table.colours" :key="colour" class="erp-number" :class="offClass(colour)">{{ route.weights[colour] ? formatKg(route.weights[colour]) : "—" }}</td>
 						<td class="erp-number lot-total">{{ formatKg(route.total) }}</td>
 					</tr>
 					<tr class="pmr-matrix__subtotal">
 						<th colspan="2">Total {{ group.fabric_type }}</th>
-						<th v-for="colour in table.colours" :key="colour" class="erp-number">{{ formatKg(group.colour_totals[colour]) }}</th>
+						<th v-for="colour in table.colours" :key="colour" class="erp-number" :class="offClass(colour)">{{ formatKg(group.colour_totals[colour]) }}</th>
 						<th class="erp-number">{{ formatKg(group.total) }}</th>
 					</tr>
 					<tr class="pmr-matrix__add">
 						<th>Add Weight</th>
 						<td class="pmr-matrix__hint">Kg, negative reduces</td>
-						<td v-for="colour in table.colours" :key="colour" class="erp-number">
+						<td v-for="colour in table.colours" :key="colour" class="erp-number" :class="offClass(colour)">
 							<InputNumber
 								v-if="editable"
 								:model-value="addition(group.fabric_type, colour) || null"
@@ -45,7 +47,7 @@
 				<tfoot>
 					<tr>
 						<th colspan="2">Total</th>
-						<th v-for="colour in table.colours" :key="colour" class="erp-number">{{ formatKg(table.colour_totals[colour]) }}</th>
+						<th v-for="colour in table.colours" :key="colour" class="erp-number" :class="offClass(colour)">{{ formatKg(table.colour_totals[colour]) }}</th>
 						<th class="erp-number">{{ formatKg(table.total) }}</th>
 					</tr>
 				</tfoot>
@@ -55,8 +57,9 @@
 </template>
 
 <script setup>
+import Checkbox from "primevue/checkbox"
 import InputNumber from "primevue/inputnumber"
-import { formatKg, formatSignedKg, rowColour } from "./poMaterialRequestViews.js"
+import { formatKg, formatSignedKg, isColourSelected, rowColour } from "./poMaterialRequestViews.js"
 
 const props = defineProps({
 	table: { type: Object, required: true },
@@ -64,7 +67,10 @@ const props = defineProps({
 	clothPrograms: { type: Array, default: () => [] },
 	editable: Boolean,
 })
-const emit = defineEmits(["addition"])
+const emit = defineEmits(["addition", "selection"])
+
+const selected = (colour) => isColourSelected(props.clothPrograms, props.lot, props.table.cloth_item, colour)
+const offClass = (colour) => (selected(colour) ? "" : "pmr-matrix__col--off")
 
 function addition(fabricType, colour) {
 	const row = props.clothPrograms.find((program) => program.lot === props.lot && program.cloth_item === props.table.cloth_item
@@ -80,5 +86,8 @@ const change = (fabricType, colour, value) => emit("addition", props.table.cloth
 .pmr-matrix__head span, .pmr-matrix__hint { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); font-weight: 400; }
 .pmr-matrix__subtotal th { background: var(--erp-surface-muted); }
 .pmr-matrix__add :is(th, td) { background: var(--erp-accent-soft); color: var(--erp-accent-ink); }
+.pmr-matrix__pick { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; cursor: pointer; }
+.pmr-matrix thead .pmr-matrix__col--on { background: var(--erp-success-soft); color: var(--erp-success); }
+.pmr-matrix .pmr-matrix__col--off { opacity: .38; }
 .pmr-matrix__add :deep(.pmr-matrix__input) { width: 76px; padding: 4px 6px; text-align: right; }
 </style>

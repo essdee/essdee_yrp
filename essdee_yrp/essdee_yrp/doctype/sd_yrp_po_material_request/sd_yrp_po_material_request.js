@@ -69,6 +69,7 @@ function render_lot_programs(frm) {
 		const $pane = $wrapper.find(`[data-lot-pane="${CSS.escape(lot)}"]`);
 		load_lot_preview(frm, lot, $pane);
 		bind_add_weight(frm, lot, $pane);
+		bind_colour_selection(frm, lot, $pane);
 	});
 }
 
@@ -78,7 +79,7 @@ function load_lot_preview(frm, lot, $pane) {
 		args: { lot, additions: JSON.stringify(lot_additions(frm, lot)) },
 	}).then((r) => {
 		const focused = document.activeElement?.getAttribute("aria-label");
-		$pane.html(render_matrix(frm, r.message) + render_yarns(frm, lot));
+		$pane.html(render_matrix(frm, lot, r.message) + render_yarns(frm, lot));
 		if (focused) $pane.find(`[aria-label="${CSS.escape(focused)}"]`).trigger("focus");
 	});
 }
@@ -96,7 +97,30 @@ function bind_add_weight(frm, lot, $pane) {
 	});
 }
 
-function render_matrix(frm, preview) {
+function colour_rows(frm, lot, cloth_item, colour) {
+	return (frm.doc.cloth_programs || []).filter((row) => row.lot === lot
+		&& row.cloth_item === cloth_item && (row.colour || "") === colour);
+}
+
+function bind_colour_selection(frm, lot, $pane) {
+	$pane.on("change", "[data-select-colour]", function () {
+		const checked = this.checked ? 1 : 0;
+		colour_rows(frm, lot, this.dataset.clothItem, this.dataset.colour)
+			.forEach((row) => frappe.model.set_value(row.doctype, row.name, "selected", checked));
+		load_lot_preview(frm, lot, $pane);
+	});
+}
+
+function colour_header(frm, lot, table, colour, editable) {
+	const value = colour === "No Colour" ? "" : colour;
+	const checked = colour_rows(frm, lot, table.cloth_item, value).some((row) => row.selected);
+	return `<th class="text-right"><label style="margin: 0; font-weight: inherit;">
+		<input type="checkbox" data-select-colour ${checked ? "checked" : ""} ${editable ? "" : "disabled"}
+			data-cloth-item="${escape(table.cloth_item)}" data-colour="${escape(value)}"
+			aria-label="${escape(__("Select {0}", [colour]))}"> ${escape(colour)}</label></th>`;
+}
+
+function render_matrix(frm, lot, preview) {
 	const editable = frm.doc.docstatus === 0;
 	return preview.tables.map((table) => {
 		const cells = (values) => table.colours.map((colour) => `<th class="text-right">${kg(values[colour])}</th>`).join("");
@@ -134,7 +158,7 @@ function render_matrix(frm, preview) {
 					<table class="table table-bordered table-hover">
 						<thead><tr>
 							<th>${__("Fabric Type")}</th><th>${__("Dia")}</th>
-							${table.colours.map((colour) => `<th class="text-right">${escape(colour)}</th>`).join("")}
+							${table.colours.map((colour) => colour_header(frm, lot, table, colour, editable)).join("")}
 							<th class="text-right">${__("Total")}</th>
 						</tr></thead>
 						<tbody>${body}</tbody>

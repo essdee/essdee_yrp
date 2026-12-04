@@ -206,3 +206,50 @@ class TestSDYRPPOMaterialRequest(IntegrationTestCase):
 		self.assertEqual((po.doctype, po.docstatus, po.is_new()), ("Purchase Order", 0, True))
 		self.assertEqual((po.is_yrp_managed, po.naming_series), (1, "YRP-PO-.YYYY.-"))
 		self.assertTrue(po.get_onload().get("item_details"))
+
+	def _untick(self, doc, lot, colour):
+		for row in doc.cloth_programs:
+			if row.lot == lot.name and row.colour == colour:
+				row.selected = 0
+
+	def test_fetch_yarns_ticks_every_colour(self):
+		doc = self._request(self.lot_a, self.lot_b)
+		self.assertEqual({row.selected for row in doc.cloth_programs}, {1})
+
+	def test_unticked_colour_is_left_out_of_yarn_and_purchase_order(self):
+		doc = self._request(self.lot_a, self.lot_b)
+		self._untick(doc, self.lot_a, self.red)
+		doc.insert(ignore_permissions=True)
+		doc.reload()
+		self.assertEqual(
+			{(row.colour, row.selected) for row in doc.cloth_programs if row.lot == self.lot_a.name},
+			{(self.red, 0), (self.navy, 1)},
+		)
+		expected = {(self.lot_a.name, self.greige): 10, (self.lot_b.name, self.greige): 20}
+		self.assertEqual(self._yarns(doc), expected)
+		doc.submit()
+		items = doc.get_purchase_order_items("ZZ Supplier", "2026-12-10")
+		self.assertEqual(sum(flt(row["qty"]) for row in items), sum(flt(row.qty) for row in doc.yarns))
+		self.assertEqual(sum(flt(row["qty"]) for row in items if row["lot"] == self.lot_a.name), 10)
+
+	def test_existing_rows_default_to_selected(self):
+		meta = frappe.get_meta("SD YRP PO Material Request Cloth")
+		self.assertEqual(meta.get_field("selected").default, "1")
+		default = frappe.db.sql(
+			"""select column_default from information_schema.columns
+			where table_schema = database() and table_name = 'tabSD YRP PO Material Request Cloth'
+			and column_name = 'selected'"""
+		)[0][0]
+		self.assertEqual(str(default).strip("'"), "1")
+
+	def test_supplier_carries_to_the_purchase_order(self):
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_po_material_request.sd_yrp_po_material_request import (
+			make_purchase_order,
+		)
+
+		supplier = frappe.db.get_value("Supplier", {}, "name")
+		doc = self._request(self.lot_a)
+		doc.supplier = supplier
+		doc.insert(ignore_permissions=True)
+		doc.submit()
+		self.assertEqual(make_purchase_order(doc.name, supplier, "2026-12-10").supplier, supplier)

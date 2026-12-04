@@ -19,7 +19,7 @@
 				</span>
 			</button>
 		</div>
-		<PoMaterialRequestMatrix v-if="selected" :table="selected" :lot="lot.lot" :cloth-programs="clothPrograms" :editable="editable" @addition="(...args) => emit('addition', ...args)" />
+		<PoMaterialRequestMatrix v-if="selected" :table="selected" :lot="lot.lot" :cloth-programs="clothPrograms" :editable="editable" @addition="(...args) => emit('addition', ...args)" @selection="(...args) => emit('selection', ...args)" />
 		<p v-else class="pmr-lot-program__empty">No cloth program.</p>
 		<div class="pmr-lot-program__totals">
 			<span>Extra: <strong>{{ preview?.extra_percentage || 0 }}%</strong></span>
@@ -46,7 +46,7 @@ const props = defineProps({
 	editable: Boolean,
 	dirty: Boolean,
 })
-const emit = defineEmits(["select", "addition"])
+const emit = defineEmits(["select", "addition", "selection"])
 const tables = computed(() => props.preview?.tables || [])
 const selected = computed(() => tables.value.find((table) => table.cloth_item === props.selectedCloth) || tables.value[0])
 const lotRows = computed(() => props.clothPrograms.filter((row) => row.lot === props.lot.lot))

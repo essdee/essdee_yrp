@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from yrp.attribute_links import value as attribute_value
 
 from essdee_yrp.api.cloth_program import get_program_preview_rows, recalculate_cloth_program
 from essdee_yrp.print_helpers import get_cloth_program_matrix
@@ -66,6 +67,7 @@ class SDYRPPOMaterialRequest(Document):
 					self.append(
 						"cloth_programs",
 						{
+							"selected": 1,
 							"lot": lot,
 							"cloth_item": table["cloth_item"],
 							"fabric_type": group["fabric_type"],
@@ -75,11 +77,21 @@ class SDYRPPOMaterialRequest(Document):
 						},
 					)
 
+	def get_selected_colours(self, lot):
+		"""(cloth item, colour) pairs ticked for ``lot``; only these are ordered."""
+		return {
+			(row.cloth_item, row.colour or "")
+			for row in self.cloth_programs
+			if row.lot == lot and row.selected
+		}
+
 	def set_yarns(self):
 		self.set("yarns", [])
 		for lot in self.lot_names:
 			lot_doc, rows, matrix = self.get_lot_program(lot, self.get_lot_additions(lot))
 			self.set_program_weights(lot, matrix)
+			selected = self.get_selected_colours(lot)
+			rows = [row for row in rows if (row.cloth_item, attribute_value(row.colour) or "") in selected]
 			for yarn in get_lot_yarn_requirement(lot_doc, rows):
 				self.append("yarns", {"lot": lot, **yarn})
 
@@ -117,6 +129,7 @@ def make_purchase_order(name, delivery_location, delivery_date):
 	purchase_order = make_purchase_order_mapped_doc(
 		doc.get_purchase_order_items(delivery_location, delivery_date)
 	)
+	purchase_order.supplier = doc.supplier
 	purchase_order.is_yrp_managed = 1
 	purchase_order.naming_series = "YRP-PO-.YYYY.-"
 	return purchase_order
