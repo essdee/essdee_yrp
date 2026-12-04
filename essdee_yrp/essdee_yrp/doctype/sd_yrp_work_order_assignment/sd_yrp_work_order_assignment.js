@@ -92,6 +92,13 @@ function woa_add_lot_dialog(frm) {
 		primary_action_label: __("Assign"),
 		primary_action() {
 			if (!state.grid) return
+			const missing = state.grid.fabrics.filter((fabric) => state.picks[fabric.item]?.size && !(flt(state.rates[fabric.item]) > 0))
+			if (missing.length) {
+				state.rate_error = true
+				state.fabric = missing[0].item
+				render()
+				return
+			}
 			woa_assign(frm, state)
 			dialog.hide()
 		},
@@ -131,12 +138,13 @@ function woa_add_lot_dialog(frm) {
 		const body = fabric.rows.map((row) => `<tr><th><button class="btn btn-xs btn-default" data-row="${frappe.utils.escape_html(row)}">${frappe.utils.escape_html(row)}</button></th>${fabric.cols.map((col) => woa_cell_html(cells[`${row}|${col}`], picks)).join("")}</tr>`).join("")
 		const total = fabrics.reduce((sum, row) => sum + [...(state.picks[row.item]?.values() || [])].reduce((s, qty) => s + flt(qty), 0), 0)
 		const count = fabrics.reduce((sum, row) => sum + (state.picks[row.item]?.size || 0), 0)
-		const source = !fabric.process_cost ? __("No Process Cost yet; a rate creates one for this Lot.")
-			: fabric.priced_by ? __("{0} is priced per {1}; enter a rate to set one flat rate for this Lot.", [fabric.process_cost, fabric.priced_by])
-			: __("From {0}; a changed rate creates a Process Cost for this Lot with the Work Order.", [fabric.process_cost])
-		const rate = `<div class="form-inline mb-3"><label class="mr-2">${__("Rate")}</label><input type="number" min="0" step="any" class="form-control input-sm mr-2" style="width:140px" data-rate value="${state.rates[fabric.item] ?? ""}"><span class="text-muted small">${frappe.utils.escape_html(source)}</span></div>`
+		const rate_missing = state.rate_error && picks.size && !(flt(state.rates[fabric.item]) > 0)
+		const rate = `<div class="mb-3"><label class="control-label reqd">${__("Rate")}</label><input type="number" min="0" step="any" class="form-control input-sm" style="width:140px" data-rate value="${state.rates[fabric.item] ?? ""}">${rate_missing ? `<div class="text-danger small">${__("Rate is required")}</div>` : ""}</div>`
 		wrapper.html(`${tabs}${rate}<div style="overflow:auto;max-height:56vh"><table class="table table-bordered table-sm text-center">${head}${body}</table></div><p><b>${count}</b> ${__("cells")} · <span data-total>${format_number(total, null, 2)}</span> ${fabric.uom}</p>`)
-		wrapper.find("[data-rate]").on("change", (event) => { state.rates[fabric.item] = event.currentTarget.value === "" ? null : flt(event.currentTarget.value) })
+		wrapper.find("[data-rate]").on("change", (event) => {
+			state.rates[fabric.item] = event.currentTarget.value === "" ? null : flt(event.currentTarget.value)
+			if (state.rate_error) render()
+		})
 		wrapper.find("[data-qty]").on("change", (event) => {
 			const qty = flt(event.currentTarget.value)
 			const map = (state.picks[state.fabric] ||= new Map())

@@ -8,7 +8,6 @@ from essdee_yrp.api.work_order import get_fabric_calculate_context
 from essdee_yrp.bulk_work_order import new_work_order
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_bulk_work_order.test_sd_yrp_bulk_work_order import (
 	SOURCE_LOCATION,
-	approve_process_cost,
 )
 from essdee_yrp.wo_assignment import grid, work_orders
 
@@ -35,7 +34,7 @@ def open_cells(lot, item=CLOTH, count=2):
 
 
 def make_assignment(lots, supplier=SUPPLIER, submit=True, rates=None):
-	"""`lots` = {lot: {item: [cells]}}; a cell's "quantity" defaults to its remaining; `rates` = {lot: rate}."""
+	"""`lots` = {lot: {item: [cells]}}; a cell's "quantity" defaults to its remaining; `rates` = {lot: rate}, default 1."""
 	doc = frappe.new_doc(DOCTYPE)
 	doc.update({"process_name": PROCESS, "supplier": supplier})
 	for lot, items in lots.items():
@@ -47,7 +46,7 @@ def make_assignment(lots, supplier=SUPPLIER, submit=True, rates=None):
 					"lot": lot,
 					"item": item,
 					"production_detail": production_detail,
-					"rate": (rates or {}).get(lot),
+					"rate": (rates or {}).get(lot, 1),
 				},
 			)
 			for cell in cells:
@@ -144,6 +143,10 @@ class TestWorkOrderAssignment(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			make_assignment({LOT: {PART_KNITTED: [done]}})
 
+	def test_a_lot_line_without_a_rate_is_rejected(self):
+		with self.assertRaisesRegex(frappe.ValidationError, f"Lot {LOT} \\({CLOTH}\\): enter a Rate"):
+			make_assignment({LOT: {CLOTH: open_cells(LOT, count=1)}}, rates={LOT: 0})
+
 	def test_a_lot_row_without_cells_is_rejected(self):
 		doc = frappe.new_doc(DOCTYPE)
 		doc.update({"process_name": PROCESS, "supplier": SUPPLIER})
@@ -175,7 +178,6 @@ class TestWorkOrderAssignment(IntegrationTestCase):
 	def test_work_order_submit_closes_and_cancel_reopens_the_line(self):
 		doc = make_assignment({LOT: {CLOTH: open_cells(LOT)}})
 		name = work_orders.create_work_order(doc.name, doc.lots[0].name, work_order_values())
-		approve_process_cost(doc.lots[0], PROCESS, SUPPLIER)
 		work_order = frappe.get_doc("YRP Work Order", name)
 		work_order.submit()
 		doc.reload()
@@ -204,8 +206,6 @@ class TestWorkOrderAssignment(IntegrationTestCase):
 		self.assertTrue(all(row.calc_input for row in bulk.lots))
 		doc.reload()
 		self.assertEqual({row.line_status for row in doc.lots}, {"WO Created"})
-		for row in bulk.lots:
-			approve_process_cost(row, PROCESS, SUPPLIER)
 		bulk.save()
 		bulk.submit()
 		doc.reload()
@@ -288,7 +288,6 @@ class TestWorkOrderAssignment(IntegrationTestCase):
 		cells = open_cells(LOT, count=1)
 		doc = make_assignment({LOT: {CLOTH: cells}})
 		name = work_orders.create_work_order(doc.name, doc.lots[0].name, work_order_values())
-		approve_process_cost(doc.lots[0], PROCESS, SUPPLIER)
 		frappe.get_doc("YRP Work Order", name).submit()
 		work_orders.close_lines(doc.name, [doc.lots[0].name], "Knit the rest elsewhere")
 		doc.reload()

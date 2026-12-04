@@ -25,6 +25,7 @@ def lot_values(lot, cells):
 		"lot": lot,
 		"item": CLOTH,
 		"production_detail": fabric["production_detail"],
+		"rate": 1,
 		"cells": [
 			{**cell_fields(cell), "quantity": cell.get("quantity", cell["remaining"])} for cell in cells
 		],
