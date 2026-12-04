@@ -33,7 +33,7 @@ const loading = ref(true)
 const loadError = ref("")
 const sections = ref({})
 const reports = ref([])
-const visibleWorkspaces = computed(() => visibleMerchLauncherItems(sections.value, props.items))
+const visibleWorkspaces = computed(() => visibleMerchLauncherItems(sections.value, props.items).map((item) => (sections.value[item.key]?.pending ? { ...item, badge: `${sections.value[item.key].pending} pending` } : item)))
 
 async function load() {
 	loading.value = true

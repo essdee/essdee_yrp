@@ -148,6 +148,23 @@ function bulkWorkOrderPages(listPath, backLabel) {
 		{ path: `${listPath}/:bulkWorkOrderId`, name: routeNames.view, component: BulkWorkOrderEditorPage, props },
 	]
 }
+const WO_ASSIGNMENT_PATH = "/merch-pd/work-order-assignments"
+/** Merch PD Work Order Assignment pages, with the Work Order and Bulk Work Order pages they create kept inside Merch PD. */
+function workOrderAssignmentPages() {
+	const names = MERCH_PD_ROUTES
+	const workOrderEditor = { backTo: WO_ASSIGNMENT_PATH, backLabel: "Work Order Assignments", listRouteName: names.workOrderAssignments, viewRouteName: names.assignmentWorkOrder }
+	const bulk = { listPath: WO_ASSIGNMENT_PATH, routeNames: { list: names.workOrderAssignments, new: names.assignmentBulkWorkOrderNew, view: names.assignmentBulkWorkOrder } }
+	return [
+		{ path: WO_ASSIGNMENT_PATH, name: names.workOrderAssignments, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentsList.vue") },
+		{ path: `${WO_ASSIGNMENT_PATH}/new`, name: names.workOrderAssignmentNew, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentPage.vue") },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/new`, name: names.assignmentWorkOrderNew, component: FabricWorkOrderEditorPage, props: workOrderEditor },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/:workOrderId/edit`, name: names.assignmentWorkOrderEdit, component: FabricWorkOrderEditorPage, props: workOrderEditor },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/:workOrderId`, name: names.assignmentWorkOrder, component: FabricWorkOrder, props: { backTo: WO_ASSIGNMENT_PATH, backLabel: "Work Order Assignments", viewRouteName: names.assignmentWorkOrder, newRouteName: names.assignmentWorkOrderNew, editRouteName: names.assignmentWorkOrderEdit } },
+		{ path: `${WO_ASSIGNMENT_PATH}/bulk-work-orders/new`, name: names.assignmentBulkWorkOrderNew, component: BulkWorkOrderEditorPage, props: bulk },
+		{ path: `${WO_ASSIGNMENT_PATH}/bulk-work-orders/:bulkWorkOrderId`, name: names.assignmentBulkWorkOrder, component: BulkWorkOrderEditorPage, props: bulk },
+		{ path: `${WO_ASSIGNMENT_PATH}/:assignmentId`, name: names.workOrderAssignment, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentPage.vue"), props: idProps("assignmentId") },
+	]
+}
 const CUT_PANEL_BOX_STICKER_PAGES = { newRouteName: "cut-panel-box-sticker-print-new", viewRouteName: "cut-panel-box-sticker-print" }
 const PURCHASE_BOX_STICKER_PAGES = { newRouteName: "purchase-box-sticker-print-new", viewRouteName: "purchase-box-sticker-print" }
 const PLANNING_BOX_STICKER_PAGES = { newRouteName: PLANNING_ROUTES.boxStickerNew, viewRouteName: PLANNING_ROUTES.boxSticker }
@@ -952,6 +969,7 @@ const routes = [
 	{ path: "/merch-pd/po-material-requests", name: MERCH_PD_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
 	{ path: "/merch-pd/po-material-requests/new", name: MERCH_PD_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
 	{ path: "/merch-pd/po-material-requests/:requestId", name: MERCH_PD_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES }) },
+	...workOrderAssignmentPages(),
 	{ path: "/merch-purchase/lots", name: MERCH_PURCHASE_ROUTES.lots, component: MerchPurchaseLotsList },
 	{ path: "/merch-purchase/lots/new", name: MERCH_PURCHASE_ROUTES.lotNew, component: MerchPurchaseLotEditorPage },
 	{ path: "/merch-purchase/lots/:lotId", name: MERCH_PURCHASE_ROUTES.lot, component: MerchPurchaseLotPage, props: true },

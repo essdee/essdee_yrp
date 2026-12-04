@@ -113,6 +113,7 @@
 	"merch-pd:bill_tracking",
 	"merch-pd:lotwise_item_profits",
 	"merch-pd:po_material_requests",
+	"merch-pd:work_order_assignments",
 	"sales:production_orders",
 	"sales:item_prices",
 	"sales:reports",

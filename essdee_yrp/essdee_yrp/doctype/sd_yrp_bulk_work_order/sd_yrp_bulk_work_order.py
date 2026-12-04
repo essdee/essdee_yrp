@@ -7,6 +7,7 @@ from essdee_yrp import bulk_work_order
 from essdee_yrp.api.work_order import _get_work_order_selection_context
 from essdee_yrp.bulk_work_order.preview import get_bulk_lot_work_order
 from essdee_yrp.cutting.movement import get_location_address
+from essdee_yrp.wo_assignment import work_orders as assignment_work_orders
 
 STATUS_BY_DOCSTATUS = {0: "Draft", 1: "Submitted", 2: "Cancelled"}
 
@@ -35,7 +36,11 @@ class SDYRPBulkWorkOrder(Document):
 		if issues:
 			frappe.throw(issues, as_list=True, title=_("Bulk Work Order is not ready to submit"))
 
+	def on_update(self):
+		assignment_work_orders.sync_bulk_lines(self)
+
 	def on_submit(self):
+		assignment_work_orders.link_bulk_rows(self)
 		bulk_work_order.create_documents(self)
 
 	def before_print(self, settings=None):
@@ -57,6 +62,10 @@ class SDYRPBulkWorkOrder(Document):
 
 	def on_cancel(self):
 		bulk_work_order.cancel_documents(self)
+		assignment_work_orders.release_bulk_lines(self)
+
+	def on_trash(self):
+		assignment_work_orders.release_bulk_lines(self)
 
 	def set_source_defaults(self):
 		if self.supplier:

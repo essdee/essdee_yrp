@@ -44,6 +44,7 @@
 						<span class="workspace-launcher__body">
 							<strong>{{ item.label }}</strong>
 							<small>{{ item.description }}</small>
+							<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
 						</span>
 						<i class="pi pi-arrow-right workspace-launcher__arrow" aria-hidden="true" />
 					</RouterLink>
@@ -196,6 +197,17 @@ const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]
 	flex-direction: column;
 	justify-content: center;
 	overflow-wrap: anywhere;
+}
+
+.workspace-launcher__badge {
+	align-self: flex-start;
+	margin-top: var(--erp-space-1);
+	padding: 1px 8px;
+	border-radius: var(--erp-pill-radius);
+	background: var(--erp-attention-soft);
+	color: var(--erp-attention);
+	font-size: var(--erp-font-size-caption);
+	font-weight: var(--erp-font-weight-semibold);
 }
 
 .workspace-launcher__body strong {

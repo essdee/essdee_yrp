@@ -6,4 +6,12 @@ export const MERCH_PD_ROUTES = {
 	poMaterialRequests: "merch-pd-po-material-requests",
 	poMaterialRequestNew: "merch-pd-po-material-request-new",
 	poMaterialRequest: "merch-pd-po-material-request",
+	workOrderAssignments: "merch-pd-work-order-assignments",
+	workOrderAssignmentNew: "merch-pd-work-order-assignment-new",
+	workOrderAssignment: "merch-pd-work-order-assignment",
+	assignmentWorkOrder: "merch-pd-work-order-assignment-work-order",
+	assignmentWorkOrderNew: "merch-pd-work-order-assignment-work-order-new",
+	assignmentWorkOrderEdit: "merch-pd-work-order-assignment-work-order-edit",
+	assignmentBulkWorkOrder: "merch-pd-work-order-assignment-bulk-work-order",
+	assignmentBulkWorkOrderNew: "merch-pd-work-order-assignment-bulk-work-order-new",
 }

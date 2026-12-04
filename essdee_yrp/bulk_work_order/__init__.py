@@ -44,6 +44,8 @@ def new_work_order(header, row):
 			"lot": row.get("lot"),
 			"item": row.get("item"),
 			"production_detail": row.get("production_detail"),
+			"sd_yrp_wo_assignment": row.get("wo_assignment"),
+			"sd_yrp_wo_assignment_lot": row.get("assignment_lot"),
 		}
 	)
 	set_includes_packing(work_order)

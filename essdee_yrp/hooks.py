@@ -573,12 +573,15 @@ doc_events = {
 			"essdee_yrp.finishing.work_order.on_submit",
 			"essdee_yrp.sewing.plan.on_work_order_submit",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.wo_assignment.work_orders.on_work_order_submit",
 		],
 		"on_cancel": [
 			"essdee_yrp.finishing.work_order.on_cancel",
 			"essdee_yrp.sewing.plan.on_work_order_cancel",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.wo_assignment.work_orders.on_work_order_cancel",
 		],
+		"on_trash": "essdee_yrp.wo_assignment.work_orders.on_work_order_trash",
 	},
 	"YRP Delivery Challan": {
 		"before_print": "essdee_yrp.print_helpers.prepare_print_document",
