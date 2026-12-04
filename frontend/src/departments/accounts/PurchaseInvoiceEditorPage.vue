@@ -179,7 +179,8 @@ const editorGroups = computed(() => PURCHASE_INVOICE_EDITOR_GROUPS.map((group) =
 	...group,
 	fields: group.fields
 		.filter((fieldname) => !PURCHASE_INVOICE_DISPLAY_FIELDS.includes(fieldname) || hasValue(form[fieldname]))
-		.map((fieldname) => purchaseInvoiceEditorField(fieldname, editor.value)),
+		.map((fieldname) => purchaseInvoiceEditorField(fieldname, editor.value))
+		.filter((field) => !field.hidden),
 })))
 
 async function load() {

@@ -74,8 +74,14 @@ def _field_schema(doc, fieldname: str) -> dict:
 		"fieldtype": field.fieldtype,
 		"options": field.options,
 		"reqd": bool(field.reqd),
-		"read_only": bool(field.read_only),
+		"read_only": bool(field.read_only) or not _has_field_access(doc, field, "write"),
+		"hidden": not _has_field_access(doc, field, "read"),
 	}
+
+
+def _has_field_access(doc, field, permission_type: str) -> bool:
+	"""Mirror Desk: Frappe resets higher-permlevel values the user cannot write."""
+	return not field.permlevel or doc.has_permlevel_access_to(field.fieldname, field, permission_type)
 
 
 def _editor_items(doc) -> list[dict]:
