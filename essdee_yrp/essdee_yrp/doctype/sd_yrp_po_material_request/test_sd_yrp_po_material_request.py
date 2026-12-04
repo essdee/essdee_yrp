@@ -157,6 +157,24 @@ class TestSDYRPPOMaterialRequest(IntegrationTestCase):
 			preview = cloth_program.get_cloth_program_preview(lot.name)
 			self.assertEqual(preview["display_totals"]["program_weight"], program)
 
+	def test_lot_cell_add_weight_flows_into_yarn_and_survives_submit(self):
+		cell = {"cloth_item": self.cloth, "fabric_type": "Main Fabric", "colour": self.red}
+		cloth_program.recalculate_cloth_program(
+			self.lot_a.name,
+			additions={
+				"totals": [{**cell, "additional_weight": 10}],
+				"cells": [{**cell, "dia": self.dia, "additional_weight": 10}],
+			},
+		)
+		doc = self._request(self.lot_a)
+		doc.insert(ignore_permissions=True)
+		self.assertEqual(self._yarns(doc)[(self.lot_a.name, self.red)], 20)
+		doc.submit()
+		self.lot_a.reload()
+		cells = frappe.parse_json(self.lot_a.cloth_program_additions)["cells"]
+		self.assertEqual([(row["dia"], row["additional_weight"]) for row in cells], [(self.dia, 10)])
+		self.assertEqual(sum(flt(r.weight) for r in self.lot_a.lot_fabric_programs), 60)
+
 	def test_purchase_order_rows_are_lot_wise_yarn(self):
 		doc = self._request(self.lot_a, self.lot_b)
 		doc.insert(ignore_permissions=True)

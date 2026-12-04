@@ -765,16 +765,33 @@ function cloth_program_inputs(dialog) {
 	if (extra_percentage < 0) {
 		frappe.throw(__("Cloth Excess Percentage cannot be negative."));
 	}
-	const additions = [];
-	dialog.fields_dict.cloth_program_result.$wrapper.find("[data-cloth-program-addition]").each((_index, input) => {
-		additions.push({
-			cloth_item: input.dataset.clothItem,
-			fabric_type: input.dataset.fabricType,
-			colour: input.dataset.colour,
-			additional_weight: Math.trunc(Number(input.value) || 0),
-		});
+	const $wrapper = dialog.fields_dict.cloth_program_result.$wrapper;
+	const totals = [], cells = [];
+	$wrapper.find("[data-cloth-program-addition]").each((_index, input) => {
+		const row = { cloth_item: input.dataset.clothItem, fabric_type: input.dataset.fabricType, colour: input.dataset.colour };
+		if (input.dataset.edited !== "1") {
+			totals.push({ ...row, additional_weight: Math.trunc(Number(input.value) || 0) });
+			return;
+		}
+		const colour_cells = cloth_program_colour_cells($wrapper, input).toArray()
+			.map((cell) => ({ ...row, dia: cell.dataset.dia, additional_weight: Math.trunc(Number(cell.value) || 0) }));
+		cells.push(...colour_cells);
+		totals.push({ ...row, additional_weight: colour_cells.reduce((sum, cell) => sum + cell.additional_weight, 0) });
 	});
-	return { excess_percentage: extra_percentage, additions: JSON.stringify(additions) };
+	return { excess_percentage: extra_percentage, additions: JSON.stringify({ totals, cells }) };
+}
+
+// The per-Dia Add Weight inputs of the colour that ``input`` (colour or cell input) belongs to.
+function cloth_program_colour_cells($wrapper, input) {
+	const { clothItem, fabricType, colour } = input.dataset;
+	return $wrapper.find("[data-cloth-program-cell]").filter((_index, cell) =>
+		cell.dataset.clothItem === clothItem && cell.dataset.fabricType === fabricType && cell.dataset.colour === colour);
+}
+
+function cloth_program_colour_input($wrapper, cell) {
+	const { clothItem, fabricType, colour } = cell.dataset;
+	return $wrapper.find("[data-cloth-program-addition]").filter((_index, input) =>
+		input.dataset.clothItem === clothItem && input.dataset.fabricType === fabricType && input.dataset.colour === colour);
 }
 
 function calculate_cloth_program(frm, dialog, inputs) {
@@ -836,10 +853,23 @@ function live_cloth_program_preview(frm, dialog) {
 		clearTimeout(timer);
 		timer = setTimeout(refresh, 350);
 	};
-	$wrapper.on("input", "[data-cloth-program-addition]", function () {
-		const total = $(this).closest("tr").find("[data-cloth-program-addition]").toArray()
+	const update_row_total = ($row) => {
+		const total = $row.find("[data-cloth-program-addition]").toArray()
 			.reduce((sum, input) => sum + Math.trunc(Number(input.value) || 0), 0);
-		$(this).closest("tr").find("[data-cloth-program-addition-total]").text(signed_cloth_kg(total));
+		$row.find("[data-cloth-program-addition-total]").text(signed_cloth_kg(total));
+	};
+	// Typing a colour's Add Weight re-spreads it over every Dia; typing a Dia cell fixes that colour per cell.
+	$wrapper.on("input", "[data-cloth-program-addition]", function () {
+		this.dataset.edited = "0";
+		update_row_total($(this).closest("tr"));
+		schedule();
+	});
+	$wrapper.on("input", "[data-cloth-program-cell]", function () {
+		const $colour = cloth_program_colour_input($wrapper, this);
+		const total = cloth_program_colour_cells($wrapper, this).toArray()
+			.reduce((sum, cell) => sum + Math.trunc(Number(cell.value) || 0), 0);
+		$colour.val(total || "").attr("data-edited", "1");
+		update_row_total($colour.closest("tr"));
 		schedule();
 	});
 	dialog.fields_dict.extra_percentage.$input.on("input", schedule);
@@ -858,7 +888,7 @@ function cloth_program_error(r) {
 function update_cloth_program_preview($wrapper, preview) {
 	const $next = $("<div>");
 	render_cloth_program_preview($next, preview);
-	const live = (root) => root.find("[data-cloth-program-live] td, [data-cloth-program-live] th, [data-cloth-program-text]").filter((_i, cell) => !$(cell).find("input").length);
+	const live = (root) => root.find("[data-cloth-program-live] td, [data-cloth-program-live] th, [data-cloth-program-text], [data-cloth-program-kg]").filter((_i, cell) => !$(cell).find("input").length);
 	const current_cells = live($wrapper), next_cells = live($next);
 	if (current_cells.length !== next_cells.length) {
 		const focused = document.activeElement?.getAttribute("aria-label");
@@ -868,6 +898,12 @@ function update_cloth_program_preview($wrapper, preview) {
 	}
 	current_cells.each((index, cell) => {
 		if (cell.innerHTML !== next_cells[index].innerHTML) cell.innerHTML = next_cells[index].innerHTML;
+	});
+	// Averaged colours show the server's per-Dia spread; edited colours keep what was typed.
+	const next_inputs = $next.find("[data-cloth-program-cell]");
+	$wrapper.find("[data-cloth-program-cell]").each((index, cell) => {
+		const edited = cloth_program_colour_input($wrapper, cell).attr("data-edited") === "1";
+		if (!edited && cell !== document.activeElement) cell.value = next_inputs[index].value;
 	});
 }
 
@@ -908,7 +944,15 @@ function render_cloth_program_preview($wrapper, preview) {
 				<tr>
 					<td>${escape(route.fabric_type)}</td>
 					<td>${escape(route.dia)}</td>
-					${table.colours.map((colour) => `<td class="text-right">${route.weights[colour] ? kg(route.weights[colour]) : "—"}</td>`).join("")}
+					${table.colours.map((colour) => `<td class="text-right">
+						<span data-cloth-program-kg>${route.weights[colour] ? kg(route.weights[colour]) : "—"}</span>
+						${colour in (route.additions || {}) ? `
+							<input type="number" step="1" class="form-control input-xs text-right" style="width: 72px; margin-left: auto; margin-top: 4px;"
+								value="${route.additions[colour] || ""}" placeholder="0" data-cloth-program-cell
+								data-cloth-item="${escape(table.cloth_item)}" data-fabric-type="${escape(group.fabric_type)}"
+								data-colour="${escape(colour === "No Colour" ? "" : colour)}" data-dia="${escape(route.dia)}"
+								aria-label="${escape(__("Add Weight for {0} / {1} / {2}", [group.fabric_type, route.dia, colour]))}">` : ""}
+					</td>`).join("")}
 					<td class="text-right"><strong>${kg(route.total)}</strong></td>
 				</tr>`).join("")}
 			<tr class="active">
@@ -925,6 +969,7 @@ function render_cloth_program_preview($wrapper, preview) {
 							value="${group.additions[colour] || ""}" placeholder="0" data-cloth-program-addition
 							data-cloth-item="${escape(table.cloth_item)}" data-fabric-type="${escape(group.fabric_type)}"
 							data-colour="${escape(colour === "No Colour" ? "" : colour)}"
+							data-edited="${(group.edited_colours || []).includes(colour) ? 1 : 0}"
 							aria-label="${escape(__("Add Weight for {0} / {1}", [group.fabric_type, colour]))}">
 					</th>`).join("")}
 				<th class="text-right" data-cloth-program-addition-total>${signed_kg(group.additional_total)}</th>
@@ -956,6 +1001,7 @@ function render_cloth_program_preview($wrapper, preview) {
 			<div class="alert alert-danger" data-cloth-program-error style="display: none;"></div>
 			<div class="text-muted small" style="margin-bottom: 10px;">
 				${__("Nothing is saved until you click Save or Print. Totals update as you type Add Weight or the percentage.")}
+				${__("A colour's Add Weight is spread over its Dias; edit a Dia cell to set its kg, and the colour's Add Weight becomes the sum of its cells.")}
 				<span data-cloth-program-text>${__("Cloth Kg per 1 Kg Yarn")}: <strong>${escape(preview.cloth_per_kg_yarn)}</strong>
 				· ${__("Extra")}: <strong>${escape(preview.extra_percentage)}%</strong></span>
 				<strong class="text-primary" data-cloth-program-status></strong>
