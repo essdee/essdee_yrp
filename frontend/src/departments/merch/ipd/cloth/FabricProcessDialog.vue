@@ -42,7 +42,7 @@
 							<span v-for="(value, valueIndex) in entry.chips" :key="value" class="ipd-fp-chip ipd-fp-chip--introduce">
 								{{ value }}<button type="button" class="ipd-fp-x" :aria-label="`Remove ${value}`" @click="entry.chips.splice(valueIndex, 1)">×</button>
 							</span>
-							<InputText v-model="entry.input" :list="listId(entry.attr)" placeholder="type a value, press Enter" :data-testid="`fp-introduce-input-${index}`" @keydown.enter.prevent="addChip(entry)" />
+							<LinkField v-model="entry.input" v-bind="valueField(entry.attr)" placeholder="pick a value" :data-testid="`fp-introduce-input-${index}`" @select="addChip(entry)" />
 						</div>
 					</div>
 					<template v-if="!draft.consume_attrs.length">
@@ -69,14 +69,14 @@
 							<div class="ipd-fp-rule__side">
 								<label v-for="attribute in draft.consume_attrs" :key="attribute" class="ipd-fp-pair">
 									<span class="ipd-fp-attr">{{ attribute }}</span>
-									<InputText v-model="rule.in[attribute]" :list="listId(attribute)" placeholder="consumed value" :data-testid="`fp-rule-from-${ruleIndex}-${attribute}`" />
+									<LinkField v-model="rule.in[attribute]" v-bind="valueField(attribute)" placeholder="consumed value" :data-testid="`fp-rule-from-${ruleIndex}-${attribute}`" />
 								</label>
 							</div>
 							<span class="ipd-fp-arrow">→</span>
 							<div class="ipd-fp-rule__side">
 								<label v-for="entry in draft.introduce" :key="entry.attr" class="ipd-fp-pair">
 									<span class="ipd-fp-attr">{{ entry.attr }}</span>
-									<InputText v-model="rule.out[entry.attr]" :list="listId(entry.attr)" placeholder="produced value" :data-testid="`fp-rule-to-${ruleIndex}-${entry.attr}`" />
+									<LinkField v-model="rule.out[entry.attr]" v-bind="valueField(entry.attr)" placeholder="produced value" :data-testid="`fp-rule-to-${ruleIndex}-${entry.attr}`" />
 								</label>
 								<span v-if="!draft.introduce.length" class="erp-help-text">nothing introduced — the consumed attribute is dropped</span>
 							</div>
@@ -100,13 +100,13 @@
 						</div>
 						<div v-for="attribute in draft.change_attrs" :key="attribute" class="ipd-fp-pair">
 							<span class="ipd-fp-attr">{{ attribute }}</span>
-							<InputText v-model="group[attribute].from" :list="listId(attribute)" placeholder="from" :data-testid="`fp-from-${groupIndex}-${attribute}`" />
+							<LinkField v-model="group[attribute].from" v-bind="valueField(attribute)" placeholder="from" :data-testid="`fp-from-${groupIndex}-${attribute}`" />
 							<span class="ipd-fp-arrow">→</span>
-							<InputText v-model="group[attribute].to" :list="listId(attribute)" placeholder="to" :data-testid="`fp-to-${groupIndex}-${attribute}`" />
+							<LinkField v-model="group[attribute].to" v-bind="valueField(attribute)" placeholder="to" :data-testid="`fp-to-${groupIndex}-${attribute}`" />
 						</div>
 						<div v-if="draft.pin_attr" class="ipd-fp-pair">
 							<span class="ipd-fp-attr">when {{ draft.pin_attr }} =</span>
-							<InputText v-model="group.__pin" :list="listId(draft.pin_attr)" placeholder="any" :data-testid="`fp-when-${groupIndex}`" />
+							<LinkField v-model="group.__pin" v-bind="valueField(draft.pin_attr)" placeholder="any" show-clear :data-testid="`fp-when-${groupIndex}`" />
 						</div>
 					</div>
 					<Button :label="draft.change_attrs.length > 1 ? 'Another combination' : 'Another transition'" icon="pi pi-plus" text severity="secondary" size="small" data-testid="fp-add-group" @click="draft.groups.push(blankGroup(draft.change_attrs))" />
@@ -124,9 +124,6 @@
 			<p v-else class="ipd-cloth-strip ipd-cloth-strip--info">Nothing — pass-through. The item is unchanged and no matrix is built.</p>
 
 			<Message v-if="problem" severity="warn" :closable="false">{{ problem }}</Message>
-			<datalist v-for="(values, attribute) in valueOptions" :id="listId(attribute)" :key="attribute">
-				<option v-for="value in values" :key="value" :value="value" />
-			</datalist>
 		</div>
 		<template #footer>
 			<Button label="Cancel" severity="secondary" text data-testid="fp-cancel" @click="emit('cancel')" />
@@ -136,14 +133,14 @@
 </template>
 
 <script setup>
-import { computed, watch } from "vue"
+import { computed } from "vue"
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
 import InputNumber from "primevue/inputnumber"
-import InputText from "primevue/inputtext"
 import Message from "primevue/message"
 import Select from "primevue/select"
 
+import { searchItemAttributeValues } from "../../../../api/purchase.js"
 import LinkField from "../../../../components/common/LinkField.vue"
 import { addChip, blankGroup, blankRule, draftProblem, introduceCombinationCount, usesInputRecipe } from "./fabricProcessDraft.js"
 
@@ -152,9 +149,8 @@ const props = defineProps({
 	item: { type: String, default: "" },
 	conversionInputs: { type: Array, default: () => [] },
 	attributes: { type: Array, default: () => [] },
-	valueOptions: { type: Object, default: () => ({}) },
 })
-const emit = defineEmits(["save", "cancel", "need-values"])
+const emit = defineEmits(["save", "cancel"])
 
 const context = computed(() => ({ item: props.item, conversionInputs: props.conversionInputs }))
 const recipe = computed(() => usesInputRecipe(props.draft, props.item))
@@ -170,15 +166,16 @@ const badge = computed(() => {
 	return { key: "idle", label: "Identity" }
 })
 
-const listId = (attribute) => `ipd-fp-values-${String(attribute).replace(/\W+/g, "-")}`
+const valueField = (attribute) => ({
+	doctype: "Item Attribute Value",
+	ariaLabel: attribute,
+	searchHandler: async (query) => ((await searchItemAttributeValues(attribute, query)) || []).map((row) => ({ name: row.label, label: row.label })),
+	allowCreate: false,
+	showOpenButton: false,
+	emptyMessage: `No ${attribute} value found`,
+})
 
 function onPinChange() {
 	props.draft.groups.forEach((group) => { group.__pin = "" })
-	if (props.draft.pin_attr) emit("need-values", [props.draft.pin_attr])
 }
-
-watch(() => props.draft, (draft) => {
-	if (!draft) return
-	emit("need-values", [...draft.introduce.map((entry) => entry.attr), ...draft.consume_attrs, ...draft.change_attrs, draft.pin_attr].filter(Boolean))
-})
 </script>
