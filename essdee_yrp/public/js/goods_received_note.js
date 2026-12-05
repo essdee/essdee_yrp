@@ -8,6 +8,12 @@ frappe.ui.form.on("YRP Goods Received Note", {
 			};
 		};
 	},
+	supplier(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "supplier", "from_warehouse");
+	},
+	delivery_location(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "delivery_location", "to_warehouse");
+	},
 	additional_grn(frm) {
 		if (frm.doc.docstatus === 0 && frm.doc.against_id) {
 			frm.script_manager.trigger("against_id");
