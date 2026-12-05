@@ -14,6 +14,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, nowdate
+from yrp.attribute_links import value as _attribute_value
 
 from essdee_yrp.api import cloth_program
 from essdee_yrp.api.cloth_program import build_cloth_programs
@@ -833,6 +834,9 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		_reset_cpd(self.cloth)
 		self.k_proc = _ensure_process("_Test Knit CPD", is_item_conversion=1)
 		self.d_proc = _ensure_process("_Test Dye CPD")
+		old_dyeing = frappe.db.get_single_value("SD YRP IPD Settings", "default_dyeing_process")
+		frappe.db.set_single_value("SD YRP IPD Settings", "default_dyeing_process", self.d_proc)
+		self.addCleanup(frappe.db.set_single_value, "SD YRP IPD Settings", "default_dyeing_process", old_dyeing)
 		frappe.db.set_value("YRP Process", self.k_proc, "is_cloth_process", 1)
 		frappe.db.set_value("YRP Process", self.d_proc, "is_cloth_process", 1)
 		_ensure_default_received_type()
@@ -1232,6 +1236,61 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		)
 		self.assertEqual(doc.item_tuple_attribute, str(tuple(sorted({"Colour": self.red}.items()))))
 		self.assertEqual(_resolve_variant(self.cloth, {"Colour": self.red}), v)
+
+	def test_same_colour_step_is_a_real_work_order_step(self):
+		"""Grey Melange -> Grey Melange on Bleaching (the IPD's colour process,
+		not the default Dyeing Process) is real work: the chain keeps the step, a
+		matrix is built and the WO offers the cloth."""
+		from essdee_yrp.fabric_chain import get_fabric_steps
+
+		suffix = frappe.generate_hash(length=6)
+		melange = _ensure_iav("Colour", f"_Test Same Melange {suffix}")
+		yarn = _ensure_attributed_item(f"_Test Same Yarn {suffix}", ["Colour"])
+		cloth = _ensure_attributed_item(f"_Test Same Cloth {suffix}", ["Dia", "Colour"])
+		frappe.db.set_value("Item", cloth, "is_cloth_item", 1)
+		_reset_cpd(cloth)
+		bleaching = _ensure_process(f"_Test Same Bleaching {suffix}")
+		frappe.db.set_value("YRP Process", bleaching, "is_cloth_process", 1)
+		lot = frappe.get_doc({"doctype": "SD YRP Lot", "lot_name": f"_Test Same Lot {suffix}"}).insert()
+		selection = {
+			"cloth_item": cloth,
+			"yarn_item": yarn,
+			"knitting_process": self.k_proc,
+			"dyeing_process": bleaching,
+			"compacting_process": None,
+			"cloth_per_kg_yarn": 1,
+			"colour_yarn_recipes": [
+				{"colour": melange, "yarn_item": yarn, "yarn_colour": melange, "ratio": 100}
+			],
+			"fabric_routes": [
+				{
+					"finished_colour": melange,
+					"finished_dia": self.dia,
+					"knitting_output_colour": melange,
+					"knitting_output_dia": self.dia,
+				}
+			],
+		}
+		with patch.object(
+			cloth_program, "compute_cloth_demand", return_value={(cloth, self.dia, melange): 12}
+		):
+			build_cloth_programs(lot.name, [selection])
+		lot.reload()
+		ipd = frappe.get_doc("YRP Item Production Detail", lot.lot_fabric_details[0].production_detail)
+		same_value = [
+			m
+			for m in ipd.fabric_value_mappings
+			if m.role == "Change" and m.from_value == m.to_value == _attribute_value(melange)
+		]
+		self.assertTrue(same_value)
+		self.assertEqual(ipd.dyeing_process, bleaching)
+
+		self.assertIn(bleaching, [step["process_name"] for step in get_fabric_steps(ipd)])
+		self.assertTrue(
+			frappe.db.exists("YRP IPD Process Matrix", {"ipd": ipd.name, "process_name": bleaching})
+		)
+		context = get_work_order_selection_context(lot.name, bleaching)
+		self.assertEqual(context["item_options"], [cloth])
 
 	def test_identity_washing_keeps_routes_that_bypass_dyeing(self):
 		"""Mixed yarn routes at two dias survive before/after Dyeing without
