@@ -11,6 +11,13 @@ frappe.ui.form.on("YRP Delivery Challan", {
 		});
 	},
 
+	from_location(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "from_location", "from_warehouse");
+	},
+	supplier(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "supplier", "to_warehouse");
+	},
+
 	refresh(frm) {
 		exclude_cut_panel_movement_from_cancel_all(frm);
 		setTimeout(() => {
