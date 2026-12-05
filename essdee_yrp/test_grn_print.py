@@ -305,3 +305,35 @@ class TestGoodsReceivedNotePrint(IntegrationTestCase):
 		)
 		self.assertNotIn("Work Order Corrections", html)
 		self.assertEqual(html.count("Particulars"), 1)
+
+
+class TestGoodsReceivedNoteSecondaryQty(IntegrationTestCase):
+	def merged_items(self, secondary):
+		items = [
+			{
+				**_grouped_row(received_type, 0),
+				"secondary_uom": "Roll",
+				"values": {
+					"default": {"received": quantity, "ref_docname": received_type, "secondary_qty": rolls}
+				},
+			}
+			for received_type, quantity, rolls in secondary
+		]
+		return print_helpers.merge_received_types(items)
+
+	def test_received_types_keep_their_own_secondary_qty(self):
+		item = self.merged_items((("Accepted", 10, 3), ("Rejected", 2, 1), ("Accepted", 4, 2)))[0]
+		self.assertEqual(item["type_secondary_qty"], {"Accepted": 5, "Rejected": 1})
+		self.assertEqual(item["total_secondary_qty"], 6)
+
+	def test_secondary_qty_column_prints_per_type_and_total(self):
+		merged = self.merged_items((("Accepted", 10, 3), ("Rejected", 2, 1)))
+		html = render_work_order_grn([{"attributes": ["Colour"], "lot": "L1", "items": merged}])
+		self.assertIn(">Secondary Qty<", html)
+		rows = table_rows(html)
+		self.assertEqual([row[5] for row in rows], ["3.0 Roll", "1.0 Roll", "4.0"])
+
+	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
+		merged = self.merged_items((("Accepted", 10, 0),))
+		html = render_work_order_grn([{"attributes": ["Colour"], "lot": "L1", "items": merged}])
+		self.assertNotIn("Secondary Qty", html)

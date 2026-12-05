@@ -251,3 +251,46 @@ class TestStockEntryPrintCustomer(IntegrationTestCase):
 		for html in (render_dispatch_colour_slip(doc), render_stock_transfer([], doc)):
 			self.assertIn(customer.customer_name, html)
 			self.assertIn("3 Customer Road", html)
+
+
+class TestStockEntrySecondaryQtyPrint(IntegrationTestCase):
+	def groups(self, rolls):
+		plain = {
+			"name": "Fabric",
+			"lot": "L1",
+			"attributes": {"Colour": "Black"},
+			"values": {"default": {"qty": 42.2, "rate": 0, "secondary_qty": rolls}},
+			"default_uom": "Kg",
+			"secondary_uom": "Roll",
+			"total_secondary_qty": rolls,
+		}
+		sized = {
+			"name": "Shirt",
+			"lot": "L1",
+			"attributes": {"Colour": "Red"},
+			"values": {"S": {"qty": 2, "secondary_qty": rolls}, "M": {"qty": 3}},
+			"secondary_uom": "Box",
+			"total_secondary_qty": rolls,
+		}
+		return [
+			{"attributes": ["Colour"], "primary_attribute": "", "items": [plain]},
+			{
+				"attributes": ["Colour"],
+				"primary_attribute": "Size",
+				"primary_attribute_values": ["S", "M"],
+				"items": [sized],
+			},
+		]
+
+	def test_secondary_qty_column_prints_next_to_quantity_and_total(self):
+		html = render_stock_transfer(self.groups(2.5))
+		self.assertEqual(html.count("<th>Secondary Qty</th>"), 2)
+		self.assertIn("2.5 Roll", html)
+		self.assertIn("2.5 Box", html)
+
+	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
+		self.assertNotIn("Secondary Qty", render_stock_transfer(self.groups(0)))
+
+	def test_grouped_items_carry_their_secondary_qty_total(self):
+		item = {"values": {"S": {"secondary_qty": 1.5}, "M": {"secondary_qty": 2}, "L": {}}}
+		self.assertEqual(print_helpers.get_secondary_qty(item), 3.5)

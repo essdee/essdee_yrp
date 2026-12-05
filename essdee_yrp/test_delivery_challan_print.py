@@ -95,8 +95,8 @@ class TestDeliveryChallanPrint(IntegrationTestCase):
 		self.assertEqual(doc.supplier_address_details, "No.1/2, Ground Floor")
 
 	def test_size_grid_prints_zero_for_sizes_without_quantity(self):
-		for name in ("essdee_delivery_challan", "essdee_dc"):
-			format_data = print_format_data(name)
+		macro = Path(frappe.get_app_path("essdee_yrp", "templates", "print_formats", "essdee_challan.html"))
+		for format_data in (macro.read_text(), print_format_data("essdee_dc")):
 			self.assertIn("<td>0</td>", format_data)
 			self.assertNotIn("<td>--</td>", format_data)
 
@@ -132,3 +132,86 @@ class TestDeliveryChallanPrint(IntegrationTestCase):
 		html = frappe.get_print("YRP Delivery Challan", name, "Essdee Delivery Challan", no_letterhead=1)
 		self.assertNotIn("Work Order Corrections", html)
 		self.assertEqual(html.count("Particulars"), 1)
+
+
+def render_challan_items(groups):
+	template = (
+		'{% from "essdee_yrp/templates/print_formats/essdee_challan.html" import challan_items %}'
+		"{{ challan_items(groups) }}"
+	)
+	return frappe.get_jenv().from_string(template).render(groups=groups)
+
+
+def render_essdee_dc(groups):
+	html = next(
+		field["options"]
+		for field in json.loads(print_format_data("essdee_dc"))
+		if field.get("fieldname") == "_custom_html"
+	)
+	doc = frappe._dict(name="DC-1", posting_date="2026-12-05", total_value=0)
+	return (
+		frappe.get_jenv()
+		.from_string(html)
+		.render(
+			doc=doc,
+			frappe=frappe,
+			get_dc_structure=lambda name: (groups, None),
+			get_created_date=str,
+			get_current_user_time=lambda: ("Administrator", ""),
+		)
+	)
+
+
+def secondary_groups(rolls):
+	plain = {
+		"name": "Fabric",
+		"attributes": {"Colour": "Black"},
+		"values": {"default": {"delivered_quantity": 10, "secondary_qty": rolls}},
+		"default_uom": "Kg",
+		"secondary_uom": "Roll",
+		"total_secondary_qty": rolls,
+	}
+	sized = {
+		"name": "Shirt",
+		"attributes": {"Colour": "Red"},
+		"values": {
+			"S": {"delivered_quantity": 2, "secondary_qty": rolls},
+			"M": {"delivered_quantity": 3, "secondary_qty": 0},
+		},
+		"default_uom": "Pieces",
+		"secondary_uom": "Box",
+		"total_secondary_qty": rolls,
+	}
+	return [
+		{"attributes": ["Colour"], "primary_attribute": "", "lot": "L1", "items": [plain, dict(plain)]},
+		{
+			"attributes": ["Colour"],
+			"primary_attribute": "Size",
+			"primary_attribute_values": ["S", "M"],
+			"lot": "L1",
+			"items": [sized, dict(sized)],
+		},
+	]
+
+
+class TestDeliveryChallanSecondaryQtyPrint(IntegrationTestCase):
+	def test_secondary_qty_column_prints_rows_and_totals(self):
+		for render in (render_challan_items, render_essdee_dc):
+			with self.subTest(render=render.__name__):
+				html = render(secondary_groups(2.5))
+				self.assertEqual(html.count(">Secondary Qty</td>"), 2)
+				self.assertEqual(html.count(" Roll</span>"), 2)
+				self.assertGreaterEqual(html.count(" Box</span>"), 2)
+				self.assertEqual(html.count(">5.0</td>"), 2)
+
+	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
+		for render in (render_challan_items, render_essdee_dc):
+			with self.subTest(render=render.__name__):
+				self.assertNotIn("Secondary Qty", render(secondary_groups(0)))
+
+	def test_essdee_dc_prints_the_saved_challan_rows(self):
+		name = frappe.db.get_value("YRP Delivery Challan", {"docstatus": 1}, "name")
+		if not name:
+			self.skipTest("Needs a submitted Delivery Challan")
+		html = frappe.get_print("YRP Delivery Challan", name, "Essdee DC", no_letterhead=1)
+		self.assertIn("S.No.", html)
