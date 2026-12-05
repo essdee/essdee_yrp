@@ -194,6 +194,9 @@ class TestClothProgram(IntegrationTestCase):
 		_reset_cpd(self.cloth)
 		self.k_proc = _ensure_process("_Test Knit CPD", is_item_conversion=1)
 		self.d_proc = _ensure_process("_Test Dye CPD")
+		old_dyeing = frappe.db.get_single_value("SD YRP IPD Settings", "default_dyeing_process")
+		frappe.db.set_single_value("SD YRP IPD Settings", "default_dyeing_process", self.d_proc)
+		self.addCleanup(frappe.db.set_single_value, "SD YRP IPD Settings", "default_dyeing_process", old_dyeing)
 		self.selection = {
 			"cloth_item": self.cloth,
 			"yarn_item": self.yarn,
