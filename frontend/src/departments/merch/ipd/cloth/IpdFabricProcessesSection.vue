@@ -56,10 +56,8 @@
 			:item="item"
 			:conversion-inputs="conversionInputs"
 			:attributes="attributes"
-			:value-options="valueOptions"
 			@save="saveDraft"
 			@cancel="draft = null"
-			@need-values="loadValues"
 		/>
 	</IpdSection>
 </template>
@@ -70,7 +68,6 @@ import Button from "primevue/button"
 import Select from "primevue/select"
 
 import { callRead, getList } from "../../../../api/frappe.js"
-import { searchItemAttributeValues } from "../../../../api/purchase.js"
 import IpdSection from "../IpdSection.vue"
 import FabricProcessDialog from "./FabricProcessDialog.vue"
 import { canMoveProcess, moveProcess, nextSequence, removeProcess, rowKey } from "./clothGrids.js"
@@ -95,7 +92,6 @@ const attributes = computed(() => [...new Set((editor.draft.item_attributes || [
 const context = computed(() => ({ item: item.value, conversionInputs: conversionInputs.value, defaultInput: conversionInputs.value[0]?.item || "" }))
 
 const expanded = reactive({})
-const valueOptions = reactive({})
 const catalog = ref([])
 const addProcessName = ref(null)
 const addOptions = computed(() => availableProcesses(catalog.value, steps.value))
@@ -150,15 +146,6 @@ function saveDraft() {
 	else next.splice(current.index, 1, { ...step, name: next[current.index].name })
 	writeBoth(stepsToRows(next))
 	draft.value = null
-}
-
-async function loadValues(names) {
-	for (const attribute of names) {
-		if (valueOptions[attribute]) continue
-		valueOptions[attribute] = []
-		const rows = await searchItemAttributeValues(attribute, "").catch(() => [])
-		valueOptions[attribute] = (rows || []).map((row) => row.label)
-	}
 }
 
 const processErrors = computed(() => editor.gridErrors("fabric_processes") || {})
