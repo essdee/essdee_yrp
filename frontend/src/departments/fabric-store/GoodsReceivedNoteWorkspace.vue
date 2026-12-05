@@ -639,8 +639,10 @@ function applyNewDefaults() {
 async function setField(fieldname, value) {
 	if (editingSubmitted.value && !allowOnSubmitFields.value.has(fieldname)) return
 	if (fieldname === "additional_grn" && !currentName.value) return reloadAdditionalGrnSource(value)
+	const changed = (form[fieldname] ?? "") !== (value ?? "")
 	form[fieldname] = value
-	if (fieldname === "supplier") { form.contact_person = ""; form.billing_address = "" }
+	if (fieldname === "supplier") form.contact_person = ""
+	if (changed) for (const field of Object.values(GRN_LOCATION_AUTOFILL[fieldname]?.targets || {})) form[field] = ""
 	if (fieldname in addressDefaults) invalidateAddress(fieldname)
 	if (["posting_date", "posting_time"].includes(fieldname)) form.edit_posting_date_and_time = 1
 	markDirty()
