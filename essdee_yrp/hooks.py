@@ -407,6 +407,7 @@ jinja = {
 		"essdee_yrp.sewing.read_models.get_sewing_consumption_print_data",
 		"essdee_yrp.sewing.read_models.get_monthly_summary_print_data",
 		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_items",
+		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_print_series",
 	],
 }
 
