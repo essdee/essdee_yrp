@@ -132,10 +132,10 @@ class TestLotProgress(TimeAndActionTestCase):
 		doc = frappe.new_doc("SD YRP Finishing Plan")
 		doc.update({"lot": self.lot, "pieces_per_box": 10})
 		doc.append("finishing_plan_grn_details", {"quantity": packed_boxes})
-		for posting_date, pieces, cancelled in dispatches:
+		for actual_date, pieces, cancelled in dispatches:
 			doc.append(
 				"finishing_plan_dispatch_logs",
-				{"posting_date": posting_date, "dispatch_pieces": pieces, "cancelled": cancelled},
+				{"actual_date": actual_date, "dispatch_pieces": pieces, "cancelled": cancelled},
 			)
 		doc.name = f"TA-TEST-FP-{frappe.generate_hash(length=8)}"
 		doc.db_insert()

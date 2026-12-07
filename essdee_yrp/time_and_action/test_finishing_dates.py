@@ -61,17 +61,18 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 		return doc.name
 
 	def plan(self, dispatches, packed_boxes=10):
-		"""`dispatches`: [(posting_date, pieces) or (posting_date, pieces, cancelled)]; 10 pieces a box."""
+		"""`dispatches`: [(actual_date, pieces) or (actual_date, pieces, cancelled)]; 10 pieces a box."""
 		doc = frappe.new_doc("SD YRP Finishing Plan")
 		doc.update({"lot": self.lot, "work_order": self.work_order, "pieces_per_box": 10})
 		doc.append("finishing_plan_details", {"item_variant": "TA-TEST-M", "cutting_qty": 100})
 		doc.append("finishing_plan_grn_details", {"item_variant": "TA-TEST-M", "quantity": packed_boxes})
-		for index, (posting_date, pieces, *cancelled) in enumerate(dispatches, start=1):
+		for index, (actual_date, pieces, *cancelled) in enumerate(dispatches, start=1):
 			doc.append(
 				"finishing_plan_dispatch_logs",
 				{
 					"idx": index,
-					"posting_date": posting_date,
+					"posting_date": "2026-12-31",
+					"actual_date": actual_date,
 					"dispatch_pieces": pieces,
 					"cancelled": cancelled[0] if cancelled else 0,
 				},
@@ -183,12 +184,28 @@ class TestFinishingActualDate(TimeAndActionTestCase):
 			self.apply(dispatches, packed_boxes=20, cancelled_on="2026-12-02")[PACKING], "2026-12-01"
 		)
 
+	def test_dispatch_uses_the_actual_date_not_the_posting_date(self):
+		self.add_packing_grn("2026-11-03")
+		dates = self.apply([("2026-11-06", 50), ("2026-11-08", 45)])
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-11-03", "2026-11-08"))
+
+	def test_cancelling_a_packing_grn_after_the_dates_keeps_them(self):
+		self.add_packing_grn("2026-12-01")
+		later = self.add_packing_grn("2026-12-06")
+		dispatches = [("2026-12-04", 90)]
+		self.assertEqual(self.apply(dispatches, packed_boxes=10)[DISPATCH_ACTION], "2026-12-04")
+		frappe.db.set_value("YRP Goods Received Note", later, "docstatus", 2)
+		dates = self.apply(dispatches, packed_boxes=9, cancelled_on="2026-12-06")
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-12-01", "2026-12-04"))
+
 	def test_manual_dispatch_date_is_untouched(self):
 		self.add_packing_grn("2026-11-03")
 		save_actuals(self.name, {PACKING: "2026-11-04", DISPATCH_ACTION: "2026-11-20"})
 		dates = self.apply([("2026-11-06", 95)])
 		self.assertEqual(dates[PACKING], "2026-11-04")
 		self.assertEqual(dates[DISPATCH_ACTION], "2026-11-20")
+		dates = self.apply([("2026-11-06", 95, 1)], cancelled_on="2026-11-06")
+		self.assertEqual((dates[PACKING], dates[DISPATCH_ACTION]), ("2026-11-04", "2026-11-20"))
 
 	def test_feature_off_dates_nothing(self):
 		frappe.db.set_single_value("SD YRP MRP Settings", "ta_actual_date_percentage", None)

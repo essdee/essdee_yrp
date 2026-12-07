@@ -34,6 +34,7 @@
 			</header>
 			<div class="finishing-dispatch__fields">
 				<LinkField v-model="customer" doctype="Customer" label="Customer" :disabled="!draft || busy || !permissions.can_write" />
+				<DateField v-model="actualDate" label="Actual Date" required :disabled="!draft || busy || !permissions.can_write" />
 			</div>
 			<p v-if="!rows.length" class="finishing-empty">{{ draft ? "No Finishing Plans have packed boxes waiting for dispatch." : "This dispatch has no Finishing Plan rows." }}</p>
 			<section v-for="row in rows" :key="`${row.doc_name}-${rowsVersion}`" class="finishing-section" :aria-label="`${row.lot} ${row.item}`">
@@ -90,6 +91,7 @@ import { useRoute, useRouter } from "vue-router"
 
 import { executeDispatchCommand, fetchDispatchItems, getDispatchWorkspace, saveDispatch } from "../../api/finishing.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
+import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
@@ -130,8 +132,9 @@ const stockEntryName = ref("")
 const stock = reactive({ from_supplier: "", from_warehouse: "", to_supplier: "", to_warehouse: "", goods_value: null, vehicle_no: "" })
 const entries = reactive(new Map())
 const customer = ref("")
+const actualDate = ref("")
 const cleanSignature = ref("")
-const signature = computed(() => JSON.stringify({ items: collectItems(), customer: customer.value }))
+const signature = computed(() => JSON.stringify({ items: collectItems(), customer: customer.value, actualDate: actualDate.value }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
 const rowsVersion = ref(0)
 const record = computed(() => workspace.value.record || {})
@@ -152,6 +155,7 @@ function setEntry(planName, component) {
 function applyWorkspace(data) {
 	workspace.value = data || {}
 	customer.value = data?.record?.customer || ""
+	actualDate.value = data?.record?.actual_date || ""
 	rows.value = data?.items || []
 	rowsVersion.value += 1
 	ready.value = true
@@ -202,7 +206,7 @@ async function run(request, message, after = null) {
 }
 
 function save(submit) {
-	run(() => saveDispatch(collectItems(), dispatchId.value, submit, record.value.modified, customer.value), submit ? "Finishing Plan Dispatch submitted" : "Finishing Plan Dispatch saved", async (data) => {
+	run(() => saveDispatch(collectItems(), dispatchId.value, submit, record.value.modified, customer.value, actualDate.value), submit ? "Finishing Plan Dispatch submitted" : "Finishing Plan Dispatch saved", async (data) => {
 		applyWorkspace(data)
 		if (!dispatchId.value && data?.record?.name) await router.replace({ name: props.viewRouteName, params: { dispatchId: data.record.name }, state: preserveListNavigationState(data.record.name, data.record.modified) })
 	})

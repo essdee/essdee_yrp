@@ -125,6 +125,7 @@ def record_finishing_dispatch_log(
 		"source_name": source_name,
 		"posting_date": stock_entry.posting_date,
 		"posting_time": stock_entry.posting_time,
+		"actual_date": get_dispatch_actual_date(stock_entry),
 		"dispatch_boxes": dispatch_boxes,
 		"dispatch_pieces": dispatch_pieces,
 		"total_dispatched_pieces_after": totals.total_dispatched_pieces,
@@ -143,6 +144,11 @@ def record_finishing_dispatch_log(
 			row.update(log_data)
 			return
 	finishing_doc.append("finishing_plan_dispatch_logs", log_data)
+
+
+def get_dispatch_actual_date(stock_entry):
+	"""The dispatch's user-entered Actual Date; the posting date for stock entries made without one."""
+	return stock_entry.get("actual_date") or stock_entry.posting_date
 
 
 def cancel_finishing_dispatch_log(finishing_doc, stock_entry_name):

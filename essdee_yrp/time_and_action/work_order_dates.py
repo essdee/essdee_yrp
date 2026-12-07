@@ -3,13 +3,15 @@
 import json
 
 import frappe
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 
 from essdee_yrp.time_and_action.auto_date import (
 	clear_auto_actual_date,
 	get_actual_date_percentage,
+	get_process_actions,
 	get_process_names,
 	set_auto_actual_date,
+	sync_auto_actual_dates,
 )
 
 WORK_ORDER = "YRP Work Order"
@@ -24,7 +26,11 @@ def on_goods_received_note_cancel(grn, method=None):
 
 
 def apply_goods_received_note(grn, cancelled: bool) -> None:
-	"""Date the lot's process actions once the threshold is met; clear auto dates once it is not."""
+	"""Date the lot's process actions once the threshold is met; clear auto dates once it is not.
+
+	A cancel clears the dates the GRN contributed to (dated on or after it) and recomputes them from the
+	remaining GRNs.
+	"""
 	percentage = get_actual_date_percentage()
 	work_order = get_work_order(grn) if percentage else None
 	if not work_order:
@@ -32,9 +38,15 @@ def apply_goods_received_note(grn, cancelled: bool) -> None:
 	process_names = get_process_names(work_order.process_name)
 	if get_cutting_process(work_order) in process_names:
 		return
+	if cancelled:
+		date = get_threshold_date(work_order.lot, work_order.process_name, percentage)
+		actions = get_process_actions(process_names)
+		keep_before = dict.fromkeys(actions, getdate(grn.posting_date))
+		sync_auto_actual_dates(work_order.lot, dict.fromkeys(actions, date), keep_before)
+		return
 	calculated_rows = get_calculated_rows(work_order.lot, [work_order.process_name])
 	if is_threshold_met(get_cut_rows(work_order.lot), calculated_rows, percentage):
-		if not cancelled and not grn.get("is_return"):
+		if not grn.get("is_return"):
 			set_auto_actual_date(work_order.lot, process_names, grn.posting_date)
 	else:
 		clear_auto_actual_date(work_order.lot, process_names)
@@ -90,18 +102,18 @@ def get_lot_cut_quantities(lots) -> dict[str, float]:
 	}
 
 
-def get_calculated_rows(lot: str, process_names: list[str]) -> list:
-	"""Calculated items of every submitted, non-rework Work Order of the lot for `process_names`."""
-	work_orders = frappe.get_all(
+def get_work_orders(lot: str, process_names: list[str]) -> list[str]:
+	"""Every submitted, non-rework Work Order of the lot for `process_names`."""
+	return frappe.get_all(
 		WORK_ORDER,
-		filters={
-			"lot": lot,
-			"process_name": ["in", process_names],
-			"docstatus": 1,
-			"is_rework": 0,
-		},
+		filters={"lot": lot, "process_name": ["in", process_names], "docstatus": 1, "is_rework": 0},
 		pluck="name",
 	)
+
+
+def get_calculated_rows(lot: str, process_names: list[str]) -> list:
+	"""Calculated items of every submitted, non-rework Work Order of the lot for `process_names`."""
+	work_orders = get_work_orders(lot, process_names)
 	if not work_orders:
 		return []
 	return frappe.get_all(
@@ -143,3 +155,29 @@ def is_threshold_met(cut_rows, calculated_rows, percentage: float) -> bool:
 	if not rows:
 		return False
 	return all(min(row["delivered"], row["received"]) >= row["cut"] * flt(percentage) / 100 for row in rows)
+
+
+def get_threshold_date(lot: str, process_name: str, percentage: float):
+	"""Posting date of the submitted GRN that first takes the lot's `process_name` to the threshold, or None."""
+	receipts = frappe.get_all(
+		"YRP Work Order Track Piece",
+		filters={
+			"parenttype": WORK_ORDER,
+			"parent": ["in", get_work_orders(lot, [process_name]) or [""]],
+			"against": "YRP Goods Received Note",
+			"received_qty": [">", 0],
+		},
+		fields=["item_variant", "set_combination", "received_qty", "date"],
+	)
+	calculated_rows = get_calculated_rows(lot, [process_name])
+	return get_receipt_threshold_date(get_cut_rows(lot), calculated_rows, receipts, percentage)
+
+
+def get_receipt_threshold_date(cut_rows, calculated_rows, receipts, percentage: float):
+	"""First receipt date whose running received total, with today's delivered, meets `is_threshold_met`."""
+	delivered = [{**row, "received_qty": 0} for row in calculated_rows]
+	for day in sorted({getdate(row.get("date")) for row in receipts if row.get("date")}):
+		received = [row for row in receipts if row.get("date") and getdate(row.get("date")) <= day]
+		if is_threshold_met(cut_rows, [*delivered, *received], percentage):
+			return day
+	return None

@@ -17,14 +17,14 @@ test("/web dispatch header has an optional Customer link editable only on a writ
 
 test("/web dispatch saves the Customer and counts it as an unsaved change", () => {
 	const source = read("../src/departments/finishing/FinishingDispatch.vue")
-	assert.match(source, /saveDispatch\(collectItems\(\), dispatchId\.value, submit, record\.value\.modified, customer\.value\)/)
+	assert.match(source, /saveDispatch\(collectItems\(\), dispatchId\.value, submit, record\.value\.modified, customer\.value, actualDate\.value\)/)
 	assert.match(source, /customer\.value = data\?\.record\?\.customer \|\| ""/)
-	assert.match(source, /JSON\.stringify\(\{ items: collectItems\(\), customer: customer\.value \}\)/)
+	assert.match(source, /JSON\.stringify\(\{ items: collectItems\(\), customer: customer\.value, actualDate: actualDate\.value \}\)/)
 })
 
 test("saveDispatch posts the Customer to save_dispatch", () => {
 	const source = read("../src/api/finishing.js")
-	assert.match(source, /export function saveDispatch\(items, name = "", submit = false, expectedModified = "", customer = ""\)/)
+	assert.match(source, /export function saveDispatch\(items, name = "", submit = false, expectedModified = "", customer = "", actualDate = ""\)/)
 	assert.match(source, /customer: customer \|\| null/)
 })
 

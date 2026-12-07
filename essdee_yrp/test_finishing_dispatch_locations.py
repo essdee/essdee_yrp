@@ -33,6 +33,7 @@ class TestFinishingDispatchLocations(IntegrationTestCase):
 		header, populate_rates, stock_entry = _box_dispatch(self.locations())
 
 		self.assertLessEqual(self.expected_header().items(), header.items())
+		self.assertEqual(header["actual_date"], "2026-12-01")
 		self.assertEqual(populate_rates.call_args.args[1], self.from_warehouse)
 		stock_entry.submit.assert_called_once_with()
 
@@ -150,6 +151,7 @@ def _box_dispatch(locations):
 			lot="LOT-TEST",
 			goods_value=100,
 			vehicle_no="TN-TEST",
+			actual_date="2026-12-01",
 			**locations,
 		)
 	return stock_entry.update.call_args.args[0], populate_rates, stock_entry
@@ -160,6 +162,7 @@ def _plan_dispatch(locations, customer=None):
 		docstatus=1,
 		stock_entry=None,
 		customer=customer,
+		actual_date="2026-12-01",
 		packing_batch_dispatch_json=None,
 		dispatch_colour_details=None,
 		finishing_plan_dispatch_items=[
