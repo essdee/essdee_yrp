@@ -209,7 +209,7 @@ function openResult(result) {
 	openDocument(result.doctype, result.name)
 }
 
-function confirmLotTransfer(transfers) {
+function confirmLotTransfer(transfers, accessories = []) {
 	confirmAction({
 		header: "Transfer the items?",
 		message: "Are you sure want to transfer the items?",
@@ -217,7 +217,7 @@ function confirmLotTransfer(transfers) {
 		acceptIcon: "pi pi-arrow-right-arrow-left",
 		acceptSeverity: "primary",
 		rejectLabel: "No",
-		accept: async () => openResult((await runCommand("lot_transfer", { transfers }))?.result),
+		accept: async () => openResult((await runCommand("lot_transfer", { transfers, accessories }))?.result),
 	})
 }
 

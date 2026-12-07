@@ -7,6 +7,7 @@ from yrp.attribute_links import value as _attribute_value
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_item.yrp_item import build_variant_attributes, get_or_create_variant
 
+from essdee_yrp.finishing.old_lot_accessories import create_accessory_transfer, get_old_lot_accessories
 from essdee_yrp.finishing.old_lot_history import (
 	get_old_lot_source_balance,
 )
@@ -85,7 +86,7 @@ def fetch_from_old_lot(doc_name):
 				}
 			),
 		)
-	return reshape_old_lot_rows_for_ui(
+	result = reshape_old_lot_rows_for_ui(
 		frappe._dict(
 			lot=doc.lot,
 			production_detail=doc.production_detail,
@@ -93,10 +94,12 @@ def fetch_from_old_lot(doc_name):
 		),
 		ipd,
 	)
+	result["accessories"] = get_old_lot_accessories(doc)
+	return result
 
 
 @frappe.whitelist()
-def create_lot_transfer(data, item_name, ipd, lot, doc_name):
+def create_lot_transfer(data, item_name, ipd, lot, doc_name, accessories=None):
 	payload = update_if_string_instance(data) or []
 	destination = frappe.get_doc("SD YRP Finishing Plan", doc_name)
 	destination.check_permission("write")
@@ -161,8 +164,12 @@ def create_lot_transfer(data, item_name, ipd, lot, doc_name):
 					}
 				)
 			row_index += 1
+	accessory_rows = update_if_string_instance(accessories) or []
 	if not items:
-		frappe.throw("Select at least one old-lot quantity")
+		accessory_transfer = create_accessory_transfer(destination, accessory_rows)
+		if not accessory_transfer:
+			frappe.throw("Select at least one old-lot quantity")
+		return accessory_transfer
 	_validate_old_lot_transfer_balances(
 		contributions,
 		destination_fp=doc_name,
@@ -175,6 +182,7 @@ def create_lot_transfer(data, item_name, ipd, lot, doc_name):
 	transfer.insert()
 	transfer.submit()
 	_record_split_history(destination, transfer, contributions)
+	create_accessory_transfer(destination, accessory_rows)
 	return transfer.name
 
 

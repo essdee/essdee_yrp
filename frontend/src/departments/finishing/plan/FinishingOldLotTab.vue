@@ -42,7 +42,7 @@
 				<h3 class="finishing-section__title">Available in Other Finishing Plans</h3>
 				<div v-if="canTransfer" class="old-lot__actions">
 					<Button label="Fetch Items" icon="pi pi-refresh" severity="secondary" outlined :disabled="busy" @click="emit('fetch')" />
-					<Button label="Lot Transfer" icon="pi pi-arrow-right-arrow-left" :disabled="busy || !availableRows.length" @click="submitTransfer" />
+					<Button label="Lot Transfer" icon="pi pi-arrow-right-arrow-left" :disabled="busy || (!availableRows.length && !accessoryRows.length)" @click="submitTransfer" />
 				</div>
 			</div>
 			<p v-if="!availableRows.length" class="finishing-empty">No transferable loose pieces found in other Finishing Plans for this item.</p>
@@ -100,6 +100,41 @@
 					</table>
 				</div>
 			</div>
+			<div v-if="accessoryRows.length" class="finishing-section">
+				<h4 class="old-lot__lot">Accessories</h4>
+				<div class="finishing-scroll" role="region" tabindex="0" aria-label="Available accessories">
+					<table v-entry-table="{ fixed: false }" class="finishing-table">
+						<thead>
+							<tr>
+								<th class="finishing-table__index">#</th>
+								<th>Lot</th>
+								<th>Finishing Plan</th>
+								<th>Warehouse</th>
+								<th>Item</th>
+								<th>Received Type</th>
+								<th>UOM</th>
+								<th class="erp-number">Available</th>
+								<th v-if="canTransfer" class="erp-number">Qty</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="(row, index) in accessoryRows" :key="accessoryKey(row)">
+								<td class="finishing-table__index">{{ index + 1 }}</td>
+								<td><DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot" /></td>
+								<td><DocumentLink doctype="SD YRP Finishing Plan" :name="row.source_fp" :label="row.source_fp" /></td>
+								<td>{{ row.warehouse_name }}</td>
+								<td>{{ row.item }}</td>
+								<td>{{ row.received_type }}</td>
+								<td>{{ row.uom }}</td>
+								<td class="erp-number">{{ formatQuantity(row.available_qty) }}</td>
+								<td v-if="canTransfer" class="erp-number">
+									<input v-model="accessoryQuantities[accessoryKey(row)]" type="number" min="0" :max="row.available_qty" class="finishing-entry-input" :aria-label="`Transfer ${row.item} ${row.lot}`" :disabled="busy" />
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</div>
 		</section>
 		<DocumentErrorDialog :message="transferError" title="Check the lot transfer" @dismiss="transferError = ''" />
 	</div>
@@ -113,7 +148,7 @@ import Select from "primevue/select"
 import { computed, ref, watch } from "vue"
 
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
-import { lotTransferErrors, lotTransferKey, lotTransferPayload } from "../finishingEntries.js"
+import { accessoryKey, accessoryTransferErrors, accessoryTransferPayload, lotTransferErrors, lotTransferKey, lotTransferPayload } from "../finishingEntries.js"
 import { lotTransferTotals } from "../finishingEntryTotals.js"
 import { formatQuantity } from "../finishingViews.js"
 
@@ -130,6 +165,8 @@ const transferMatrices = computed(() => [
 	{ key: "given", title: "Given to Other Finishing Plans", counterpart: "Destination FP / Lot", source: props.data.given },
 ].filter((matrix) => matrix.source?.groups?.length).map((matrix) => ({ ...matrix, sizes: matrix.source.primary_values || [], groups: matrix.source.groups })))
 const availableRows = computed(() => props.data.available?.data || [])
+const accessoryRows = computed(() => props.data.available?.accessories || [])
+const accessoryQuantities = ref({})
 
 function buckets(group) {
 	return [
@@ -171,15 +208,16 @@ function transferTotal(row, colour, field) {
 }
 
 function submitTransfer() {
-	const errors = lotTransferErrors(availableRows.value, transfers.value)
+	const errors = [...lotTransferErrors(availableRows.value, transfers.value), ...accessoryTransferErrors(accessoryRows.value, accessoryQuantities.value)]
 	if (errors.length) {
 		transferError.value = errors[0]
 		return
 	}
-	emit("transfer", lotTransferPayload(availableRows.value, transfers.value))
+	emit("transfer", lotTransferPayload(availableRows.value, transfers.value), accessoryTransferPayload(accessoryRows.value, accessoryQuantities.value))
 }
 
 watch(availableRows, (rows) => { transfers.value = initialTransfers(rows) }, { immediate: true })
+watch(accessoryRows, () => { accessoryQuantities.value = {} })
 </script>
 
 <style scoped>

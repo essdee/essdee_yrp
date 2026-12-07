@@ -59,7 +59,7 @@
 								</template>
 								<FinishingGrnTab v-else-if="active === 'grn'" :data="entry.data" />
 								<FinishingMatrix v-else-if="active === 'inward'" :model="inwardMatrix(entry.data)" />
-								<FinishingOldLotTab v-else-if="active === 'old-lot'" :data="entry.data" :can-transfer="Boolean(workspace.actions?.fetch_old_lot)" :busy="busy" @fetch="load(true)" @transfer="(transfers) => emit('transfer', transfers)" />
+								<FinishingOldLotTab v-else-if="active === 'old-lot'" :data="entry.data" :can-transfer="Boolean(workspace.actions?.fetch_old_lot)" :busy="busy" @fetch="load(true)" @transfer="(transfers, accessories) => emit('transfer', transfers, accessories)" />
 								<FinishingMatrix v-else-if="active === 'ironing-excess'" title="Ironing Excess Quantity" :model="singleMetricMatrix(entry.data, 'ironing')" />
 								<FinishingMatrix v-else-if="active === 'pack-return'" title="Pack Returned Items" :model="singleMetricMatrix(entry.data, 'pack_returned_qty')" />
 								<FinishingOcrTab v-else-if="active === 'ocr'" :name="name" :data="entry.data" />

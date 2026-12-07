@@ -239,10 +239,13 @@ def apply_lot_transfer_cell(values, colour, size, cell):
 
 def lot_transfer(doc, values):
 	transfers = values.get("transfers") or []
-	if not isinstance(transfers, list):
+	accessories = values.get("accessories") or []
+	if not isinstance(transfers, list) or not isinstance(accessories, list):
 		frappe.throw(_("Transfers must be a list."))
 	rows = lot_transfer_rows(doc, transfers)
-	name = old_lot.create_lot_transfer(rows, doc.item, doc.production_detail, doc.lot, doc.name)
+	name = old_lot.create_lot_transfer(
+		rows, doc.item, doc.production_detail, doc.lot, doc.name, accessories=accessories
+	)
 	return document("SD YRP Lot Transfer", name)
 
 
