@@ -5,6 +5,7 @@ import frappe
 from essdee_yrp.time_and_action import sheet
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.sheet import get_time_and_action_sheet
+from essdee_yrp.time_and_action.test_create import submitted_production_order
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
@@ -156,3 +157,16 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		self.assertEqual(sheet.get_lot_stages([self.lot]), {self.lot: f"Waiting for {STEPS[1][0]}"})
 		self.assertEqual(sheet.get_lot_stages([make_lot()]), {})
 		self.assertEqual(sheet.get_lot_stages([]), {})
+
+	def test_lot_and_production_order_rows_fill_their_own_column(self):
+		order = submitted_production_order()
+		order_name = create_time_and_action("YRP Production Order", order, self.master.name, "2026-11-02")
+		rows = {row["name"]: row for row in get_time_and_action_sheet(masters=[self.master.name])["rows"]}
+		self.assertEqual((rows[self.name]["lot"], rows[self.name]["ppo"]), (self.lot, None))
+		self.assertEqual((rows[order_name]["lot"], rows[order_name]["ppo"]), (None, order))
+
+	def test_pending_qty_is_the_qty_not_yet_dispatched(self):
+		frappe.db.set_value(TIME_AND_ACTION, self.name, "qty", 104)
+		with patch.object(sheet.LotProgress, "dispatched_pieces", {self.lot: 20}):
+			_, row = self.sheet_row()
+		self.assertEqual((row["qty"], row["dispatched_qty"], row["pending_qty"]), (104, 20, 84))

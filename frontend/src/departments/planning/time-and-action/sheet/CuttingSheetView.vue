@@ -61,8 +61,9 @@ const props = defineProps({
 	saveState: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(["open", "edit"])
+const DEFAULT_SORTS = [{ key: "cutting_priority", direction: "asc" }]
 const { layout, isCustomized, update: updateLayout, reset } = useSheetLayout(sheetLayoutKey(props.tab), { fallback: layoutFromLegacy })
-const columns = computed(() => getSheetColumns(props.steps))
+const columns = computed(() => getSheetColumns(props.steps, props.tab))
 const arranged = computed(() => arrangeColumns(columns.value, layout.value))
 const stages = ref([])
 const liveRows = computed(() => hideCompleted(props.rows, layout.value.showCompleted))
@@ -70,7 +71,7 @@ const stageOptions = computed(() => columnValues({ key: "stage" }, liveRows.valu
 const baseRows = computed(() => (stages.value.length ? liveRows.value.filter((row) => stages.value.includes(row.stage)) : liveRows.value))
 const completedTotal = computed(() => completedCount(props.rows))
 const { displayed, refresh: refreshView } = useColumnView({
-	columns, rows: baseRows, filters: () => layout.value.filters, sorts: () => layout.value.sorts, accessor: sheetAccessor,
+	columns, rows: baseRows, filters: () => layout.value.filters, sorts: () => (layout.value.sorts.length ? layout.value.sorts : DEFAULT_SORTS), accessor: sheetAccessor,
 })
 const columnMenu = ref(null)
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`
@@ -100,8 +101,9 @@ function edit(row, column, value) {
 	emit("edit", row, column, value)
 }
 
-/** Re-apply the filters and sorts after an edit, once no grid input has focus, so rows never move mid-typing. */
-function refreshWhenIdle() {
+/** Re-apply the filters and sorts after an edit, once no grid input has focus, so rows never move mid-typing; `saved` marks a save reply (renumbered Serial Nos) as an edit. */
+function refreshWhenIdle(saved = false) {
+	if (saved) editedSinceRefresh = true
 	setTimeout(() => {
 		if (!editedSinceRefresh || document.activeElement?.closest?.(".ta-sheet-table tbody")) return
 		editedSinceRefresh = false

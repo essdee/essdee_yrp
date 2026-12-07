@@ -7,8 +7,11 @@ from frappe.utils import flt, getdate
 from essdee_yrp.cutting_allocation.schedule import CuttingRow, schedule_cutting_rows
 from essdee_yrp.leave_allocation.holidays import CUTTING_WORK_STATION_FIELDS, get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
+from essdee_yrp.time_and_action.lot_progress import LotProgress
 
 TIME_AND_ACTION = "SD YRP Time and Action"
+LOT = "SD YRP Lot"
+OPEN_STATUS = "In Progress"
 SETTINGS = "SD YRP T and A Settings"
 CUTTING_TYPES = ("Machine", "Manual")
 INPUT_FIELDS = (
@@ -130,27 +133,108 @@ def reschedule(name: str, previous_type: str | None, current_type: str | None) -
 
 
 def reschedule_changed(doc):
-	"""T&A on_update: reschedule when a cutting input or the qty changed."""
+	"""T&A on_update: renumber like the /web save when the priority, type or status changed, and reschedule when a cutting input, the qty or the status changed."""
 	before = doc.get_doc_before_save()
-	if not any(doc.has_value_changed(field) for field in (*INPUT_FIELDS, "qty")):
+	if not any(doc.has_value_changed(field) for field in (*INPUT_FIELDS, "qty", "status")):
 		return
 	previous_type = before.cutting_type if before else None
+	if any(doc.has_value_changed(field) for field in ("cutting_priority", "cutting_type", "status")):
+		ranked = doc.has_value_changed("cutting_priority")
+		resequence_changed(
+			doc.name, previous_type, before.cutting_priority if before else 0, doc.cutting_type, ranked
+		)
+		doc.cutting_priority = frappe.db.get_value(TIME_AND_ACTION, doc.name, "cutting_priority")
 	if previous_type or doc.cutting_type:
 		reschedule(doc.name, previous_type, doc.cutting_type)
 
 
+def get_pending_qty(qty, dispatched) -> float:
+	"""Pieces of a T&A not yet dispatched."""
+	return max(flt(qty) - flt(dispatched), 0)
+
+
+def get_closed_names(rows, cutting_type: str) -> set[str]:
+	"""T&As the sheet hides by default: not In Progress, last action done, or on Manual fully dispatched."""
+	closed = {row.name for row in rows if row.status != OPEN_STATUS}
+	names = [row.name for row in rows if row.name not in closed]
+	if names:
+		closed.update(
+			frappe.db.sql_list(
+				"""select detail.parent from `tabSD YRP Time and Action Detail` detail
+				where detail.parenttype=%(doctype)s and detail.parentfield='details' and detail.parent in %(names)s
+					and detail.actual_date is not null
+					and detail.idx = (select max(last.idx) from `tabSD YRP Time and Action Detail` last
+						where last.parent=detail.parent and last.parenttype=detail.parenttype and last.parentfield='details')""",
+				{"doctype": TIME_AND_ACTION, "names": tuple(names)},
+			)
+		)
+	if cutting_type == "Manual":
+		closed.update(get_fully_dispatched(row for row in rows if row.name not in closed))
+	return closed
+
+
+def get_fully_dispatched(rows) -> set[str]:
+	lot_rows = [row for row in rows if row.against == LOT]
+	dispatched = LotProgress(row.against_id for row in lot_rows).dispatched_pieces
+	return {
+		row.name
+		for row in lot_rows
+		if flt(dispatched.get(row.against_id)) > 0
+		and not get_pending_qty(row.qty, dispatched.get(row.against_id))
+	}
+
+
+def resequence_priorities(
+	cutting_type: str, moved: str | None = None, previous_priority: float = 0, ranked: bool = False
+) -> None:
+	"""Renumber the open T&As of a cutting type 1..n in priority order; closed ones (get_closed_names) keep their number and are skipped.
+	The `moved` T&A lands at the number it was given: before an equal one when it moved up (or joined), after it when it moved down.
+	`ranked`: the moved T&A was given a number, so a typed 0 puts it first."""
+	rows = frappe.get_all(
+		TIME_AND_ACTION,
+		filters={"cutting_type": cutting_type},
+		or_filters=[["cutting_priority", ">", 0], *([["name", "=", moved]] if ranked and moved else [])],
+		fields=["name", "cutting_priority", "status", "against", "against_id", "qty"],
+	)
+	closed = get_closed_names(rows, cutting_type)
+
+	def position(row):
+		tie = 0
+		if row.name == moved:
+			tie = 1 if 0 < flt(previous_priority) < flt(row.cutting_priority) else -1
+		return (flt(row.cutting_priority), tie, row.name)
+
+	open_rows = sorted((row for row in rows if row.name not in closed), key=position)
+	for serial, row in enumerate(open_rows, start=1):
+		if flt(row.cutting_priority) != serial:
+			frappe.db.set_value(TIME_AND_ACTION, row.name, "cutting_priority", serial, update_modified=False)
+
+
+def resequence_changed(
+	name: str, previous_type: str | None, previous_priority: float, current_type: str | None, ranked: bool
+):
+	"""Renumber the queues a T&A left and joined; in the one it left it moved from `previous_priority`."""
+	for cutting_type in dict.fromkeys(value for value in (previous_type, current_type) if value):
+		moved_within = cutting_type == previous_type
+		resequence_priorities(cutting_type, name, previous_priority if moved_within else 0, ranked)
+
+
 def save_inputs(name: str, values: dict) -> list[dict]:
-	"""Save cutting inputs of one T&A (without touching `modified`) and return the rescheduled rows; a blank number is 0."""
+	"""Save cutting inputs of one T&A (without touching `modified`) and return the rescheduled rows; a blank number is 0.
+	A priority or cutting type change renumbers the affected queues 1..n; a blank priority leaves the queue, a typed 0 goes first."""
 	validate_inputs(values)
-	previous_type = frappe.db.get_value(TIME_AND_ACTION, name, "cutting_type")
+	previous = frappe.db.get_value(TIME_AND_ACTION, name, ["cutting_type", "cutting_priority"], as_dict=True)
 	frappe.db.set_value(
 		TIME_AND_ACTION,
 		name,
 		{field: flt(value) if field in NUMBER_FIELDS else value or None for field, value in values.items()},
 		update_modified=False,
 	)
-	current_type = values["cutting_type"] if "cutting_type" in values else previous_type
-	return reschedule(name, previous_type, current_type or None)
+	current_type = (values["cutting_type"] if "cutting_type" in values else previous.cutting_type) or None
+	if "cutting_priority" in values or current_type != previous.cutting_type:
+		ranked = values.get("cutting_priority") not in (None, "")
+		resequence_changed(name, previous.cutting_type, previous.cutting_priority, current_type, ranked)
+	return reschedule(name, previous.cutting_type, current_type)
 
 
 def validate_inputs(values: dict):

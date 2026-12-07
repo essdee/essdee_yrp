@@ -24,7 +24,7 @@ test("Planning shows a Time and Action card right after Time and Action Update",
 
 test("each action gets planned, rescheduled, actual and diff columns between the lot facts and status", () => {
 	const all = keys(columns)
-	assert.equal(all[0], "lot")
+	assert.deepEqual(all.slice(0, 3), ["cutting_priority", "lot", "ppo"])
 	assert.deepEqual(all.filter((key) => key.startsWith("CUTTING::")), ["CUTTING::planned", "CUTTING::rescheduled", "CUTTING::actual", "CUTTING::diff"])
 	assert.ok(all.indexOf("SEWING::planned") > all.indexOf("CUTTING::diff"))
 	assert.ok(all.indexOf("stage") > all.indexOf("SEWING::diff"))
@@ -64,7 +64,7 @@ test("frozen columns move to the left in their own order and get sticky offsets"
 })
 
 test("dragging a column drops it before the target and keeps hidden columns in place", () => {
-	const layout = moveColumn(columns, emptySheetLayout(), "stage", "lot")
+	const layout = moveColumn(columns, emptySheetLayout(), "stage", "cutting_priority")
 	assert.equal(visibleKeys(layout)[0], "stage")
 	assert.deepEqual(visibleKeys(moveColumn(columns, layout, "lot", "stage")).slice(0, 2), ["lot", "stage"])
 	assert.equal(layout.order.length, columns.length)
@@ -79,7 +79,7 @@ test("hide and show override the column default", () => {
 })
 
 test("a column missing from a saved order stays after the column it followed", () => {
-	const saved = { ...emptySheetLayout(), order: ["item", "lot"] }
+	const saved = { ...emptySheetLayout(), order: ["item", "cutting_priority", "lot", "ppo"] }
 	const shown = visibleKeys(saved)
 	assert.deepEqual(shown.slice(0, 2), ["item", "season"])
 	assert.ok(shown.includes("lot") && shown.includes("CUTTING::planned"))
@@ -160,6 +160,24 @@ test("delays are highlighted: late actuals, negative diffs and overdue pending a
 	assert.equal(cellTone(byKey["CUTTING::planned"], overdue, today), "overdue")
 	assert.equal(cellTone(byKey["CUTTING::planned"], late, today), "")
 	assert.equal(cellTone(byKey.delay, { delay: -4 }, today), "late")
+})
+
+test("Serial No is the first column; Lot and PPO are separate columns, each blank for the other kind of T&A", () => {
+	const byKey = Object.fromEntries(columns.map((column) => [column.key, column]))
+	assert.equal(columns[0].label, "Serial No")
+	assert.equal(byKey.ppo.label, "PPO")
+	assert.equal(cellText(byKey.lot, { lot: "L-1", ppo: null }), "L-1")
+	assert.equal(cellText(byKey.ppo, { lot: null, ppo: "PPO-1" }), "PPO-1")
+	assert.equal(cellText(byKey.lot, { lot: null, ppo: "PPO-1" }), "")
+	assert.equal(stepCard({ ppo: "PPO-1", steps: { CUTTING: { planned: "2026-07-03" } } }, "CUTTING").title, "PPO-1 · CUTTING")
+})
+
+test("a pendingQty tab shows the not yet dispatched qty as Pending Qty", () => {
+	const qty = (tab) => getSheetColumns(steps, tab).find((column) => column.key === "qty")
+	const row = { qty: 104, dispatched_qty: 20, pending_qty: 84 }
+	assert.equal(cellText(qty({}), row), "104")
+	assert.equal(cellText(qty({ pendingQty: true }), row), "84")
+	assert.deepEqual([qty({}).label, qty({ pendingQty: true }).label], ["Planned Qty", "Pending Qty"])
 })
 
 test("hover card lists the action's dates as DD-MM-YYYY", () => {
