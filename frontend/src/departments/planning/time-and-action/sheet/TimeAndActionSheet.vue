@@ -77,7 +77,7 @@ const autosave = createAutosave({
 	state: saveState,
 	onSaved: (payload, name) => {
 		mergeCuttingRows(rows.value, payload?.rows)
-		activeView.value?.refreshWhenIdle()
+		activeView.value?.refreshWhenIdle(true)
 		if (autosaveError.value.startsWith(`${name}:`)) autosaveError.value = ""
 	},
 	onError: (name, reason) => { autosaveError.value = `${name}: ${reason?.message || "Could not save the cutting allocation."}` },

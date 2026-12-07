@@ -159,11 +159,11 @@ test("a failed save keeps the error state and reports it", async () => {
 	}
 })
 
-test("the reply's computed dates replace the rows' and typed inputs stay as typed", () => {
+test("the reply's computed dates and renumbered Serial No replace the rows' and other typed inputs stay as typed", () => {
 	const rows = [{ name: "TA-1", lot: "L1", cutting_priority: 1 }, { name: "TA-2", lot: "L2", cutting_priority: 25 }]
-	const merged = mergeCuttingRows(rows, [{ name: "TA-2", cutting_priority: 2, cutting_duration: 1.5, planned_cutting_start_date: "2026-12-04" }])
+	const merged = mergeCuttingRows(rows, [{ name: "TA-2", cutting_priority: 2, cutting_target: 900, cutting_duration: 1.5, planned_cutting_start_date: "2026-12-04" }])
 	assert.equal(merged, rows)
-	assert.deepEqual(rows[1], { name: "TA-2", lot: "L2", cutting_priority: 25, cutting_duration: 1.5, planned_cutting_start_date: "2026-12-04" })
+	assert.deepEqual(rows[1], { name: "TA-2", lot: "L2", cutting_priority: 2, cutting_duration: 1.5, planned_cutting_start_date: "2026-12-04" })
 	assert.deepEqual(rows[0], { name: "TA-1", lot: "L1", cutting_priority: 1 })
 })
 
@@ -175,13 +175,13 @@ test("indicator text: saving wins over saved, errors are named", () => {
 	assert.equal(savingLabel({ a: "error" }), "Not saved")
 })
 
-test("the sheet edits cutting inputs in place only with write access, and the update editor shows the card", async () => {
+test("the sheet edits cutting inputs in place only with write access, and the update editor has no cutting card", async () => {
 	const { readFileSync } = await import("node:fs")
 	const source = (path) => readFileSync(new URL(`../src/departments/planning/time-and-action/${path}`, import.meta.url), "utf8")
 	assert.match(source("sheet/SheetGrid.vue"), /<CuttingCell v-if="canEdit && isCuttingInput\(column, row\)"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /:can-edit="canEditCutting"/)
 	assert.match(source("sheet/CuttingSheetView.vue"), /:can-edit="canEdit"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /role="status" aria-live="polite"/)
-	assert.match(source("TimeAndActionEditor.vue"), /<CuttingAllocationCard :data="data"/)
-	assert.doesNotMatch(source("cutting-allocation/CuttingCell.vue") + source("cutting-allocation/CuttingAllocationCard.vue"), /\stitle=/)
+	assert.doesNotMatch(source("TimeAndActionEditor.vue"), /CuttingAllocation|Cutting Duration/)
+	assert.doesNotMatch(source("cutting-allocation/CuttingCell.vue"), /\stitle=/)
 })

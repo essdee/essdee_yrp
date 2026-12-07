@@ -6,7 +6,7 @@ const ALLOCATION_TABS = ["finishing-allocation", "leave-allocation"]
 /** The Excel's "Winter machine" and "Winter Manual" sheets. */
 export const CUTTING_SHEET_TABS = [
 	{ value: "machine", label: "Machine", cuttingType: "Machine" },
-	{ value: "manual", label: "Manual", cuttingType: "Manual" },
+	{ value: "manual", label: "Manual", cuttingType: "Manual", pendingQty: true },
 ]
 
 /** The page tab of a `?tab=` value; anything else, including the old `sheet`, opens Machine. */
@@ -17,8 +17,10 @@ export function tabFromQuery(value) {
 
 export const findSheetTab = (value) => CUTTING_SHEET_TABS.find((tab) => tab.value === value) || null
 
-/** Machine also lists T&As with no Cutting Type yet, so a new T&A is never hidden; its type is set there. */
-export const rowsOfTab = (rows, tab) => rows.filter((row) => (row.cutting_type || CUTTING_SHEET_TABS[0].cuttingType) === tab.cuttingType)
+const isFullyDispatched = (row) => Number(row.dispatched_qty) > 0 && Number(row.pending_qty) <= 0
+
+/** Machine also lists T&As with no Cutting Type yet, so a new T&A is never hidden; its type is set there. A `pendingQty` tab leaves out fully dispatched T&As. */
+export const rowsOfTab = (rows, tab) => rows.filter((row) => (row.cutting_type || CUTTING_SHEET_TABS[0].cuttingType) === tab.cuttingType && !(tab.pendingQty && isFullyDispatched(row)))
 
 export const cuttingTabCounts = (rows) => Object.fromEntries(CUTTING_SHEET_TABS.map((tab) => [tab.value, rowsOfTab(rows, tab).length]))
 

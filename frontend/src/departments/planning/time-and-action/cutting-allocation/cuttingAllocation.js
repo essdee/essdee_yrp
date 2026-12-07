@@ -6,7 +6,7 @@ export const CUTTING_TYPES = ["Machine", "Manual"]
  * Planned Cutting Start is typed only on the queue's first T&A (`is_cutting_start`) and saved as `fixed_cutting_start_date`. */
 export const CUTTING_COLUMNS = [
 	{ key: "cutting_type", label: "Cutting Type", width: 118, editable: true, input: "select" },
-	{ key: "cutting_priority", label: "Cutting Priority", width: 110, kind: "number", blankZero: true, editable: true, input: "number" },
+	{ key: "cutting_priority", label: "Serial No", width: 110, kind: "number", blankZero: true, editable: true, input: "number" },
 	{ key: "cutting_qty", label: "Cutting Qty", width: 108, kind: "number" },
 	{ key: "cutting_target", label: "Cutting Target / Day", width: 108, kind: "number", blankZero: true, editable: true, input: "number" },
 	{ key: "cutting_duration", label: "Cutting Duration", width: 104, kind: "duration", blankZero: true },
@@ -24,9 +24,9 @@ export function cuttingInputValue(column, raw) {
 export const isCuttingInput = (column, row) => Boolean(column.editable || (column.startInput && row?.is_cutting_start))
 export const cuttingSaveField = (column) => column.saveAs || column.key
 
-const COMPUTED_KEYS = [...CUTTING_COLUMNS.filter((column) => !column.editable).map((column) => column.key), "is_cutting_start"]
+const COMPUTED_KEYS = [...CUTTING_COLUMNS.filter((column) => !column.editable).map((column) => column.key), "cutting_priority", "is_cutting_start"]
 
-/** Copy the server's computed cutting fields onto the matching rows, in place; inputs stay as the user typed them. */
+/** Copy the server's computed cutting fields and renumbered Serial No onto the matching rows, in place; other inputs stay as the user typed them. */
 export function mergeCuttingRows(rows, replyRows) {
 	const byName = new Map((replyRows || []).map((row) => [row.name, row]))
 	for (const row of rows) {

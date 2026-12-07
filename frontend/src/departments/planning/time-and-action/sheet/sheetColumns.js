@@ -4,6 +4,7 @@ import { dayCount, getRunningDelay } from "../timeAndAction.js"
 
 const LEAD_COLUMNS = [
 	{ key: "lot", label: "Lot", width: 132, kind: "lot" },
+	{ key: "ppo", label: "PPO", width: 132, kind: "lot" },
 	{ key: "item", label: "Style", width: 242 },
 	{ key: "season", label: "Season", width: 121 },
 	{ key: "master_description", label: "Action Master", width: 253, defaultHidden: true },
@@ -38,14 +39,20 @@ const QUANTITY_BEFORE_ACTION = {
 
 const normaliseAction = (action) => action.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
 
-/** Sheet columns: Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status. */
-export function getSheetColumns(steps) {
+const SERIAL_KEY = "cutting_priority"
+
+/** Sheet columns: Serial No (the cutting priority), Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status.
+ * A `pendingQty` tab shows the not yet dispatched qty as Pending Qty. */
+export function getSheetColumns(steps, tab = {}) {
 	const stepColumns = steps.flatMap(({ action }, index) => {
 		const quantity = QUANTITY_BEFORE_ACTION[normaliseAction(action)]
 		const parts = STEP_PARTS.map((part) => ({ ...part, key: `${action}::${part.field}`, group: action, band: index % 2 }))
 		return quantity ? [quantity, ...parts] : parts
 	})
-	return [...LEAD_COLUMNS, ...CUTTING_COLUMNS, ...stepColumns, ...TAIL_COLUMNS]
+	const lead = tab.pendingQty ? LEAD_COLUMNS.map((column) => (column.key === "qty" ? { ...column, label: "Pending Qty", source: "pending_qty" } : column)) : LEAD_COLUMNS
+	const serial = CUTTING_COLUMNS.filter((column) => column.key === SERIAL_KEY)
+	const cutting = CUTTING_COLUMNS.filter((column) => column.key !== SERIAL_KEY)
+	return [...serial, ...lead, ...cutting, ...stepColumns, ...TAIL_COLUMNS]
 }
 
 /** Update pop-up target of a row: its T&A, filtered to its Lot when the T&A is against a Lot. */
@@ -56,7 +63,7 @@ export function updateTarget(row) {
 const stepOf = (column, row) => row.steps?.[column.group] || null
 
 export function cellValue(column, row) {
-	return column.group ? stepOf(column, row)?.[column.field] ?? null : row[column.key] ?? null
+	return column.group ? stepOf(column, row)?.[column.field] ?? null : row[column.source || column.key] ?? null
 }
 
 const NUMBER_KINDS = new Set(["number", "duration", "step-diff", "running"])
@@ -122,5 +129,5 @@ export function stepCard(row, action) {
 		{ label: "Lead time", value: dayCount(Number(step.lead_time) || 0) },
 	]
 	if (step.reason) lines.push({ label: "Reason", value: step.reason })
-	return { title: `${row.lot} · ${action}`, lines }
+	return { title: `${row.lot || row.ppo} · ${action}`, lines }
 }

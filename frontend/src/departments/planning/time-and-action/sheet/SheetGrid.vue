@@ -37,7 +37,7 @@
 						@mouseenter="column.group && card?.show($event.currentTarget, row, column.group)"
 						@mouseleave="column.group && card?.scheduleHide()"
 					>
-						<CuttingCell v-if="canEdit && isCuttingInput(column, row)" :column="column" :value="row[column.key]" :label="row.lot || row.name" @edit="emit('edit', row, column, $event)" />
+						<CuttingCell v-if="canEdit && isCuttingInput(column, row)" :column="column" :value="row[column.key]" :label="row.lot || row.ppo || row.name" @edit="emit('edit', row, column, $event)" />
 						<button v-else-if="isUpdateLink(column) && cellText(column, row)" type="button" class="ta-sheet-link" :aria-label="`Update dates of ${row.name}`" @click="emit('open', updateTarget(row))">{{ cellText(column, row) }}</button>
 						<template v-else>{{ cellText(column, row) }}</template>
 					</td>

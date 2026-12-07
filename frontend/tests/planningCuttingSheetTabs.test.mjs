@@ -22,6 +22,17 @@ test("cutting is split into Machine and Manual sheets like the Excel; a T&A with
 	assert.deepEqual(cuttingTabCounts(rows), { machine: 4, manual: 1 })
 })
 
+test("Manual leaves out fully dispatched T&As; Machine keeps them", () => {
+	const dispatchRows = [
+		{ name: "Open", cutting_type: "Manual", dispatched_qty: 20, pending_qty: 84 },
+		{ name: "Done", cutting_type: "Manual", dispatched_qty: 104, pending_qty: 0 },
+		{ name: "New", cutting_type: "Manual", dispatched_qty: 0, pending_qty: 0 },
+		{ name: "Machine done", cutting_type: "Machine", dispatched_qty: 50, pending_qty: 0 },
+	]
+	assert.deepEqual(rowsOfTab(dispatchRows, tab("manual")).map((row) => row.name), ["Open", "New"])
+	assert.deepEqual(rowsOfTab(dispatchRows, tab("machine")).map((row) => row.name), ["Machine done"])
+})
+
 test("?tab= routes to a cutting sheet, Finishing or Leave Allocation; the old Sheet and Unassigned tabs open Machine", () => {
 	assert.equal(tabFromQuery(undefined), "machine")
 	assert.equal(tabFromQuery("sheet"), "machine")
