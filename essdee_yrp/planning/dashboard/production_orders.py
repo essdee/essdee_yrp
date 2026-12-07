@@ -72,6 +72,39 @@ def get_linked_lots(production_orders):
 	return dict(linked)
 
 
+def get_purchase_orders(production_orders):
+	"""{PPO: [{name, status}]} of readable, non-cancelled Purchase Orders raised against these PPOs."""
+	if not production_orders:
+		return {}
+	rows = frappe.get_all(
+		"SD YRP Purchase Order Production Order",
+		filters={
+			"parenttype": "Purchase Order",
+			"parentfield": "production_orders",
+			"production_order": ["in", list(production_orders)],
+		},
+		fields=["parent", "production_order"],
+		order_by="parent asc",
+		limit_page_length=0,
+	)
+	if not rows:
+		return {}
+	readable = {
+		order["name"]: order["status"]
+		for order in frappe.get_list(
+			"Purchase Order",
+			filters={"name": ["in", list({row["parent"] for row in rows})], "docstatus": ["!=", 2]},
+			fields=["name", "status", "docstatus"],
+			limit_page_length=0,
+		)
+	}
+	result = defaultdict(list)
+	for row in rows:
+		if row["parent"] in readable:
+			result[row["production_order"]].append({"name": row["parent"], "status": readable[row["parent"]]})
+	return dict(result)
+
+
 def get_lots_with_work_orders(lot_names):
 	if not lot_names:
 		return set()

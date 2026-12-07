@@ -23,14 +23,21 @@
 				<tbody>
 					<tr v-for="(row, index) in shown.rows" :key="rowKey(row)" :class="{ 'is-dispatched': row.status === 'Dispatched', 'is-unlinked': isUnlinked(row) }" :data-row="rowKey(row)">
 						<td class="pd-number pd-muted">{{ index + 1 }}</td>
-						<td><button type="button" class="pd-link" @click="emit('drill', rowDrill(row, false))">{{ row.ppo }}</button></td>
-						<td :class="isGrouped ? 'pd-lots-cell' : 'pd-lot-cell'">
+						<td>
+							<RouterLink v-if="hasPurchaseOrders(row)" class="pd-link" :to="{ name: PLANNING_ROUTES.productionOrder, params: { productionOrderId: row.ppo } }" data-ppo-link>{{ row.ppo }}</RouterLink>
+							<button v-else type="button" class="pd-link" @click="emit('drill', rowDrill(row, false))">{{ row.ppo }}</button>
+							<small v-if="hasPurchaseOrders(row) && ppoOnly(row).posting_date" class="pd-sub" data-posting-date>Posting Date {{ formatDisplayDate(ppoOnly(row).posting_date) }}</small>
+						</td>
+						<td :class="isGrouped || hasPurchaseOrders(row) ? 'pd-lots-cell' : 'pd-lot-cell'">
 							<template v-if="isGrouped">
 								<template v-for="(lot, lotIndex) in linkedLots(row)" :key="lot.lot"><span v-if="lotIndex" class="pd-muted">, </span><button type="button" class="pd-link" @click="emit('drill', rowDrill(lot, true))">{{ lot.lot }}</button></template>
-								<template v-if="!row.lotCount"><span class="pd-muted pd-ellipsis" :data-closed-lots="row.closed_lots || undefined">{{ row.closed_lots || "—" }}</span><small v-if="row.lots[0].delivery" class="pd-sub" data-unlinked-delivery>Delivery {{ formatDisplayDate(row.lots[0].delivery) }}</small></template>
 							</template>
-							<template v-else-if="!row.lot"><span class="pd-muted pd-ellipsis" :data-closed-lots="row.closed_lots || undefined">{{ row.closed_lots || "—" }}</span><small v-if="row.delivery" class="pd-sub" data-unlinked-delivery>Delivery {{ formatDisplayDate(row.delivery) }}</small></template>
-							<button v-else type="button" class="pd-link pd-ellipsis" :title="row.lot" @click="emit('drill', rowDrill(row, true))">{{ row.lot }}</button>
+							<template v-if="isGrouped ? !row.lotCount : !row.lot">
+								<span v-if="hasPurchaseOrders(row)" class="pd-purchase-orders" data-purchase-orders><RouterLink v-for="order in row.purchase_orders" :key="order.name" class="pd-link" :to="{ name: PLANNING_ROUTES.purchaseOrder, params: { purchaseOrderId: order.name } }" :title="order.status">{{ order.name }}</RouterLink></span>
+								<span v-else class="pd-muted pd-ellipsis" :data-closed-lots="row.closed_lots || undefined">{{ row.closed_lots || "—" }}</span>
+								<small v-if="ppoOnly(row).delivery" class="pd-sub" data-unlinked-delivery>Delivery {{ formatDisplayDate(ppoOnly(row).delivery) }}</small>
+							</template>
+							<button v-else-if="!isGrouped" type="button" class="pd-link pd-ellipsis" :title="row.lot" @click="emit('drill', rowDrill(row, true))">{{ row.lot }}</button>
 						</td>
 						<td class="pd-item-cell" :title="row.isGroup && row.items.length > 1 ? row.items.join(', ') : row.item">{{ row.item }}<small v-if="isUnlinked(row) && itemName(row) && itemName(row) !== row.item" class="pd-sub">{{ itemName(row) }}</small></td>
 						<td class="pd-ellipsis-cell" :title="row.product_category || ''">{{ row.product_category || "" }}</td>
@@ -57,7 +64,9 @@ import Button from "primevue/button"
 import Checkbox from "primevue/checkbox"
 import { useToast } from "primevue/usetoast"
 import { computed, ref } from "vue"
+import { RouterLink } from "vue-router"
 
+import { PLANNING_ROUTES } from "../planningRoutes.js"
 import LotStatusPill from "./LotStatusPill.vue"
 import { copyCsv } from "./copyCsv.js"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
@@ -100,6 +109,8 @@ const rangeText = computed(() => (sorted.value.length ? plural(sorted.value.leng
 const isUnlinked = isPpoOnlyRow
 const rowKey = (row) => (isGrouped.value || !row.lot ? row.ppo : row.lot)
 const linkedLots = (row) => row.lots.filter((lot) => lot.lot)
+const ppoOnly = (row) => (row.isGroup ? row.lots[0] : row)
+const hasPurchaseOrders = (row) => isUnlinked(row) && Boolean(row.purchase_orders?.length)
 const itemName = (row) => props.ppos[row.ppo]?.item_name
 const boxes = (row) => props.ppos[row.ppo]?.boxes
 
