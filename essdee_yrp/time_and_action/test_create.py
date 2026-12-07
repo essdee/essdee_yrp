@@ -1,6 +1,7 @@
 import frappe
 from frappe.utils import getdate
 
+from essdee_yrp.api.duplicate import get_duplicate_values
 from essdee_yrp.time_and_action.create import create_time_and_action, get_schedule_preview
 from essdee_yrp.time_and_action.holidays import get_company_holidays
 from essdee_yrp.time_and_action.schedule import ScheduleRow, build_schedule
@@ -45,6 +46,13 @@ def make_work_stations(action):
 		).insert()
 		names.append(doc.name)
 	return names
+
+
+def step_rows(master):
+	return (
+		[(row.action, row.lead_time, row.department) for row in master.details],
+		[(row.action, row.dependent_action) for row in master.action_master_dependent_details],
+	)
 
 
 class TestCreateTimeAndAction(TimeAndActionTestCase):
@@ -208,3 +216,14 @@ class TestCreateTimeAndAction(TimeAndActionTestCase):
 		action.lead_time = 0
 		with self.assertRaisesRegex(frappe.ValidationError, "Lead Time"):
 			action.save()
+
+	def test_master_duplicate_copies_steps_into_new_master(self):
+		values = get_duplicate_values("SD YRP Action Master", self.master.name)
+		self.assertEqual(values["docstatus"], 0)
+		self.assertNotIn("amended_from", values)
+		copy = frappe.get_doc(values).insert()
+		self.assertNotEqual(copy.name, self.master.name)
+		self.master.reload()
+		self.assertEqual(step_rows(copy), step_rows(self.master))
+		self.assertEqual(self.master.docstatus, 1)
+		self.assertEqual(copy.lead_time, self.master.lead_time)

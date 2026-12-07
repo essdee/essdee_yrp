@@ -14,7 +14,7 @@
 					<Button v-if="canAmend" label="Amend" icon="pi pi-copy" severity="secondary" outlined :disabled="Boolean(acting)" @click="confirmAmend" />
 					<DocumentSaveButton v-if="editable" :saved="Boolean(doc.name)" :dirty="dirty" :docstatus="Number(doc.docstatus || 0)" :show-submit="isMaster && Boolean(permissions?.submit)"
 						:document-label="`${config.label} ${doc.name || ''}`" :loading="acting === 'save' || acting === 'submit'" :disabled="Boolean(acting)" @save="save" @submit="submit" />
-					<DocumentActionStrip :doctype="doctype" :docname="doc.name || ''" />
+					<DocumentActionStrip :actions="duplicateActions" :doctype="doctype" :docname="doc.name || ''" />
 				</div>
 			</header>
 			<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
@@ -52,6 +52,7 @@ import DocumentActionStrip from "../../../components/documents/DocumentActionStr
 import DocumentSaveButton from "../../../components/documents/DocumentSaveButton.vue"
 import DocumentStatusBadge from "../../../components/documents/DocumentStatusBadge.vue"
 import { useDocumentPermissions } from "../../../composables/useDocumentPermissions.js"
+import { loadDuplicateValues, useDuplicateAction } from "../../../composables/useDuplicateAction.js"
 import { canCreateDoctype } from "../../../utils/linkTarget.js"
 import { useActionConfirmation } from "../../../utils/useActionConfirmation.js"
 import ActionMasterSteps from "./ActionMasterSteps.vue"
@@ -78,11 +79,14 @@ const error = ref("")
 const acting = ref("")
 const dirty = ref(false)
 const amendFrom = computed(() => props.documentName || !isMaster.value ? "" : String(route.query.amend_from || ""))
+const duplicateFrom = computed(() => props.documentName ? "" : String(route.query.duplicate_from || ""))
 const permissions = useDocumentPermissions(() => [doctype.value, doc.value.name, doc.value.docstatus])
 const heading = computed(() => doc.value.name || (amendFrom.value ? `Amend ${amendFrom.value}` : `New ${config.value.label}`))
 const editable = computed(() => doc.value.name ? doc.value.docstatus === 0 && Boolean(permissions.value?.write) : canCreateDoctype(doctype.value))
 const canCancel = computed(() => doc.value.docstatus === 1 && Boolean(permissions.value?.cancel))
 const canAmend = computed(() => doc.value.docstatus === 2 && Boolean(permissions.value?.amend))
+const duplicateAction = useDuplicateAction({ canCreate: () => canCreateDoctype(doctype.value), newRouteName: () => config.value.routes.new, name: () => doc.value.name, busy: acting, router })
+const duplicateActions = computed(() => duplicateAction.value ? [duplicateAction.value] : [])
 const headerFields = computed(() => config.value.headerFields.map((fieldname) => fields.value.find((field) => field.fieldname === fieldname)).filter(Boolean))
 let sequence = 0
 
@@ -92,7 +96,7 @@ async function load() {
 	loadError.value = ""
 	try {
 		const source = props.documentName || amendFrom.value
-		const [metas, loaded] = await Promise.all([getMeta(doctype.value), source ? getDoc(doctype.value, source) : null])
+		const [metas, loaded] = await Promise.all([getMeta(doctype.value), source ? getDoc(doctype.value, source) : loadDuplicateValues(doctype.value, route)])
 		if (requested !== sequence) return
 		fields.value = metas.find((meta) => meta.name === doctype.value)?.fields || []
 		show(props.documentName ? loaded : {}, loaded || {})
@@ -167,7 +171,7 @@ function confirmAmend() {
 	})
 }
 
-watch(() => [props.kind, props.documentName, amendFrom.value], load, { immediate: true })
+watch(() => [props.kind, props.documentName, amendFrom.value, duplicateFrom.value], load, { immediate: true })
 </script>
 
 <style scoped>

@@ -22,3 +22,22 @@ test("SD YRP Action quick entry asks for name, department, lead time, process an
 	assert.deepEqual(quickEntryFields, ["department", "lead_time", "default", "capacity_planning", "default_order", "process_name"])
 	assert.ok(!actionMeta.fields.some((df) => df.fieldtype === "Table" && df.reqd))
 })
+
+test("Desk Duplicate and Amend show the copied steps in the Action Master step editor", async () => {
+	const { runInNewContext } = await import("node:vm")
+	const context = { frappe: { ui: { form: { on() {} } } } }
+	runInNewContext(read("essdee_yrp/doctype/sd_yrp_action_master/sd_yrp_action_master.js"), context)
+	const copy = {
+		__islocal: 1,
+		details: [{ action: "FABRIC", lead_time: 3, department: "Purchase" }, { action: "CUTTING", lead_time: 2, department: "Cutting" }],
+		action_master_dependent_details: [{ action: "CUTTING", dependent_action: "FABRIC" }],
+	}
+	assert.deepEqual(JSON.parse(JSON.stringify(context.copied_action_data(copy))), {
+		data: [
+			{ action: "FABRIC", lead_time: 3, department: "Purchase", dependent_action: [] },
+			{ action: "CUTTING", lead_time: 2, department: "Cutting", dependent_action: ["FABRIC"] },
+		],
+		previous: [{ option: "FABRIC", id: "FABRIC" }, { option: "CUTTING", id: "CUTTING" }],
+	})
+	assert.equal(context.copied_action_data({ ...copy, __islocal: 0 }), null)
+})
