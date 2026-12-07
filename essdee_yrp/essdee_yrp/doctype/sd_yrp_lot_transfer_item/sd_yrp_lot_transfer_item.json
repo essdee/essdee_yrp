@@ -11,11 +11,14 @@
   "to_lot",
   "warehouse",
   "received_type",
-	 "table_index",
-	 "row_index",
-	 "set_combination",
+  "table_index",
+  "row_index",
+  "set_combination",
   "qty",
   "uom",
+  "secondary_qty",
+  "secondary_uom",
+  "secondary_quantities",
   "rate",
   "stock_qty",
   "stock_uom",
@@ -150,12 +153,30 @@
    "hidden": 1,
    "label": "Stock Dimensions",
    "read_only": 1
+  },
+  {
+   "fieldname": "secondary_qty",
+   "fieldtype": "Float",
+   "label": "Secondary Qty"
+  },
+  {
+   "fieldname": "secondary_uom",
+   "fieldtype": "Link",
+   "label": "Secondary UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "secondary_quantities",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Secondary Quantities"
   }
  ],
  "grid_page_length": 50,
  "istable": 1,
  "links": [],
- "modified": "2026-10-21 00:35:05.634000",
+ "modified": "2026-12-03 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Lot Transfer Item",
