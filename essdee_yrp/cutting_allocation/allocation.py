@@ -5,6 +5,7 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from essdee_yrp.cutting_allocation.schedule import CuttingRow, schedule_cutting_rows
+from essdee_yrp.finishing_allocation.schedule import add_working_days
 from essdee_yrp.leave_allocation.holidays import CUTTING_WORK_STATION_FIELDS, get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
 from essdee_yrp.time_and_action.lot_progress import LotProgress
@@ -44,8 +45,8 @@ def to_cutting_row(row) -> CuttingRow:
 	return CuttingRow(flt(row.qty), flt(row.cutting_target))
 
 
-def get_queue_start(chain, ahead):
-	"""The first open row's typed start; a start left on a closed row `ahead` hands over the first open row's current start, else the earliest left on a later row (the first row was re-prioritised)."""
+def get_queue_start(chain, ahead, closed, calendar):
+	"""The first scheduled row's typed start; a start left on a row `ahead` hands over to the working day after the closed rows' latest stored End, else the earliest left on a later row (the first row was re-prioritised)."""
 	if not chain:
 		return None
 	first = chain[0]
@@ -53,13 +54,19 @@ def get_queue_start(chain, ahead):
 		return getdate(first.fixed_cutting_start_date)
 	handed_over = [getdate(row.fixed_cutting_start_date) for row in ahead if row.fixed_cutting_start_date]
 	if handed_over:
-		return (
-			getdate(first.planned_cutting_start_date)
-			if first.planned_cutting_start_date
-			else min(handed_over)
+		return get_handed_over_start(
+			first, [row for row in ahead if row.name in closed], handed_over, calendar
 		)
 	starts = [getdate(row.fixed_cutting_start_date) for row in chain if row.fixed_cutting_start_date]
 	return min(starts) if starts else None
+
+
+def get_handed_over_start(first, closed_ahead, handed_over, calendar):
+	"""Closed rows ahead keep their dates, so the queue goes on after the last of them."""
+	ends = [getdate(row.planned_cutting_end_date) for row in closed_ahead if row.planned_cutting_end_date]
+	if ends:
+		return add_working_days(max(ends), 1, calendar)
+	return getdate(first.planned_cutting_start_date) if first.planned_cutting_start_date else min(handed_over)
 
 
 def get_cutting_rows(cutting_type: str) -> list[dict]:
@@ -73,11 +80,14 @@ def get_cutting_rows(cutting_type: str) -> list[dict]:
 
 
 def split_queue(rows) -> tuple[list, list, set[str]]:
-	"""(closed rows ahead of the first open one, the chain from the first open one on, closed names) of the queued rows in priority order.
-	Closed T&As (get_closed_names) inside the chain still push the next ones."""
+	"""(rows ahead of the first open one with a target, the chain from it on, closed names) of the queued rows in priority order.
+	Closed T&As (get_closed_names) inside the chain still push the next ones; open ones without a target get no dates."""
 	queued = [row for row in rows if flt(row.cutting_priority) > 0]
 	closed = get_closed_names(queued)
-	first = next((index for index, row in enumerate(queued) if row.name not in closed), len(queued))
+	first = next(
+		(index for index, row in enumerate(queued) if row.name not in closed and flt(row.cutting_target) > 0),
+		len(queued),
+	)
 	return queued[:first], queued[first:], closed
 
 
@@ -98,9 +108,9 @@ def schedule_cutting_type(cutting_type: str) -> list[dict]:
 	The first open queued T&A carries the typed start, the rest chain. Closed T&As keep their stored dates; priority 0 or blank stays out of the queue and gets only a duration."""
 	rows = get_cutting_rows(cutting_type)
 	ahead, chain, closed = split_queue(rows)
-	start = get_queue_start(chain, ahead)
-	keep_start_on_first_row(rows, chain[0].name if chain else None, start)
 	calendar = get_cutting_calendar(cutting_type)
+	start = get_queue_start(chain, ahead, closed, calendar)
+	keep_start_on_first_row(rows, chain[0].name if chain else None, start)
 	results = dict(
 		zip(
 			[row.name for row in chain],

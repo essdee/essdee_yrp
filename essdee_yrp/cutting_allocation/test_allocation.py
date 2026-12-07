@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe.utils import getdate
 
 from essdee_yrp.cutting_allocation import allocation, web
 from essdee_yrp.patches import renumber_open_cutting_queues
@@ -348,6 +349,17 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 			[sheet_rows[name]["is_cutting_start"] for name in (self.first, self.second, third)],
 			[False, True, False],
 		)
+
+	def test_an_open_row_without_target_does_not_take_the_start(self):
+		third = self.allocate_three()
+		self.close_last_action(self.first)
+		self.save(self.second, cutting_target=0)
+		self.assertEqual(allocation.get_queue_starts(), {third})
+		self.assertEqual(
+			frappe.db.get_value(TIME_AND_ACTION, third, "fixed_cutting_start_date"), getdate("2026-12-04")
+		)
+		self.assertEqual(self.stored(third)[1:3], ("2026-12-04", "2026-12-06"))
+		self.assertEqual(self.stored(self.second), (0.0, "None", "None", "None"))
 
 	def test_a_closed_row_inside_the_queue_still_pushes_the_next_one(self):
 		third = self.allocate_three()
