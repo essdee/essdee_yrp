@@ -263,14 +263,14 @@ class TestSewingReports(IntegrationTestCase):
 			"Final Inspection": 20,
 			"Line Stock": -20,
 			"Stock": -15,
-			"GRN Pending": 25,
+			"GRN Pending": 55,
 		}.items():
 			self.assertIn(label, result["header2"])
 			self.assertEqual(row[label], expected, label)
 			self.assertEqual(total[label], expected, f"total {label}")
 		self.assertEqual(row["line_stock"], -20)
 		self.assertEqual(row["checking_stock"], -15)
-		self.assertEqual(row["grn_pending"], 25)
+		self.assertEqual(row["grn_pending"], 55)
 		self.assertEqual(total["checking_stock"], -15)
 
 	def test_status_scopes_supplier_to_plan_and_uses_configured_column_order(self):
@@ -352,7 +352,7 @@ class TestSewingReports(IntegrationTestCase):
 			"Line Output": 70,
 			"Line Stock": -40,
 			"Checking Stock": -25,
-			"GRN Pending": 0,
+			"GRN Pending": 110,
 		}.items():
 			self.assertEqual(total[label], expected)
 			self.assertEqual(total[label], sum(row[label] for row in result["data"][1:]))
@@ -389,7 +389,7 @@ class TestSewingReports(IntegrationTestCase):
 		result = api.get_sp_status_summary(self.supplier)
 		self.assertEqual(result["data"][0]["Delivered Qty"], 90)
 		self.assertEqual(result["data"][0]["GRN Qty"], 35)
-		self.assertEqual(result["data"][1]["grn_pending"], 25)
+		self.assertEqual(result["data"][1]["grn_pending"], 55)
 		self.assertEqual(len(result["data"]), 2)
 
 	def test_status_requires_configured_semantic_stage_roles(self):

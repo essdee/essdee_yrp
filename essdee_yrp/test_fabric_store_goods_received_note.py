@@ -33,6 +33,10 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			"essdee_yrp.fabric_store.documents.goods_received_note._actual_dia_context",
 			return_value={"enabled": False, "dia_options": []},
 		))
+		self.is_dia_locked = self.enterContext(patch(
+			"essdee_yrp.fabric_store.documents.goods_received_note._is_dia_locked",
+			return_value=False,
+		))
 		self.missing_receivables = self.enterContext(patch(
 			"essdee_yrp.fabric_store.documents.goods_received_note.get_missing_draft_receivable_rows",
 			return_value=[],
@@ -316,7 +320,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			[("WOR-1", 33.6), ("WOR-2", 16.8)],
 		)
 
-	def test_calculated_output_above_combined_pending_quantity_is_rejected_clearly(self):
+	def test_calculated_output_above_combined_pending_quantity_goes_to_first_row(self):
 		work_order = frappe._dict(
 			name="WO-1",
 			receivables=[
@@ -325,11 +329,12 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			],
 		)
 
-		with self.assertRaisesRegex(frappe.ValidationError, "Only 15.*pending"):
-			_allocate_calculated_receivables(
-				work_order,
-				{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
-			)
+		allocations = _allocate_calculated_receivables(
+			work_order,
+			{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
+		)
+
+		self.assertEqual([(row.name, quantity) for row, quantity in allocations], [("WOR-1", 11), ("WOR-2", 5)])
 
 	def test_additional_grn_calculation_is_not_capped_by_pending_quantity(self):
 		work_order = frappe._dict(
@@ -542,6 +547,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 		self.assertTrue(workspace["dimensions"][0]["locked"])
 
 		self.assertEqual(workspace["actual_dia"], self.actual_dia_context.return_value)
+		self.assertFalse(workspace["is_dia_locked"])
 
 	def test_workspace_hides_calculate_for_rework_but_offers_it_for_additional_grn(self):
 		for flags, has_calculate in (({"is_rework": 1}, False), ({"additional_grn": 1}, True)):

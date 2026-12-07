@@ -51,7 +51,48 @@ test("the launcher draws one titled grid per section", async () => {
 	const headings = findNodes(root, (node) => node.type === "h2").map((node) => node.text.trim())
 	assert.deepEqual(headings, ["Orders", "Buying"])
 	assert.deepEqual(findNodes(root, (node) => node.type === "router-link").map((node) => node.props.to), ["/merch/lots", "/planning/lots", "/purchase/purchase-orders"])
-	assert.equal(findNodes(root, (node) => node.type === "workspace-search").length, 0)
+	const search = findNodes(root, (node) => node.type === "workspace-search")[0]
+	assert.deepEqual(search.props.cards.map((card) => [card.key, card.group]), [["merch:lots", "Orders"], ["planning:lots", "Orders"], ["purchase:purchase_orders", "Buying"]])
+})
+
+test("an overridden department landing keeps the common search: picking a card shows only it, and reports open through the department's Reports card", async () => {
+	const stub = (type) => (props) => Vue.h(type, props)
+	const component = loadComponent(new URL("../src/components/common/WorkspaceLauncher.vue", import.meta.url).pathname, {
+		"primevue/skeleton": stub("skeleton"),
+		"vue-router": { RouterLink: stub("router-link") },
+		"../../router/departmentLock.js": { isWorkspaceInLayout: () => true },
+		"../../router/listPermission.js": { canOpenList: () => true },
+		"../navigation/InlinePageNavigation.vue": stub("navigation"),
+		"./WorkspaceSearch.vue": stub("workspace-search"),
+		"../navigation/moduleSidebar.js": await import("../src/components/navigation/moduleSidebar.js"),
+	})
+	const sections = [
+		{ label: "Orders", items: [{ key: "merch:lots", label: "Lot", to: "/merch/lots" }, { key: "merch:bulk_work_orders", label: "Bulk Work Orders", to: "/merch/bulk-work-orders" }] },
+		{ label: "Reports", items: [{ key: "merch:reports", label: "Reports", to: "/merch/reports" }] },
+	]
+	const reports = [{ value: "stock-balance", label: "Stock Balance" }]
+	const root = mountComponent({ render: () => Vue.h(component, { title: "Merch", sections, reports, reportsCardKey: "merch:reports" }) }, {})
+	const links = () => findNodes(root, (node) => node.type === "router-link").map((node) => node.props.to)
+	const search = () => findNodes(root, (node) => node.type === "workspace-search")[0]
+	try {
+		assert.deepEqual(search().props.reports, reports)
+		assert.equal(search().props["reports-to"], "/merch/reports")
+		search().props.onSelectCard("merch:bulk_work_orders")
+		await Vue.nextTick()
+		assert.deepEqual(links(), ["/merch/bulk-work-orders"])
+		assert.equal(search().props.cards.length, 3)
+		search().props.onSelectCard("")
+		await Vue.nextTick()
+		assert.equal(links().length, 3)
+	} finally { root.__vue_app__.unmount() }
+})
+
+test("a configured department landing passes its department's reports to the search", async () => {
+	const { readFileSync } = await import("node:fs")
+	const source = readFileSync(new URL("../src/departments/workspace/ConfiguredWorkspace.vue", import.meta.url), "utf8")
+	assert.match(source, /DEPARTMENT_CARD_SOURCES\[props\.departmentKey\]/)
+	assert.match(source, /:reports="reports"/)
+	assert.match(source, /:reports-card-key="departmentKey && `\$\{departmentKey\}:reports`"/)
 })
 
 test("an overridden department landing shows its saved sections; the workspace home shows the lock's", () => {

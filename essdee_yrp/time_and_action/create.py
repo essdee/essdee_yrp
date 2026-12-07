@@ -165,15 +165,18 @@ def set_against_details(doc) -> None:
 		frappe.throw(_("Time and Action can be created only against a Lot or a Production Order."))
 	source = frappe.get_doc(doc.against, doc.against_id)
 	source.check_permission("read")
-	if doc.against == LOT:
-		doc.item, doc.qty, ipd = source.item, flt(source.total_order_quantity), source.production_detail
+	if doc.against == PRODUCTION_ORDER and source.docstatus == 2:
+		frappe.throw(_("Production Order {0} is cancelled.").format(frappe.bold(source.name)))
+	doc.update(get_against_values(source))
+
+
+def get_against_values(source) -> dict:
+	"""Item, Qty and Sizes a T&A takes from its Lot or Production Order."""
+	if source.doctype == LOT:
+		qty = flt(source.total_order_quantity)
 	else:
-		if source.docstatus == 2:
-			frappe.throw(_("Production Order {0} is cancelled.").format(frappe.bold(source.name)))
-		ipd = source.production_detail
-		doc.item = source.item
-		doc.qty = get_production_order_qty(source)
-	doc.sizes = get_sizes(ipd)
+		qty = get_production_order_qty(source)
+	return {"item": source.item, "qty": qty, "sizes": get_sizes(source.production_detail)}
 
 
 def get_production_order_qty(order) -> float:

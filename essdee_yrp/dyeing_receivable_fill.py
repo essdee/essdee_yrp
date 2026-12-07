@@ -8,9 +8,8 @@ def fill_from_dyeing_receivables(qty_rows, receivables, reference_targets, dia_a
 	{final reference: (planned dia, colour)}. A receivable goes to its reference's row with
 	the same input Dia × Colour (an actual-Dia substitute row) or that reference's planned
 	row; else to a row with the same input; else to the planned row of its final variant.
-	Rows tied to an exact GRN row keep their source fill.
 	"""
-	rows = [row for row in qty_rows if row.get("in_attrs") and not row.get("source_bucket_key")]
+	rows = [row for row in qty_rows if row.get("in_attrs")]
 	for row in rows:
 		row["prefill"] = 0
 	for (reference, dia, colour), qty in receivables.items():

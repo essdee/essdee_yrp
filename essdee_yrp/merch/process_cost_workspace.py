@@ -6,7 +6,6 @@ from frappe import _
 from frappe.model.workflow import apply_workflow, get_transitions, get_workflow, has_approval_access
 from frappe.utils import add_days, cint, getdate, nowdate
 from yrp import attribute_links
-from yrp.stock.dimensions import append_production_group_filters
 
 from essdee_yrp import process_cost
 from essdee_yrp.api.duplicate import build_duplicate_values
@@ -19,7 +18,7 @@ EDITOR_FIELDS = (
 	"from_date", "to_date", "is_rework", "tax_slab", "attribute",
 )
 VIEW_FIELDS = (*EDITOR_FIELDS, "is_expired", "depends_on_attribute", "approved_by")
-REQUIRED_FIELDS = ("lot", "process_name", "item", "uom", "supplier", "from_date", "tax_slab")
+REQUIRED_FIELDS = ("process_name", "item", "uom", "supplier", "from_date", "tax_slab")
 WRITE_FIELDS = tuple(field for field in EDITOR_FIELDS if field not in ("uom", "supplier_name"))
 TIER_FIELDS = ("min_order_qty", "price", "attribute_value")
 PERMISSIONS = ("read", "create", "write", "delete")
@@ -64,7 +63,7 @@ def _approval_matches(doc):
 		["docstatus", "=", 1], ["is_expired", "=", 0],
 		["workflow_state", "=", "Approved"], ["name", "!=", doc.name],
 	]
-	append_production_group_filters(filters, doc, DOCTYPE)
+	filters.append(process_cost.get_lot_filter(doc))
 	return frappe.get_list(DOCTYPE, filters=filters, fields=["name", "from_date"], order_by="from_date asc")
 
 
@@ -167,16 +166,18 @@ def get_process_cost_workspace(name):
 
 
 def _selection(lot, process_name=None, item=None, prefill_item=False):
-	"""The Lot Item or a Lot fabric Item (any enabled Item on a Folding Lot); only `prefill_item` fills an empty Item."""
-	if not lot:
-		return {"item": None, "uom": None, "is_folding_lot": False}
-	lot_doc = frappe.get_doc("SD YRP Lot", lot)
-	lot_doc.check_permission("read")
+	"""With a Lot: its Item or fabric Items (any enabled Item on a Folding Lot); only `prefill_item` fills an empty Item.
+
+	Without a Lot any enabled Item is allowed.
+	"""
+	lot_doc = frappe.get_doc("SD YRP Lot", lot) if lot else None
+	if lot_doc:
+		lot_doc.check_permission("read")
 	if process_name:
 		frappe.has_permission("YRP Process", ptype="read", doc=process_name, throw=True)
-	item = item or (lot_doc.item if prefill_item else None)
+	item = item or (lot_doc.item if lot_doc and prefill_item else None)
 	item_options = process_cost.get_lot_item_options(lot)
-	selection = {"item": item, "uom": _item_uom(item), "is_folding_lot": bool(lot_doc.get("is_folding_lot")),
+	selection = {"item": item, "uom": _item_uom(item), "is_folding_lot": bool(lot_doc and lot_doc.get("is_folding_lot")),
 		"item_options": item_options}
 	if item and frappe.db.get_value("Item", item, "disabled") != 0:
 		return {**selection, "item": None, "uom": None, "field_errors": {"item": _("Select an enabled Item.")}}
@@ -213,7 +214,7 @@ def get_process_cost_grid(lot, process_name, item=None, attribute=None, prefill_
 	frappe.has_permission(DOCTYPE, ptype="read", throw=True)
 	selection = _selection(lot, process_name, item, cint(prefill_item))
 	values = []
-	if attribute and selection["item"] and process_name:
+	if attribute and lot and selection["item"] and process_name:
 		try:
 			rows = process_cost.get_pc_attribute_values(selection["item"], attribute, lot, process_name, for_link=0)
 		except frappe.PermissionError:
@@ -226,7 +227,7 @@ def get_process_cost_grid(lot, process_name, item=None, attribute=None, prefill_
 @frappe.whitelist()
 def search_process_cost_attributes(lot, process_name, item=None, text=""):
 	selection = get_process_cost_grid(lot, process_name, item)
-	if selection.get("field_errors") or not selection["item"] or not process_name:
+	if selection.get("field_errors") or not lot or not selection["item"] or not process_name:
 		return {"options": [], "field_errors": selection.get("field_errors", {})}
 	try:
 		rows = process_cost.get_item_attributes("Item Attribute", text, "name", 0, 20,
@@ -314,8 +315,6 @@ def _apply_values(doc, values):
 	for key in WRITE_FIELDS:
 		if key in values:
 			doc.set(key, values[key])
-	if not doc.lot or not doc.process_name:
-		_require_fields(doc)
 	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute, prefill_item=1)
 	for fieldname, message in context.get("field_errors", {}).items():
 		_field_error(fieldname, message)

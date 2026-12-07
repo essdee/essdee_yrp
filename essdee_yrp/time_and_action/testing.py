@@ -87,5 +87,29 @@ def make_lot(production_order=None):
 	return doc.name
 
 
+def add_cut_rows(lot, *quantities):
+	"""Lot Order Detail rows of `lot` with these cut quantities."""
+	for quantity in quantities:
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP Lot Order Detail",
+				"parent": lot,
+				"parenttype": "SD YRP Lot",
+				"parentfield": "lot_order_details",
+				"cut_qty": quantity,
+			}
+		).db_insert()
+
+
+def add_cutting_plan(lot, cp_status):
+	"""A submitted Cutting Plan of `lot` in `cp_status`, written without its controller."""
+	doc = frappe.get_doc(
+		{"doctype": "SD YRP Cutting Plan", "lot": lot, "cp_status": cp_status, "docstatus": 1}
+	)
+	doc.name = f"TA-TEST-CP-{frappe.generate_hash(length=8)}"
+	doc.db_insert()
+	return doc.name
+
+
 def dates(*values):
 	return [getdate(value) for value in values]

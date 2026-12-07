@@ -1,3 +1,5 @@
+import { fabricSelectedReceivables } from "./fabricCalculate.js"
+
 const PRECISION = 1000
 
 function rounded(value) {
@@ -40,6 +42,6 @@ export function recutPieces(groups) {
 
 /** Cloth quantity (Kg) to receive across a fabric row's routes. */
 export function fabricClothTotal(row) {
-	const rows = row?.manualEntry ? row.manualEntry.manualReceivables : row?.entries
+	const rows = row?.manualEntry ? fabricSelectedReceivables(row) : row?.entries
 	return rounded((rows || []).reduce((total, entry) => total + Number(entry.qty || 0), 0))
 }

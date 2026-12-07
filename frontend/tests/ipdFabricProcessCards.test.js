@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { readFileSync } from "node:fs"
 import { availableProcesses, buildSteps, combinationRows, escapeHtml, inputItemLabel, shapeOf, stepsToRows, summaryOf } from "../src/departments/merch/ipd/cloth/fabricProcessCards.js"
 import { blankDraft, draftFromStep, draftProblem, draftToStep, transformShape } from "../src/departments/merch/ipd/cloth/fabricProcessDraft.js"
 
@@ -106,4 +107,11 @@ test("conversion with a recipe needs the yarn ratio to total 100%", () => {
 	const draft = blankDraft("Knitting", 10, transformShape({ shape: "conversion" }), context)
 	assert.equal(draftProblem(draft, context), "")
 	assert.match(draftProblem(draft, { ...context, conversionInputs: [{ item: YARN, ratio: 60 }] }), /totalling exactly 100%/)
+})
+
+test("process dialog picks attribute values with the shared LinkField and a server-side search", () => {
+	const source = readFileSync(new URL("../src/departments/merch/ipd/cloth/FabricProcessDialog.vue", import.meta.url), "utf8")
+	assert.doesNotMatch(source, /<datalist|:list=/)
+	assert.equal((source.match(/<LinkField v-model="[^"]+" v-bind="valueField\(/g) || []).length, 6)
+	assert.match(source, /searchItemAttributeValues\(attribute, query\)/)
 })

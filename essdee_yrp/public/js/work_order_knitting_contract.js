@@ -1,5 +1,5 @@
 import {
-	buildFabricPayload, canCalculateFabric, fabricColourError, fabricContractError, fabricContractLists, fabricWarnings, hydrateFabricRows,
+	buildFabricPayload, canCalculateFabric, fabricColourError, fabricContractError, fabricContractItemText, fabricDeliverableReceivables, fabricSortedReceivables, hydrateFabricRows,
 } from "../../../frontend/src/departments/fabric-store/fabricCalculate.js"
 
 /** Knitting WOs whose fabric rows are all manual yarn/cloth contracts, as in /web. */
@@ -9,24 +9,51 @@ export function isKnittingContract(context) {
 }
 
 function contractItemLabel(item) {
-	const attributes = Object.values(item.attrs || {}).filter(Boolean)
-	return `${[item.item, ...attributes].join(" · ")} (${item.uom || "Kg"})`
+	return `${fabricContractItemText(item).title} (${item.uom || "Kg"})`
 }
 
 function contractFieldname(rowIndex, listIndex, itemIndex) {
 	return `contract_${rowIndex}_${listIndex}_${itemIndex}`
 }
 
-function contractListFields(list, rowIndex, listIndex) {
+function pickFieldname(rowIndex, itemIndex) {
+	return `contract_pick_${rowIndex}_${itemIndex}`
+}
+
+/** Desk keeps every field; unticked rows are hidden by depends_on, as /web filters them. */
+function contractLists(row) {
 	return [
-		{ fieldtype: "HTML", options: `<div class="yrp-knitting-contract-head"><b>${list.title}</b> <span class="text-muted small">${list.hint}</span></div>` },
-		...list.items.map((item, itemIndex) => ({
-			fieldtype: "Float",
-			fieldname: contractFieldname(rowIndex, listIndex, itemIndex),
-			label: contractItemLabel(item),
-			default: item.qty,
-		})),
+		{ title: "Yarn Deliverables", hint: "What you send", items: row.manualEntry.manualDeliverables },
+		{ title: "Fabric Receivables", hint: "What you expect back", items: fabricSortedReceivables(row) },
 	]
+}
+
+function headField(list) {
+	return { fieldtype: "HTML", options: `<div class="yrp-knitting-contract-head"><b>${list.title}</b> <span class="text-muted small">${list.hint}</span></div>` }
+}
+
+function deliverableFields(row, rowIndex) {
+	return row.manualEntry.manualDeliverables.flatMap((item, itemIndex) => [
+		{ fieldtype: "Check", fieldname: pickFieldname(rowIndex, itemIndex), label: fabricContractItemText(item).title, description: fabricContractItemText(item).subtitle, default: item.selected ? 1 : 0 },
+		{ fieldtype: "Float", fieldname: contractFieldname(rowIndex, 0, itemIndex), label: `Quantity (${item.uom || "Kg"})`, default: item.qty, depends_on: `eval:doc.${pickFieldname(rowIndex, itemIndex)}` },
+	])
+}
+
+function receivableFields(row, rowIndex) {
+	const deliverables = row.manualEntry.manualDeliverables
+	return fabricSortedReceivables(row).map((item, itemIndex) => {
+		const picks = deliverables
+			.map((deliverable, deliverableIndex) => (fabricDeliverableReceivables(row, deliverable).includes(item) ? `doc.${pickFieldname(rowIndex, deliverableIndex)}` : null))
+			.filter(Boolean)
+		return {
+			fieldtype: "Float",
+			fieldname: contractFieldname(rowIndex, 1, itemIndex),
+			label: contractItemLabel(item),
+			description: fabricContractItemText(item).subtitle,
+			default: item.qty,
+			depends_on: `eval:${picks.join(" || ") || "0"}`,
+		}
+	})
 }
 
 export function getKnittingContractFields(rows) {
@@ -35,10 +62,9 @@ export function getKnittingContractFields(rows) {
 		if (row.needs_colour) {
 			fields.push({ fieldtype: "Autocomplete", label: "Cloth Colour", fieldname: `colour_${rowIndex}`, options: row.colour_options || [], default: row.colour || undefined })
 		}
-		fabricContractLists(row).forEach((list, listIndex) => {
-			if (listIndex) fields.push({ fieldtype: "Column Break" })
-			fields.push(...contractListFields(list, rowIndex, listIndex))
-		})
+		const [deliverables, receivables] = contractLists(row)
+		fields.push(headField(deliverables), ...deliverableFields(row, rowIndex), { fieldtype: "Column Break" })
+		fields.push(headField(receivables), ...receivableFields(row, rowIndex))
 		return fields
 	})
 }
@@ -46,7 +72,10 @@ export function getKnittingContractFields(rows) {
 function applyContractValues(rows, values) {
 	rows.forEach((row, rowIndex) => {
 		if (row.needs_colour) row.colour = values[`colour_${rowIndex}`] || ""
-		fabricContractLists(row).forEach((list, listIndex) => {
+		row.manualEntry.manualDeliverables.forEach((item, itemIndex) => {
+			item.selected = Boolean(values[pickFieldname(rowIndex, itemIndex)])
+		})
+		contractLists(row).forEach((list, listIndex) => {
 			list.items.forEach((item, itemIndex) => {
 				item.qty = Number(values[contractFieldname(rowIndex, listIndex, itemIndex)] || 0)
 			})
@@ -62,34 +91,20 @@ export function getKnittingContractPayload(context, rows, values) {
 	return { error, payload: error ? null : buildFabricPayload(context, rows) }
 }
 
-export function renderKnittingContractDialog(frm, context) {
+export function renderKnittingContractDialog(adapter, context) {
 	const rows = hydrateFabricRows(context)
 	const dialog = new frappe.ui.Dialog({
-		title: __("Calculate Fabric Deliverables — {0}", [frm.doc.process_name]),
+		title: __("Calculate Fabric Deliverables — {0}", [adapter.title]),
 		size: "large",
 		fields: [
-			{ fieldtype: "HTML", options: `<div class="text-muted small">${__("Left: yarn you deliver. Right: fabric you expect back. Each IPD-valid physical variant appears once.")}</div>` },
+			{ fieldtype: "HTML", options: `<div class="text-muted small">${__("Left: yarn you deliver. Tick a yarn to show the fabric you expect back from it on the right. Each IPD-valid physical variant appears once.")}</div>` },
 			...getKnittingContractFields(rows),
 		],
 		primary_action_label: __("Calculate"),
 		primary_action(values) {
 			const { error, payload } = getKnittingContractPayload(context, rows, values)
 			if (error) return frappe.msgprint(__(error))
-			fabricWarnings(rows).forEach((warning) => frappe.msgprint({ message: warning, indicator: "orange" }))
-			frappe.call({
-				method: "essdee_yrp.api.work_order.calculate_fabric_deliverables",
-				args: { work_order: frm.doc.name, rows: payload.rows, source_process: payload.source_process },
-				freeze: true,
-				callback(response) {
-					dialog.hide()
-					const result = response.message || {}
-					frappe.show_alert({
-						message: __("Calculated {0} deliverable(s) and {1} receivable(s).", [result.deliverables, result.receivables]),
-						indicator: "green",
-					})
-					frm.reload_doc()
-				},
-			})
+			adapter.submit({ rows: payload.rows, source_process: payload.source_process }).then(() => dialog.hide())
 		},
 	})
 	dialog.show()

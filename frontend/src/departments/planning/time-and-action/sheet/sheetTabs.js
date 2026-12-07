@@ -1,0 +1,32 @@
+import { parseSheetLayout } from "./sheetLayout.js"
+
+const SHEET_LAYOUT_KEY = "WebTimeAndActionSheet"
+const ALLOCATION_TABS = ["finishing-allocation", "leave-allocation"]
+
+/** The Excel's "Winter machine" and "Winter Manual" sheets. */
+export const CUTTING_SHEET_TABS = [
+	{ value: "machine", label: "Machine", cuttingType: "Machine" },
+	{ value: "manual", label: "Manual", cuttingType: "Manual" },
+]
+
+/** The page tab of a `?tab=` value; anything else, including the old `sheet`, opens Machine. */
+export function tabFromQuery(value) {
+	if (ALLOCATION_TABS.includes(value) || CUTTING_SHEET_TABS.some((tab) => tab.value === value)) return value
+	return CUTTING_SHEET_TABS[0].value
+}
+
+export const findSheetTab = (value) => CUTTING_SHEET_TABS.find((tab) => tab.value === value) || null
+
+/** Machine also lists T&As with no Cutting Type yet, so a new T&A is never hidden; its type is set there. */
+export const rowsOfTab = (rows, tab) => rows.filter((row) => (row.cutting_type || CUTTING_SHEET_TABS[0].cuttingType) === tab.cuttingType)
+
+export const cuttingTabCounts = (rows) => Object.fromEntries(CUTTING_SHEET_TABS.map((tab) => [tab.value, rowsOfTab(rows, tab).length]))
+
+export const sheetLayoutKey = (tab) => `${SHEET_LAYOUT_KEY}:${tab.cuttingType}`
+
+/** Starting layout of a sheet that has none saved: the old single sheet's, without its Cutting Type filter (the tab is that filter now). */
+export function layoutFromLegacy(saved) {
+	const layout = parseSheetLayout(saved)
+	const { cutting_type: _cuttingType, ...filters } = layout.filters
+	return { ...layout, filters }
+}

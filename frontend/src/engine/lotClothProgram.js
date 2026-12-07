@@ -86,11 +86,44 @@ export function previewAddWeightDrafts(preview) {
 	return Object.fromEntries(previewCells(preview).map(({ group, colour, key }) => [key, Number(group.additions?.[colour]) || 0]))
 }
 
-export function previewAdditions(preview, drafts) {
-	return previewCells(preview).map(({ table, group, colour, key }) => ({
-		cloth_item: table.cloth_item,
-		fabric_type: group.fabric_type,
-		colour: colour === "No Colour" ? "" : colour,
-		additional_weight: Number(drafts[key]) || 0,
-	}))
+export const addWeightCellKey = (clothItem, fabricType, colour, dia) => [addWeightKey(clothItem, fabricType, colour), dia || ""].join("\u0000")
+
+// One Add Weight input per demanded Dia cell; an edited colour keeps these kg instead of spreading its total.
+export const previewColourCells = (preview, clothItem, fabricType, colour) =>
+	(preview?.tables || [])
+		.filter((table) => table.cloth_item === clothItem)
+		.flatMap((table) => (table.fabric_groups || []).filter((group) => group.fabric_type === fabricType))
+		.flatMap((group) => (group.routes || []).filter((route) => colour in (route.additions || {})))
+		.map((route) => ({ dia: route.dia, addition: Number(route.additions[colour]) || 0, key: addWeightCellKey(clothItem, fabricType, colour, route.dia) }))
+
+export function previewCellDrafts(preview) {
+	return Object.fromEntries(
+		previewCells(preview).flatMap(({ table, group, colour }) =>
+			previewColourCells(preview, table.cloth_item, group.fabric_type, colour).map(({ key, addition }) => [key, addition]),
+		),
+	)
+}
+
+export function previewEditedColours(preview) {
+	return Object.fromEntries(
+		previewCells(preview)
+			.filter(({ group, colour }) => (group.edited_colours || []).includes(colour))
+			.map(({ key }) => [key, true]),
+	)
+}
+
+export function previewAdditions(preview, drafts, cellDrafts = {}, edited = {}) {
+	const totals = [], cells = []
+	for (const { table, group, colour, key } of previewCells(preview)) {
+		const row = { cloth_item: table.cloth_item, fabric_type: group.fabric_type, colour: colour === "No Colour" ? "" : colour }
+		if (!edited[key]) {
+			totals.push({ ...row, additional_weight: Number(drafts[key]) || 0 })
+			continue
+		}
+		const colourCells = previewColourCells(preview, table.cloth_item, group.fabric_type, colour)
+			.map((cell) => ({ ...row, dia: cell.dia, additional_weight: Math.trunc(Number(cellDrafts[cell.key]) || 0) }))
+		cells.push(...colourCells)
+		totals.push({ ...row, additional_weight: colourCells.reduce((sum, cell) => sum + cell.additional_weight, 0) })
+	}
+	return { totals, cells }
 }

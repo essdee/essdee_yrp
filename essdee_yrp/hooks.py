@@ -51,6 +51,7 @@ fixtures = [
 					"Custom User Dashboard Manager",
 					"DocType Reader",
 					"FG Item Manager",
+					"Fabric User",
 					"Factory Manager",
 					"Finishing User",
 					"Folding Lot Manager",
@@ -123,6 +124,7 @@ fixtures = [
 					"YRP Process Cost-item-fetch_from",
 					"YRP Process Cost-item-fetch_if_empty",
 					"YRP Process Cost-lot-in_standard_filter",
+					"YRP Process Cost-lot-reqd",
 					"Purchase Order-naming_series-options",
 					"Purchase Order-naming_series-default",
 					"Purchase Order-status-options",
@@ -365,6 +367,7 @@ jinja = {
 		"essdee_yrp.print_helpers.get_work_order_challan_items",
 		"essdee_yrp.work_order_cloth_print.is_cloth_work_order",
 		"essdee_yrp.work_order_cloth_print.get_work_order_cloth_program",
+		"essdee_yrp.bulk_work_order.prints.get_bulk_challan_print",
 		"essdee_yrp.print_helpers.get_grn_structure",
 		"essdee_yrp.print_helpers.fetch_order_item_details",
 		"essdee_yrp.print_helpers.fetch_item_details",
@@ -459,6 +462,8 @@ after_build = "essdee_yrp.web_build.build_web_spa"
 # -----------
 # Permissions evaluated in scripted ways
 
+has_permission = {"SD YRP Fabric Bill": "essdee_yrp.fabric_bill.permissions.has_permission"}
+
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
@@ -487,6 +492,15 @@ doc_events = {
 		"before_submit": "essdee_yrp.production_order_workflow.before_submit",
 		"on_submit": "essdee_yrp.production_order_workflow.on_submit",
 		"before_cancel": "essdee_yrp.production_order_workflow.before_cancel",
+		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+	},
+	"SD YRP Time and Action": {
+		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_time_and_action_lot",
+	},
+	"SD YRP Lot": {
+		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
 	},
 	"YRP Work Station": {
 		"before_validate": "essdee_yrp.time_and_action.work_station.validate_default_action_work_station",
@@ -551,6 +565,7 @@ doc_events = {
 			# order matters: the plan solver reads the matrices rebuilt above
 			"essdee_yrp.fabric_plan.on_ipd_update",
 			"essdee_yrp.merch.ipd.change_log.on_update",
+			"essdee_yrp.time_and_action.sync.sync_ipd_sizes",
 		],
 		"on_trash": "essdee_yrp.ipd_validations.on_trash",
 	},
@@ -560,16 +575,23 @@ doc_events = {
 		"validate": "essdee_yrp.work_order_hooks.validate",
 		"before_update_after_submit": "essdee_yrp.work_order_hooks.before_update_after_submit",
 		"before_cancel": "essdee_yrp.sewing.plan.before_work_order_cancel",
+		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_work_order_lot",
 		"on_submit": [
 			"essdee_yrp.finishing.work_order.on_submit",
 			"essdee_yrp.sewing.plan.on_work_order_submit",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.fabric_bill.closing.close_bills",
+			"essdee_yrp.wo_assignment.work_orders.on_work_order_submit",
+			"essdee_yrp.finishing_allocation.auto.allocate_work_order_lot",
 		],
 		"on_cancel": [
 			"essdee_yrp.finishing.work_order.on_cancel",
 			"essdee_yrp.sewing.plan.on_work_order_cancel",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
+			"essdee_yrp.fabric_bill.closing.reopen_bills",
+			"essdee_yrp.wo_assignment.work_orders.on_work_order_cancel",
 		],
+		"on_trash": "essdee_yrp.wo_assignment.work_orders.on_work_order_trash",
 	},
 	"YRP Delivery Challan": {
 		"before_print": "essdee_yrp.print_helpers.prepare_print_document",
@@ -750,8 +772,10 @@ override_doctype_class = {
 	"YRP Delivery Challan": "essdee_yrp.overrides.delivery_challan.EssdeeDeliveryChallan",
 	"YRP Goods Received Note": "essdee_yrp.overrides.goods_received_note.EssdeeGoodsReceivedNote",
 	"YRP Item Production Detail": "essdee_yrp.overrides.item_production_detail.EssdeeItemProductionDetail",
+	"YRP Process Cost": "essdee_yrp.overrides.process_cost.EssdeeProcessCost",
 	"YRP Purchase Invoice": "essdee_yrp.overrides.purchase_invoice.EssdeePurchaseInvoice",
 	"YRP Work Order": "essdee_yrp.overrides.work_order.EssdeeWorkOrder",
+	"YRP Work Station": "essdee_yrp.overrides.work_station.EssdeeWorkStation",
 }
 
 # Overriding Methods

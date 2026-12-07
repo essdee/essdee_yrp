@@ -46,7 +46,9 @@ from essdee_yrp.fabric_ipd import (
 from essdee_yrp.fabric_program import (
 	get_greige_colour,
 	get_knitting_output_colour_map,
+	get_program_addition_key,
 	get_program_fabric_types,
+	get_stored_program_additions,
 	resolve_program_additions,
 )
 from essdee_yrp.fabric_requirement import compute_cloth_demand, get_fabric_type
@@ -1330,15 +1332,36 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 def _set_program_inputs(lot_doc, excess_percentage=None, additions=None):
 	"""Apply the Build Cloth Program popup's percentage and Add Weight totals in memory.
 
-	``additions``: [{cloth_item, fabric_type, colour, additional_weight}]."""
+	``additions``: {totals: [{cloth_item, fabric_type, colour, additional_weight}], cells: [... dia]}.
+	A bare totals list keeps the Lot's per-Dia cells of each colour whose total is unchanged."""
 	if excess_percentage is not None:
 		if flt(excess_percentage) < 0:
 			frappe.throw(_("Cloth Excess Percentage cannot be negative."))
 		lot_doc.cloth_excess_percentage = flt(excess_percentage)
-	if additions is not None:
-		lot_doc.cloth_program_additions = frappe.as_json(
-			{"version": 1, "totals": frappe.parse_json(additions) or [], "routes": []}
-		)
+	if additions is None:
+		return
+	additions = frappe.parse_json(additions) or []
+	if isinstance(additions, dict):
+		totals, cells = additions.get("totals") or [], additions.get("cells") or []
+	else:
+		totals, cells = additions, _unchanged_colour_cells(lot_doc, additions)
+	lot_doc.cloth_program_additions = frappe.as_json(
+		{"version": 1, "totals": totals, "cells": cells, "routes": []}
+	)
+
+
+def _unchanged_colour_cells(lot_doc, totals):
+	"""Saved per-Dia cells of the colours whose Add Weight total ``totals`` leaves as saved."""
+	stored = get_stored_program_additions(lot_doc)
+	saved = {
+		get_program_addition_key(row): flt(row.get("additional_weight")) for row in stored.get("totals") or []
+	}
+	incoming = {get_program_addition_key(row): flt(row.get("additional_weight")) for row in totals}
+	return [
+		row
+		for row in stored.get("cells") or []
+		if (key := get_program_addition_key(row)) in incoming and incoming[key] == saved.get(key)
+	]
 
 
 @frappe.whitelist()
@@ -1348,6 +1371,14 @@ def get_cloth_program_preview(lot, excess_percentage=None, additions=None):
 
 	lot_doc = frappe.get_doc("SD YRP Lot", lot)
 	lot_doc.check_permission("read")
+	rows, fabric_types = get_program_preview_rows(lot_doc, excess_percentage, additions)
+	return get_cloth_program_matrix(lot_doc, rows, fabric_types)
+
+
+def get_program_preview_rows(lot_doc, excess_percentage=None, additions=None):
+	"""Final-route rows {cloth_item, dia, colour, weight} Save would store, plus their fabric types.
+
+	Applies the inputs to ``lot_doc`` in memory only."""
 	_set_program_inputs(lot_doc, excess_percentage, additions)
 	_store_program_additions(lot_doc, flt(lot_doc.cloth_excess_percentage))
 	fabric_types = get_program_fabric_types(lot_doc)
@@ -1362,7 +1393,7 @@ def get_cloth_program_preview(lot, excess_percentage=None, additions=None):
 		)
 		for (cloth, dia, colour), types in fabric_types.items()
 	]
-	return get_cloth_program_matrix(lot_doc, rows, fabric_types)
+	return rows, fabric_types
 
 
 @frappe.whitelist()

@@ -8,6 +8,12 @@ frappe.ui.form.on("YRP Goods Received Note", {
 			};
 		};
 	},
+	supplier(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "supplier", "from_warehouse");
+	},
+	delivery_location(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "delivery_location", "to_warehouse");
+	},
 	additional_grn(frm) {
 		if (frm.doc.docstatus === 0 && frm.doc.against_id) {
 			frm.script_manager.trigger("against_id");
@@ -320,7 +326,7 @@ function render_calculate_dialog(frm, context) {
 			if (!cell) return '<td class="text-muted text-center">—</td>';
 			return `<td style="min-width:92px;">
 				<input class="form-control input-sm essdee-grn-calc-qty"
-					type="number" min="0" max="${escape(flt(cell.available_qty))}"
+					type="number" min="0"
 					step="0.001" value="${escape(flt(cell.qty))}"
 					data-source-row="${escape(cell.source_row)}"
 					data-primary-value="${escape(value)}"

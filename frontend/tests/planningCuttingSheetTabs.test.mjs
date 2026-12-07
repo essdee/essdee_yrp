@@ -1,0 +1,58 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import test from "node:test"
+
+import {
+	CUTTING_SHEET_TABS, cuttingTabCounts, layoutFromLegacy, rowsOfTab, sheetLayoutKey, tabFromQuery,
+} from "../src/departments/planning/time-and-action/sheet/sheetTabs.js"
+
+const rows = [
+	{ name: "A", cutting_type: "Machine" },
+	{ name: "B", cutting_type: "Manual" },
+	{ name: "C", cutting_type: null },
+	{ name: "D", cutting_type: "Machine" },
+	{ name: "E", cutting_type: "" },
+]
+const tab = (value) => CUTTING_SHEET_TABS.find((item) => item.value === value)
+
+test("cutting is split into Machine and Manual sheets like the Excel; a T&A with no Cutting Type yet shows on Machine", () => {
+	assert.deepEqual(CUTTING_SHEET_TABS.map((item) => item.label), ["Machine", "Manual"])
+	assert.deepEqual(rowsOfTab(rows, tab("machine")).map((row) => row.name), ["A", "C", "D", "E"])
+	assert.deepEqual(rowsOfTab(rows, tab("manual")).map((row) => row.name), ["B"])
+	assert.deepEqual(cuttingTabCounts(rows), { machine: 4, manual: 1 })
+})
+
+test("?tab= routes to a cutting sheet, Finishing or Leave Allocation; the old Sheet and Unassigned tabs open Machine", () => {
+	assert.equal(tabFromQuery(undefined), "machine")
+	assert.equal(tabFromQuery("sheet"), "machine")
+	assert.equal(tabFromQuery("manual"), "manual")
+	assert.equal(tabFromQuery("unassigned"), "machine")
+	assert.equal(tabFromQuery("finishing-allocation"), "finishing-allocation")
+	assert.equal(tabFromQuery("leave-allocation"), "leave-allocation")
+	assert.equal(tabFromQuery("nonsense"), "machine")
+})
+
+test("each cutting sheet saves its layout, filters and sorts under its own user-settings key", () => {
+	assert.deepEqual(CUTTING_SHEET_TABS.map(sheetLayoutKey), ["WebTimeAndActionSheet:Machine", "WebTimeAndActionSheet:Manual"])
+})
+
+test("a sheet without its own saved layout starts from the old single sheet's, minus its Cutting Type filter", () => {
+	const legacy = { order: ["lot"], widths: { lot: 140 }, filters: { cutting_type: { values: ["Machine"] }, item: { values: ["X"] } }, sorts: [{ key: "cutting_priority", direction: "asc" }] }
+	const layout = layoutFromLegacy(legacy)
+	assert.deepEqual(layout.order, ["lot"])
+	assert.deepEqual(layout.widths, { lot: 140 })
+	assert.deepEqual(Object.keys(layout.filters), ["item"])
+	assert.deepEqual(layout.sorts, [{ key: "cutting_priority", direction: "asc" }])
+	assert.deepEqual(layoutFromLegacy(null).order, [])
+})
+
+const source = (file) => readFileSync(new URL(`../src/departments/planning/time-and-action/${file}`, import.meta.url), "utf8")
+
+test("the page shows Machine and Manual tabs with counts, then Finishing and Leave Allocation", () => {
+	const page = source("sheet/TimeAndActionSheet.vue")
+	assert.match(page, /<Tab v-for="item in CUTTING_SHEET_TABS" :key="item.value" :value="item.value">\{\{ item.label \}\} <span class="ta-page-tabs__count">\{\{ counts\[item.value\] \}\}<\/span><\/Tab>/)
+	assert.match(page, /<Tab value="finishing-allocation">Finishing Allocation<\/Tab><Tab value="leave-allocation">Leave Allocation<\/Tab>/)
+	assert.match(page, /<CuttingSheetView v-if="sheetTab" :key="tab" ref="activeView" :tab="sheetTab"/)
+	const view = source("sheet/CuttingSheetView.vue")
+	assert.match(view, /useSheetLayout\(sheetLayoutKey\(props\.tab\), \{ fallback: layoutFromLegacy \}\)/)
+})

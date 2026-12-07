@@ -46,7 +46,7 @@
 			</FabricDocumentWorkspace>
 		</section>
 
-		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :item="workspace.record?.item || ''" :busy="Boolean(acting)" @submit="submitAction" />
+		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :busy="Boolean(acting)" @submit="submitAction" />
 		<ProductionOrderUpdatePriceDialog v-model:visible="priceVisible" :production-order="workspace.record?.name || ''" :busy="Boolean(acting)" :error="error" @submit="submitPrice" />
 		<ProductionOrderPurchaseOrderDialog v-model:visible="purchaseOrderVisible" :production-order="workspace.record?.name || ''" :purchase-order="selectedPurchaseOrder" @changed="purchaseOrderChanged" />
 		<CreateTimeAndActionDialog v-if="showTimeAndAction && workspace.record?.name" v-model:visible="createTimeAndActionVisible" against="YRP Production Order" :against-id="workspace.record.name" :item="timeAndAction.context.value?.item || ''" :qty="timeAndAction.context.value?.qty || 0" @created="timeAndActionCreated" />

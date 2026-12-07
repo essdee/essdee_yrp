@@ -21,6 +21,7 @@
                                     <div style="width: 50%;">Item name: <span class="font_weight">{{i['items'][0]['name']}}</span></div>
                                     <div style="width: 50%;">Lot : <span class="font_weight">{{i.lot}}</span></div>
                                 </div>
+                                {% set secondary_total = i['items'] | map(attribute='total_secondary_qty') | select | sum %}
                                 <table style="width:100%;">
                                     {% set primary_values = {} %}
                                     <tr>
@@ -33,6 +34,9 @@
                                             <td class="font_weight">{{attr}}</td>
                                         {% endfor %}
                                         <td class="font_weight">Total</td>
+                                        {% if secondary_total %}
+                                            <td class="font_weight">Secondary Qty</td>
+                                        {% endif %}
                                         <td class="font_weight">Comments</td>
                                     </tr>
                                     {% set rows = {"row_count": 0 } %}
@@ -73,6 +77,18 @@
                                                 {% endif %}
                                             {% endfor %}
                                             <td class="font_weight">{{total["total"] | round(3) }}</td>
+                                            {% if secondary_total %}
+                                                <td>
+                                                    {% if j.total_secondary_qty %}
+                                                        {{ j.total_secondary_qty | round(3) }}
+                                                        {% if j.secondary_uom %}
+                                                            <span>{{ " " + j.secondary_uom }}</span>
+                                                        {% endif %}
+                                                    {% else %}
+                                                        --
+                                                    {% endif %}
+                                                </td>
+                                            {% endif %}
                                             <td class="font_weight">
                                                 {% if j['comments'] %}
                                                     {{j['comments']}}
@@ -93,6 +109,9 @@
                                                 {% if total_per_table.update({"total": temp}) %}{% endif %}
                                             {% endfor %}
                                             <td class="font_weight">{{ total_per_table["total"] }}</td>
+                                            {% if secondary_total %}
+                                                <td class="font_weight">{{ secondary_total | round(3) }}</td>
+                                            {% endif %}
                                             <td></td>
                                         </tr>
                                     {% endif %}
@@ -103,6 +122,7 @@
                         <td>
                             {% if i['items'] %}
                                 <div>Lot: <span class="font_weight" style="width:100%;height:15px;">{{i.lot}}</span></div>
+                                {% set secondary_total = i['items'] | map(attribute='total_secondary_qty') | select | sum %}
                                 <table style="width:100%;">
                                     <tr>
                                         <td class="font_weight">S.No.</td>
@@ -111,11 +131,12 @@
                                             <td class="font_weight">{{attr}}</td>
                                         {% endfor %}
                                         <td class="font_weight">{{ quantity_label }}</td>
-                                        <td class="font_weight">Secondary Qty</td>
+                                        {% if secondary_total %}
+                                            <td class="font_weight">Secondary Qty</td>
+                                        {% endif %}
                                         <td class="font_weight">Comments</td>
                                     </tr>
                                     {% set total = {"total":0} %}
-                                    {% set total_secondary = {"total": 0} %}
                                     {% set rows = {"row_count": 0 } %}
                                     {% for j in i['items'] %}
                                         <tr>
@@ -137,18 +158,18 @@
                                                     --
                                                 {% endif %}
                                             </td>
-                                            <td>
-                                                {% if j['values']["default"]['secondary_qty'] > 0 %}
-                                                    {% set _ = total_secondary["total"] + j['values']["default"]['secondary_qty'] %}
-                                                    {% if total_secondary.update({ "total":_ }) %}{% endif %}
-                                                    {{ j['values']["default"]['secondary_qty'] | round(3) }}
-                                                    {% if j.secondary_uom %}
-                                                        <span>{{ " " + j.secondary_uom }}</span>
+                                            {% if secondary_total %}
+                                                <td>
+                                                    {% if j.total_secondary_qty %}
+                                                        {{ j.total_secondary_qty | round(3) }}
+                                                        {% if j.secondary_uom %}
+                                                            <span>{{ " " + j.secondary_uom }}</span>
+                                                        {% endif %}
+                                                    {% else %}
+                                                        --
                                                     {% endif %}
-                                                {% else %}
-                                                    --
-                                                {% endif %}
-                                            </td>
+                                                </td>
+                                            {% endif %}
                                             <td>
                                                 {% if j['values']["default"]['comments'] %}
                                                     {{ j['values']["default"]['comments']}}
@@ -164,7 +185,9 @@
                                                 <td></td>
                                             {% endfor %}
                                             <td class="font_weight">{{ total["total"] | round(3) }}</td>
-                                            <td class="font_weight">{{ total_secondary["total"] | round(3) }}</td>
+                                            {% if secondary_total %}
+                                                <td class="font_weight">{{ secondary_total | round(3) }}</td>
+                                            {% endif %}
                                             <td></td>
                                         </tr>
                                     {% endif %}

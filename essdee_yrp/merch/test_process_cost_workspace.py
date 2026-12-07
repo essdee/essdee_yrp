@@ -248,7 +248,7 @@ class TestProcessCostWorkspace(TestCase):
 		self.assertEqual([(row["min_order_qty"], row["price"]) for row in payload["values"]["process_cost_values"]], [(10, 2.5)])
 
 	def test_required_fields_use_desk_labels(self):
-		for fieldname, label in (("lot", "Lot"), ("process_name", "Process"), ("supplier", "Supplier"), ("tax_slab", "Tax Slab"), ("from_date", "From Date")):
+		for fieldname, label in (("process_name", "Process"), ("supplier", "Supplier"), ("tax_slab", "Tax Slab"), ("from_date", "From Date")):
 			values = frappe._dict(dict.fromkeys(workspace.REQUIRED_FIELDS, "present"))
 			values[fieldname] = None
 			with patch(f"{MODULE}._schema", return_value={"label": label}):
@@ -338,6 +338,20 @@ class TestProcessCostWorkspace(TestCase):
 		with patch("frappe.has_permission", return_value=True), patch("frappe.db", self.selection_database()), patch("frappe.new_doc", return_value=doc), patch("frappe.get_doc", return_value=cost_document()), patch(f"{MODULE}.get_process_cost_workspace", return_value={"saved": True}):
 			workspace.save_process_cost(values)
 		self.assertEqual((doc.item, doc.uom), ("ZZ TEST Item", "Nos"))
+
+	def test_save_without_lot_takes_uom_from_the_item(self):
+		self.item_options = None
+		doc = frappe._dict(attribute=None, workflow_state="Draft")
+		doc.set = lambda key, value: doc.update({key: value})
+		doc.insert = Mock(side_effect=lambda: doc.update(name="ZZ TEST PC"))
+		values = {"lot": None, "process_name": "ZZ TEST Knitting", "item": "ZZ TEST Yarn", "uom": "",
+			"supplier": "ZZ TEST Supplier", "from_date": "2099-01-01", "tax_slab": "ZZ TEST Tax", "attribute": "",
+			"process_cost_values": [{"attribute_value": None, "price": 5, "min_order_qty": 0}]}
+		with patch("frappe.has_permission", return_value=True), patch("frappe.db", self.selection_database()), patch("frappe.new_doc", return_value=doc), patch(f"{MODULE}.get_process_cost_workspace", return_value={"saved": True}):
+			self.assertEqual(workspace.save_process_cost(values), {"saved": True})
+		doc.insert.assert_called_once()
+		self.assertEqual((doc.lot, doc.item, doc.uom), (None, "ZZ TEST Yarn", "Nos"))
+		self.assertEqual(doc.process_cost_values, [{"attribute_value": None, "min_order_qty": 0.0, "price": 5.0}])
 
 	def test_attribute_permission_failures_return_field_error_payload(self):
 		for blocked in (("Item", "YRP Item Production Detail"), ("YRP Item Production Detail",)):
@@ -433,12 +447,11 @@ class TestProcessCostWorkspace(TestCase):
 
 	def test_approval_preview_matches_controller_production_group(self):
 		doc = cost_document()
-		with patch(f"{MODULE}.frappe.get_list", return_value=[]) as get_list, patch(f"{MODULE}.append_production_group_filters") as append:
+		with patch(f"{MODULE}.frappe.get_list", return_value=[]) as get_list:
 			self.approval_matches(doc)
 		get_list.assert_called_once_with(workspace.DOCTYPE, filters=get_list.call_args.kwargs["filters"],
 			fields=["name", "from_date"], order_by="from_date asc")
-		append.assert_called_once_with(get_list.call_args.kwargs["filters"], doc, workspace.DOCTYPE)
-		for criterion in (["is_expired", "=", 0], ["supplier", "=", doc.supplier], ["workflow_state", "=", "Approved"]):
+		for criterion in (["is_expired", "=", 0], ["supplier", "=", doc.supplier], ["workflow_state", "=", "Approved"], ["lot", "=", doc.lot]):
 			self.assertIn(criterion, get_list.call_args.kwargs["filters"])
 
 	def test_expired_documents_cannot_be_deleted(self):

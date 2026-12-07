@@ -23,6 +23,7 @@ from essdee_yrp.lot_pricing import (
 	sync_unprinted_box_sticker_prices,
 	validate_lot_price_overrides,
 )
+from essdee_yrp.sales import ppo_lot_link
 
 TRACKED_DATE_FIELDS = {
 	"delivery_date": "Delivery Date",
@@ -1491,6 +1492,13 @@ def create_lot(production_order, lot_name):
 
 @frappe.whitelist()
 def link_lot(production_order, lot_name):
+	"""Link a fresh Lot (no Production Order, Item or IPD) to the Production Order."""
+	require_ppo_action_role()
+	ppo_lot_link.validate_lot_is_unlinked(frappe.get_doc("SD YRP Lot", lot_name))
+	return change_lot_production_order(production_order, lot_name)
+
+
+def change_lot_production_order(production_order, lot_name):
 	require_ppo_action_role()
 	lot = frappe.get_doc("SD YRP Lot", lot_name)
 	po_doc = frappe.get_doc("YRP Production Order", production_order)

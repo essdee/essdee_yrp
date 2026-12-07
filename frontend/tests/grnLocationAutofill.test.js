@@ -68,4 +68,17 @@ test("GRN workspace runs the autofill on party changes and resets it on load", (
 	assert.match(workspace, /const busy = Boolean\(acting\.value\) \|\| addressPending\.value/)
 	assert.match(workspace, /locationAutofillPending\.value > 0/)
 	assert.match(workspace, /if \(editingSubmitted\.value \|\| !\(fieldname in GRN_LOCATION_AUTOFILL\)\) return/)
+	assert.match(workspace, /if \(changed\) for \(const field of Object\.values\(GRN_LOCATION_AUTOFILL\[fieldname\]\?\.targets \|\| \{\}\)\) form\[field\] = ""/)
+})
+
+test("a Delivery Location change replaces the source-filled To Warehouse", async () => {
+	const form = { delivery_location: "Unit One", to_warehouse: "WH One" }
+	forgetAutofill(form)
+	form.delivery_location = "Unit Two"
+	form.to_warehouse = ""
+	assert.deepEqual(await fill(form, "delivery_location"), { to_warehouse: "WH Two" })
+	form.delivery_location = "Unit Many"
+	form.to_warehouse = ""
+	assert.deepEqual(await fill(form, "delivery_location"), {})
+	assert.equal(form.to_warehouse, "")
 })

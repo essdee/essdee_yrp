@@ -24,6 +24,16 @@
   "end_date",
   "status",
   "revised",
+  "cutting_allocation_section",
+  "cutting_type",
+  "cutting_priority",
+  "cutting_target",
+  "fixed_cutting_start_date",
+  "column_break_cutting",
+  "cutting_duration",
+  "planned_cutting_start_date",
+  "planned_cutting_end_date",
+  "planned_cutting_dispatch_date",
   "section_break_hshs",
   "details",
   "dependent_details",
@@ -205,12 +215,74 @@
    "label": "Action Changes",
    "options": "SD YRP Time and Action Step Change",
    "read_only": 1
+  },
+  {
+   "fieldname": "cutting_allocation_section",
+   "fieldtype": "Section Break",
+   "label": "Cutting Allocation",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "cutting_type",
+   "fieldtype": "Select",
+   "label": "Cutting Type",
+   "options": "\nMachine\nManual",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "cutting_priority",
+   "fieldtype": "Float",
+   "label": "Cutting Priority"
+  },
+  {
+   "fieldname": "cutting_target",
+   "fieldtype": "Float",
+   "label": "Cutting Target per Day",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "fixed_cutting_start_date",
+   "fieldtype": "Date",
+   "label": "Fixed Cutting Start Date",
+   "description": "Blank starts the next working day after the previous priority's cutting end."
+  },
+  {
+   "fieldname": "column_break_cutting",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cutting_duration",
+   "fieldtype": "Float",
+   "label": "Cutting Duration",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "planned_cutting_start_date",
+   "fieldtype": "Date",
+   "label": "Planned Cutting Start Date",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "planned_cutting_end_date",
+   "fieldtype": "Date",
+   "label": "Planned Cutting End Date",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "planned_cutting_dispatch_date",
+   "fieldtype": "Date",
+   "label": "Planned Cutting Dispatch Date",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-16 23:00:00.000000",
+ "modified": "2026-12-01 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Time and Action",

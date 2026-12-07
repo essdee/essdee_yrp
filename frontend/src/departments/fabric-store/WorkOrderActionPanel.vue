@@ -28,20 +28,29 @@
 			<template v-else-if="mode === 'calculate_fabric'">
 				<div v-if="fabricContext.source_process_options?.length" class="work-order-action-panel__field"><label for="wo-source-process">Fill from source process</label><Select id="wo-source-process" v-model="draft.source_process" :options="fabricContext.source_process_options" option-label="label" option-value="value" fluid @change="refreshFabricSource" /></div>
 				<Message v-for="warning in fabricContext.warnings || []" :key="warning" severity="warn" :closable="false">{{ warning }}</Message>
-				<Message v-for="warning in fabricQuantityWarnings" :key="warning" severity="warn" :closable="false">{{ warning }}</Message>
 				<div v-for="row in fabricRows" :key="row.fabric_row" class="work-order-fabric-row">
 					<header><div><strong>{{ row.cloth_item || row.treated_item }}</strong><span>{{ row.kind }}</span></div><span>{{ row.production_detail }}</span></header>
 					<div v-if="row.needs_colour" class="work-order-action-panel__field"><label>Cloth colour</label><Select v-model="row.colour" :aria-label="`Cloth colour for ${row.cloth_item || row.treated_item || 'fabric row'}`" :options="row.colour_options || []" show-clear fluid /><small v-if="fabricColourError(row)" class="work-order-fabric-row__error" role="alert">{{ fabricColourError(row) }}</small></div>
 					<template v-if="row.manualEntry">
-						<p class="work-order-action-panel__copy">Left: yarn you deliver. Right: fabric you expect back. Each IPD-valid physical variant appears once.</p>
+						<p class="work-order-action-panel__copy">Left: yarn you deliver. Tick a yarn to show the fabric you expect back from it on the right. Each IPD-valid physical variant appears once.</p>
 						<div class="work-order-fabric-contract">
 							<section v-for="list in fabricContractLists(row)" :key="list.title" class="work-order-fabric-contract__list" :aria-label="list.title">
 								<header><strong>{{ list.title }}</strong><span>{{ list.hint }}</span></header>
-								<label v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item">
-									<span><strong>{{ item.item }}</strong><small>{{ attributeText(item.attrs) }}</small></span>
-									<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" fluid />
-									<small>{{ item.uom || 'Kg' }}</small>
-								</label>
+								<template v-if="list.selectable">
+									<div v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item work-order-fabric-contract__item--selectable" :class="{ 'work-order-fabric-contract__item--off': !item.selected }">
+										<label class="work-order-fabric-contract__pick"><Checkbox v-model="item.selected" binary :aria-label="`Use ${item.item} ${attributeText(item.attrs)}`" /><span><strong>{{ fabricContractItemText(item).title }}</strong><small>{{ fabricContractItemText(item).subtitle }}</small></span></label>
+										<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" :disabled="!item.selected" fluid />
+										<small>{{ item.uom || 'Kg' }}</small>
+									</div>
+								</template>
+								<template v-else>
+									<label v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item">
+										<span><strong>{{ fabricContractItemText(item).title }}</strong><small>{{ fabricContractItemText(item).subtitle }}</small></span>
+										<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" fluid />
+										<small>{{ item.uom || 'Kg' }}</small>
+									</label>
+									<p v-if="!list.items.length" class="work-order-fabric-contract__empty">Tick a yarn deliverable to show its fabric receivables.</p>
+								</template>
 							</section>
 						</div>
 						<small v-if="fabricContractError(row)" class="work-order-fabric-row__error" role="alert">{{ fabricContractError(row) }}</small>
@@ -52,7 +61,6 @@
 					<div v-else class="work-order-fabric-row__routes">
 						<section v-for="entry in row.entries" :key="entry.input_key" class="work-order-fabric-row__route">
 							<strong>{{ fabricEntryLabel(entry) }}</strong>
-							<small v-if="sourcePreview(entry)">{{ sourcePreview(entry) }}</small>
 							<small v-if="fabricPlanningHint(row, entry)" class="work-order-fabric-row__hint">{{ fabricPlanningHint(row, entry) }}</small>
 							<div class="work-order-fabric-row__quantities">
 								<label>
@@ -192,8 +200,8 @@ import LinkField from "../../components/common/LinkField.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import {
-	buildFabricPayload, canCalculateFabric, carryFabricMatrixSelection, fabricColourError, fabricContractError, fabricContractLists, fabricEditableState, fabricEntryError, fabricEntryLabel,
-	fabricPlanningHint, fabricSourceProcess, fabricWarnings, fabricYarnTotals,
+	buildFabricPayload, canCalculateFabric, carryFabricMatrixSelection, fabricColourError, fabricContractError, fabricContractItemText, fabricContractLists, fabricEditableState, fabricEntryError, fabricEntryLabel,
+	fabricPlanningHint, fabricSourceProcess, fabricYarnTotals,
 	hydrateFabricRows, setFabricClothQuantity,
 } from "./fabricCalculate.js"
 
@@ -202,6 +210,8 @@ const props = defineProps({
 	mode: { type: String, default: "" },
 	workOrder: { type: Object, default: () => ({}) },
 	editor: { type: Object, default: () => ({}) },
+	/** Optional { loadFabricContext(sourceProcess), submit(mode, payload) } used instead of the Work Order commands, e.g. by a Bulk Work Order lot row. */
+	adapter: { type: Object, default: null },
 })
 const emit = defineEmits(["update:visible", "changed"])
 const error = ref("")
@@ -216,7 +226,6 @@ const garmentPrimaryValues = ref([])
 const garmentDisplayAttributes = ref([])
 const fabricRows = ref([])
 const fabricContext = ref({})
-const fabricQuantityWarnings = computed(() => fabricWarnings(fabricRows.value))
 const closeContext = ref({})
 const closeConfirmVisible = ref(false)
 const pendingGroups = computed(() => pendingWorkOrderGroups(closeContext.value.summary?.item_detail))
@@ -290,7 +299,9 @@ async function refreshFabricSource() {
 	loading.value = true; error.value = ""
 	try {
 		const previousRows = fabricRows.value
-		fabricContext.value = await getWorkOrderFabricCalculationContext(props.workOrder.name, draft.source_process) || {}
+		fabricContext.value = await (props.adapter?.loadFabricContext
+			? props.adapter.loadFabricContext(draft.source_process)
+			: getWorkOrderFabricCalculationContext(props.workOrder.name, draft.source_process)) || {}
 		draft.source_process = fabricSourceProcess(fabricContext.value)
 		fabricRows.value = hydrateFabricRows(fabricContext.value)
 		carryFabricMatrixSelection(fabricRows.value, previousRows)
@@ -355,7 +366,9 @@ async function submit(confirmed = false) {
 	if (["close", "approve_close"].includes(props.mode) && confirmed !== true) { closeConfirmVisible.value = true; return }
 	acting.value = props.mode; error.value = ""
 	try {
-		const result = await executeWorkOrderCommand(props.workOrder.name, props.mode, buildPayload(), props.workOrder.modified)
+		const result = await (props.adapter?.submit
+			? props.adapter.submit(props.mode, buildPayload())
+			: executeWorkOrderCommand(props.workOrder.name, props.mode, buildPayload(), props.workOrder.modified))
 		emit("changed", result); close()
 	} catch (reason) { error.value = reason?.message || `Unable to ${title.value.toLowerCase()}.` }
 	finally { acting.value = "" }
@@ -374,11 +387,6 @@ function hydrateGarmentMatrix(context) {
 function setAllGarmentRows(selected) { for (const row of garmentMatrixRows.value) row.selected = selected }
 function garmentRowTotal(row) { if (!row.selected) return 0; return garmentPrimaryValues.value.reduce((total, value) => total + Number(row.values?.[value]?.qty || 0), 0) }
 function garmentColumnTotal(value) { return garmentMatrixRows.value.reduce((total, row) => total + (row.selected ? Number(row.values?.[value]?.qty || 0) : 0), 0) }
-function sourcePreview(entry) {
-	if (!entry.source_grn && !entry.source_stock_available && !entry.source_shared) return ""
-	const demand = Number(entry.qty || 0) * Number(entry.source_stock_per_output || 1)
-	return `${entry.source_grn || "Shared source"} · Required ${number(demand)} · Available ${number(entry.source_stock_available)}${entry.source_shared ? " · Shared availability: allocate across rows" : ""}`
-}
 function attributeText(attributes) { return Object.entries(attributes || {}).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "").map(([key, value]) => `${key}: ${value}`).join(" · ") || "—" }
 function reworkContext(row) { return [...new Set([row.role, row.received_type, ...Object.values(row.dimensions || {})].filter(Boolean))].join(" · ") || "—" }
 function primaryValues(group) { return group.primary_attribute_values?.length ? group.primary_attribute_values : ["default"] }
@@ -428,7 +436,11 @@ watch(() => props.visible, (value, previous) => { if (value && !previous) initia
 .work-order-fabric-contract__list > header { display: flex; justify-content: space-between; gap: 8px; }
 .work-order-fabric-contract__list > header span, .work-order-fabric-contract__item small { color: var(--erp-text-muted); font-size: var(--erp-font-size-min); }
 .work-order-fabric-contract__item { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: var(--erp-space-2); align-items: center; }
-.work-order-fabric-contract__item > span { display: grid; gap: 2px; min-width: 0; }
+.work-order-fabric-contract__item > span, .work-order-fabric-contract__pick > span { display: grid; gap: 2px; min-width: 0; }
+.work-order-fabric-contract__item > span strong, .work-order-fabric-contract__pick > span strong { font-size: var(--erp-font-size-md); font-weight: 650; color: var(--erp-text); }
+.work-order-fabric-contract__pick { display: flex; align-items: center; gap: var(--erp-space-2); min-width: 0; cursor: pointer; }
+.work-order-fabric-contract__item--off .work-order-fabric-contract__pick strong { color: var(--erp-text-muted); }
+.work-order-fabric-contract__empty { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .work-order-fabric-contract__item :deep(.p-inputnumber), .work-order-fabric-contract__item :deep(.p-inputnumber-input) { width: 100%; }
 .work-order-fabric-contract__item :deep(.p-inputnumber-input) { height: 32px; padding: 5px 8px; text-align: right; }
 .work-order-fabric-row__yarns { display: flex; gap: 8px 14px; color: var(--erp-text-muted); font-size: var(--erp-font-size-min); flex-wrap: wrap; }

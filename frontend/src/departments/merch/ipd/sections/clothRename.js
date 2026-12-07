@@ -1,5 +1,12 @@
 import { renameClothLabels } from "../ipdEditor.js"
 
+export const CLOTH_COLUMNS = [
+	{ key: "name1", label: "Name", type: "text" },
+	{ key: "cloth", label: "Cloth", type: "link", fieldtype: "Link", link_doctype: "Item", doctype: "Item", filters: { is_cloth_item: 1, disabled: 0 } },
+	{ key: "required_gsm", label: "Required GSM", type: "number", min: 0 },
+	{ key: "is_bom_item", label: "Is BOM Item", type: "check" },
+]
+
 export function clothDetailChanges(draft, nextRows) {
 	const before = draft.cloth_detail || []
 	const renames = new Map()

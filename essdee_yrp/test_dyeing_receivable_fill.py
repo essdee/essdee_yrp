@@ -60,7 +60,3 @@ class TestFillFromDyeingReceivables(TestCase):
 	def test_shared_input_without_references_goes_to_the_first_row(self):
 		rows = [_qty_row("24 Dia", "Black", "26 Dia"), _qty_row("24 Dia", "Black", "25 Dia")]
 		self.assertEqual(_fill(rows, {("", "24 Dia", "Black"): 10}), [10, 0])
-
-	def test_exact_grn_row_rows_keep_their_source_fill(self):
-		rows = [_qty_row("24 Dia", "Black", source_bucket_key="bucket-1")]
-		self.assertEqual(_fill(rows, {("", "24 Dia", "Black"): 10}), [0.5])

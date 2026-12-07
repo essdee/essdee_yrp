@@ -1,4 +1,4 @@
-import { collectManualKnittingContract, createFabricEntries } from "../../composables/useFabricDeliverableContext.js"
+import { collectManualKnittingContract, createFabricEntries, knittingInputRouteKey } from "../../composables/useFabricDeliverableContext.js"
 import { buildFabricMatrices, carryMatrixSelection } from "./fabricMatrix.js"
 
 const QUANTITY_PRECISION = 2
@@ -66,7 +66,10 @@ function hydrateRow(source, attributes) {
 	row.entries = row.multi_colour
 		? hydrateColourEntries(row)
 		: (row.qty_rows || []).map((entry, index) => hydrateEntry(entry, index, null, entry.prefill))
-	if (row.manual_io) row.manualEntry = createFabricEntries({ rows: [source] })[0]
+	if (row.manual_io) {
+		row.manualEntry = createFabricEntries({ rows: [source] })[0]
+		preselectSavedDeliverables(row)
+	}
 	row.matrices = row.kind === "knitting" ? null : buildFabricMatrices(row.qty_rows, attributes)
 	updateLegacyYarn(row)
 	return row
@@ -147,7 +150,7 @@ export function fabricColourError(row) {
 /** Manual knitting: the physical yarn/cloth contract, split back to matrix routes on save. */
 export function fabricContractError(row) {
 	if (!row.manualEntry) return ""
-	const contract = collectManualKnittingContract(row, row.manualEntry)
+	const contract = collectManualKnittingContract(row, selectedManualEntry(row))
 	const orphan = contract.orphanDeliverables[0]
 	if (orphan) return `Enter a fabric receivable quantity before sending ${orphan.item}.`
 	const missing = contract.routes.some((route) => route.qty > 0 && !route.manualInputs.some((input) => quantity(input.qty) > 0))
@@ -156,7 +159,7 @@ export function fabricContractError(row) {
 
 function routeEntries(row) {
 	if (!row.manualEntry) return row.entries
-	return collectManualKnittingContract(row, row.manualEntry).routes.map((route) => ({
+	return collectManualKnittingContract(row, selectedManualEntry(row)).routes.map((route) => ({
 		...route.qr,
 		colour: route.colour,
 		qty: route.qty,
@@ -164,10 +167,68 @@ function routeEntries(row) {
 	}))
 }
 
+/** Receivables sharing a matrix route with the yarn deliverable. */
+export function fabricDeliverableReceivables(row, deliverable) {
+	const routeKeys = new Set(deliverable.members.map((member) => member.routeKey))
+	return row.manualEntry.manualReceivables.filter((receivable) => receivable.members.some((member) => routeKeys.has(member.routeKey)))
+}
+
+/** Receivables of the ticked yarn deliverables; the rest stay hidden and out of the payload. */
+export function fabricSelectedReceivables(row) {
+	const selected = row.manualEntry.manualDeliverables.filter((deliverable) => deliverable.selected)
+	const keys = new Set(selected.flatMap((deliverable) => fabricDeliverableReceivables(row, deliverable)).map((receivable) => receivable.key))
+	return fabricSortedReceivables(row).filter((receivable) => keys.has(receivable.key))
+}
+
+function diaNumber(receivable) {
+	const { Colour: _colour, ...rest } = receivable.attrs || {}
+	const number = parseFloat(Object.values(rest).find((value) => /\d/.test(value || "")))
+	return Number.isNaN(number) ? Infinity : number
+}
+
+/** Display order: the linked deliverable's order, then Colour, then Dia ascending; quantities stay keyed. */
+export function fabricSortedReceivables(row) {
+	const rank = new Map()
+	row.manualEntry.manualDeliverables.forEach((deliverable, index) => {
+		for (const receivable of fabricDeliverableReceivables(row, deliverable)) if (!rank.has(receivable.key)) rank.set(receivable.key, index)
+	})
+	const colour = (receivable) => receivable.attrs?.Colour || ""
+	return [...row.manualEntry.manualReceivables].sort((left, right) => (
+		(rank.get(left.key) ?? Infinity) - (rank.get(right.key) ?? Infinity)
+		|| colour(left).localeCompare(colour(right))
+		|| diaNumber(left) - diaNumber(right)
+	))
+}
+
+function selectedManualEntry(row) {
+	return {
+		...row.manualEntry,
+		manualDeliverables: row.manualEntry.manualDeliverables.filter((deliverable) => deliverable.selected),
+		manualReceivables: fabricSelectedReceivables(row),
+	}
+}
+
+/** Recalculation: tick the deliverables whose stored receivables already carry quantity. */
+function preselectSavedDeliverables(row) {
+	const savedRoutes = new Set((row.qty_rows || []).flatMap((qtyRow, index) => (qtyRow.is_saved ? [knittingInputRouteKey(index)] : [])))
+	for (const deliverable of row.manualEntry.manualDeliverables) {
+		deliverable.selected = fabricDeliverableReceivables(row, deliverable).some((receivable) => (
+			quantity(receivable.qty) > 0 && receivable.members.some((member) => savedRoutes.has(member.routeKey))
+		))
+	}
+}
+
+/** Contract row text: Colour then Dia as the title, the item as the small subtitle. */
+export function fabricContractItemText(item) {
+	const { Colour: colour, ...rest } = item.attrs || {}
+	const values = [colour, ...Object.values(rest)].filter(Boolean)
+	return values.length ? { title: values.join(" · "), subtitle: item.item } : { title: item.item, subtitle: "" }
+}
+
 export function fabricContractLists(row) {
 	return [
-		{ title: "Yarn Deliverables", hint: "What you send", items: row.manualEntry.manualDeliverables },
-		{ title: "Fabric Receivables", hint: "What you expect back", items: row.manualEntry.manualReceivables },
+		{ title: "Yarn Deliverables", hint: "What you send", items: row.manualEntry.manualDeliverables, selectable: true },
+		{ title: "Fabric Receivables", hint: "What you expect back", items: fabricSelectedReceivables(row) },
 	]
 }
 
@@ -190,9 +251,7 @@ function buildManualEntry(entry) {
 function buildEntry(entry, manual) {
 	const line = { key: entry.key, matrix_key: entry.matrix_key || entry.key, out_attrs: entry.out_attrs, qty: roundQuantity(quantity(entry.qty)) }
 	if (entry.colour) line.colour = entry.colour
-	if (entry.source_bucket_key) line.source_bucket_key = entry.source_bucket_key
 	if (entry.source_item_variant) line.source_item_variant = entry.source_item_variant
-	if (entry.source_mode) line.source_mode = entry.source_mode
 	if (manual) line.inputs = entry.inputs.map((input) => ({ key: input.key, qty: roundQuantity(quantity(input.qty)) }))
 	return line
 }
@@ -219,12 +278,6 @@ export function fabricPlanningHint(row, entry) {
 }
 
 function fabricSourceHint(entry) {
-	if (entry.source_bucket_key) {
-		const parts = [entry.source_grn || "Source GRN"]
-		if (entry.source_grn_row) parts.push(`row ${entry.source_grn_row}`)
-		if (entry.source_stock_available != null) parts.push(`${displayQuantity(entry.source_stock_available)} Kg available`)
-		return parts.join(" · ")
-	}
 	const hint = `Available from ${entry.source_process} GRNs: ${displayQuantity(entry.source_available)} Kg`
 	return entry.source_shared ? `${hint} · Shared input — allocate it across these rows` : hint
 }
@@ -232,7 +285,7 @@ function fabricSourceHint(entry) {
 export function fabricYarnTotals(row) {
 	if (!row.manual_io) return legacyYarnTotals(row)
 	const items = new Map()
-	const inputs = row.manualEntry ? row.manualEntry.manualDeliverables : row.entries.flatMap((entry) => entry.inputs)
+	const inputs = row.manualEntry ? selectedManualEntry(row).manualDeliverables : row.entries.flatMap((entry) => entry.inputs)
 	for (const input of inputs) items.set(input.item, (items.get(input.item) || 0) + quantity(input.qty))
 	return yarnTotals([...items].map(([item, total]) => ({ item, qty: total })))
 }
@@ -248,29 +301,4 @@ function yarnTotals(items) {
 		items: items.map((item) => ({ ...item, qty: roundCalculation(item.qty) })),
 		total: roundCalculation(items.reduce((sum, item) => sum + item.qty, 0)),
 	}
-}
-
-function addDemand(groups, key, label, available, demand) {
-	if (available == null) return
-	if (!groups.has(key)) groups.set(key, { label, available: quantity(available), demand: 0 })
-	groups.get(key).demand += demand
-}
-
-function balanceWarnings(row) {
-	const groups = new Map()
-	for (const entry of routeEntries(row)) {
-		const route = entry.reference_item_variant || entry.out_attrs?.Dia || entry.label
-		const routeLabel = entry.reference_item_variant ? fabricEntryLabel(entry) : route
-		addDemand(groups, route, `${row.cloth_item} · ${routeLabel}`, entry.balance, quantity(entry.qty))
-	}
-	return demandWarnings(groups, "balance")
-}
-
-function demandWarnings(groups, limit) {
-	return [...groups.values()].filter((group) => group.demand > group.available + 0.001)
-		.map((group) => `${group.label}: ${displayQuantity(group.demand)} > ${limit} ${displayQuantity(group.available)}`)
-}
-
-export function fabricWarnings(rows) {
-	return rows.filter((row) => row.kind === "knitting").flatMap(balanceWarnings)
 }

@@ -8,6 +8,7 @@ from essdee_yrp.time_and_action.sheet import get_time_and_action_sheet
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
+	add_cut_rows,
 	make_lot,
 	make_master,
 	use_company_holidays,
@@ -22,7 +23,7 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		set_window(3650, 3650)
 		self.master = make_master(STEPS, DEPENDENCIES)
 		self.lot = make_lot()
-		frappe.db.set_value("SD YRP Lot", self.lot, "total_cutting_qty", 480)
+		add_cut_rows(self.lot, 300, 180)
 		self.name = create_time_and_action("SD YRP Lot", self.lot, self.master.name, "2026-11-02")
 
 	def sheet_row(self, **filters):
@@ -38,8 +39,8 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		_, row = self.sheet_row()
 		expected = frappe.db.get_value(TIME_AND_ACTION, self.name, ["item", "qty", "status"], as_dict=True)
 		self.assertEqual(
-			(row["lot"], row["item"], row["qty"], row["status"]),
-			(self.lot, expected.item, expected.qty, expected.status),
+			(row["against"], row["lot"], row["item"], row["qty"], row["status"]),
+			("SD YRP Lot", self.lot, expected.item, expected.qty, expected.status),
 		)
 		self.assertEqual((row["master"], row["master_description"]), (self.master.name, "TA-TEST master"))
 		self.assertEqual(row["cutting_qty"], 480)
@@ -59,6 +60,12 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		self.assertEqual((cell["planned"], cell["rescheduled"]), (detail.date, detail.rescheduled_date))
 		self.assertEqual((cell["diff"], cell["lead_time"]), (detail.date_diff, detail.lead_time))
 		self.assertIsNone(row["steps"][STEPS[1][0]]["actual"])
+
+	def test_stage_is_the_first_action_without_an_actual(self):
+		self.assertEqual(self.sheet_row()[1]["stage"], f"Waiting for {STEPS[0][0]}")
+		save_actuals(self.name, {STEPS[0][0]: "2026-11-09"})
+		_, row = self.sheet_row()
+		self.assertEqual((row["stage"], row["status"]), (f"Waiting for {STEPS[1][0]}", "In Progress"))
 
 	def test_filters_status_and_search(self):
 		self.assertIsNotNone(self.sheet_row(search=self.lot[-6:])[1])
@@ -91,3 +98,61 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 			sheet.merge_step_order([without, with_embellishment]),
 			["FABRIC", "CUTTING", "EMBELLISHMENT", "SEWING", "DISPATCH"],
 		)
+
+	def test_stage_follows_the_delivery_plan_labels(self):
+		def steps(*actions, done=()):
+			return {action: {"actual": "2026-11-09" if action in done else None} for action in actions}
+
+		flow = (
+			"Fabric receiving",
+			"FILE RECEIPT AND SAMPLE EVALUATION",
+			"PPM",
+			"CUTTING",
+			"SEWING",
+			"DISPATCH",
+		)
+		cases = [
+			(steps(*flow), "Fabric not received"),
+			(steps(*flow, done=flow[:1]), "File not received"),
+			(steps(*flow, done=flow[:2]), "Waiting for PPM"),
+			(steps(*flow, done=flow[:3]), "In cutting"),
+			(steps(*flow, done=flow[:4]), "In sewing"),
+			(steps(*flow, done=flow[:5]), "Ready for dispatch"),
+			(steps(*flow, done=("Fabric receiving", "DISPATCH")), "Dispatched"),
+			(steps("FABRIC RECEIPT  including collar", "IRONNING AND PACKING"), "Fabric not received"),
+			(steps("EMBLISHMENT", "IRONNING AND PACKING", done=("EMBLISHMENT",)), "In ironing"),
+			(steps("BUDGET", "P and L", done=("BUDGET", "P and L")), "Completed"),
+		]
+		for case, expected in cases:
+			self.assertEqual(sheet.get_stage(case), expected)
+
+	def test_row_is_completed_once_its_last_action_has_an_actual_date(self):
+		def record(name, action, actual=None):
+			return frappe._dict(name=name, action=action, actual=actual)
+
+		payload = sheet.group_sheet_rows(
+			[
+				record("A", "CUTTING", "2026-11-01"),
+				record("A", "DISPATCH", "2026-11-09"),
+				record("A", "COMPLETED"),
+				record("B", "CUTTING"),
+				record("B", "DISPATCH", "2026-11-09"),
+				record("B", "COMPLETED", "2026-11-10"),
+			]
+		)
+		self.assertEqual(
+			{row["name"]: row["is_completed"] for row in payload["rows"]}, {"A": False, "B": True}
+		)
+
+	def test_completed_lots_are_those_whose_time_and_action_last_action_is_done(self):
+		self.assertEqual(sheet.get_completed_lots([self.lot]), set())
+		save_actuals(self.name, {action: "2026-11-09" for action, _ in STEPS})
+		self.assertEqual(sheet.get_completed_lots([self.lot]), {self.lot})
+		self.assertEqual(sheet.get_completed_lots([]), set())
+
+	def test_lot_stage_is_the_sheet_status_of_its_time_and_action(self):
+		self.assertEqual(sheet.get_lot_stages([self.lot]), {self.lot: f"Waiting for {STEPS[0][0]}"})
+		save_actuals(self.name, {STEPS[0][0]: "2026-11-09"})
+		self.assertEqual(sheet.get_lot_stages([self.lot]), {self.lot: f"Waiting for {STEPS[1][0]}"})
+		self.assertEqual(sheet.get_lot_stages([make_lot()]), {})
+		self.assertEqual(sheet.get_lot_stages([]), {})

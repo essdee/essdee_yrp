@@ -82,20 +82,54 @@ def clear_auto_actual_date(lot: str, process_names: list[str]) -> list[str]:
 	if not doc:
 		return []
 	state = ActualDateState(doc)
-	cleared = []
-	for row in reversed(get_process_rows(doc, process_names)):
-		if not (row.actual_date and row.auto_actual_date):
-			continue
-		error = get_rule_error(lambda row=row: state.validate_no_dated_successor(row.action))
-		if error:
-			log_skip(row, error)
-			continue
-		row.actual_date = None
-		row.auto_actual_date = 0
-		row.reason = None if row.reason == AUTO_REASON else row.reason
-		state.actual[row.action] = None
-		cleared.append(row.action)
+	cleared = [
+		row.action
+		for row in reversed(get_process_rows(doc, process_names))
+		if row.actual_date and row.auto_actual_date and try_clear_row(state, row)
+	]
 	return cleared if cleared and save_quietly(doc, cleared) else []
+
+
+def sync_auto_actual_dates(lot: str, dates: dict, keep_before=None) -> list[str]:
+	"""Make each action's automation date equal `dates[action]`: set, move or clear it; manual dates stay.
+
+	Automation dates earlier than `keep_before` stay as they are.
+	"""
+	doc = get_open_lot_time_and_action(lot)
+	if not doc:
+		return []
+	state = ActualDateState(doc)
+	rows = [row for row in doc.details if row.action in dates]
+	targets = {row.action: getdate(dates[row.action]) if dates[row.action] else None for row in rows}
+	changed = [
+		row.action
+		for row in reversed(rows)
+		if row.actual_date
+		and row.auto_actual_date
+		and not (keep_before and getdate(row.actual_date) < keep_before)
+		and getdate(row.actual_date) != targets[row.action]
+		and try_clear_row(state, row)
+	]
+	changed += [
+		row.action
+		for row in rows
+		if targets[row.action] and not row.actual_date and try_set_row(state, row, targets[row.action])
+	]
+	changed = list(dict.fromkeys(changed))
+	return changed if changed and save_quietly(doc, changed) else []
+
+
+def try_clear_row(state: ActualDateState, row) -> bool:
+	"""Clear an automation date unless a later action is already dated."""
+	error = get_rule_error(lambda: state.validate_no_dated_successor(row.action))
+	if error:
+		log_skip(row, error)
+		return False
+	row.actual_date = None
+	row.auto_actual_date = 0
+	row.reason = None if row.reason == AUTO_REASON else row.reason
+	state.actual[row.action] = None
+	return True
 
 
 def get_rule_error(check) -> str | None:

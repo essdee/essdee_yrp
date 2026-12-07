@@ -94,13 +94,15 @@ test("report view colours negative delays red and positive green", () => {
 const taSource = (file) => readFileSync(new URL(`../src/departments/planning/time-and-action/${file}`, import.meta.url), "utf8")
 
 test("update page is a split view: queue on the left, the ?ta= T&A in the cockpit", () => {
+	const panel = taSource("TimeAndActionUpdatePanel.vue")
+	assert.match(panel, /<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item"/)
+	assert.match(panel, /<TimeAndActionEditor v-if="selected" :key="selected" :name="selected"/)
+	assert.match(panel, /selected = ref\(props.ta\)/)
+	assert.match(panel, /emit\("navigate", \{ lot: filters.lot \|\| undefined, item: filters.item \|\| undefined, ta: selected.value \|\| undefined \}\)/)
+	assert.match(panel, /Discard changes to \$\{selected\}\?/)
+	assert.doesNotMatch(panel, /useRoute|useRouter|ta-list__expand|toggle\(/)
 	const page = taSource("TimeAndActionUpdate.vue")
-	assert.match(page, /<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item"/)
-	assert.match(page, /<TimeAndActionEditor v-if="selected" :key="selected" :name="selected"/)
-	assert.match(page, /selected = ref\(route.query.ta \|\| ""\)/)
-	assert.match(page, /query: \{ \.\.\.route\.query, ta: name \|\| undefined \}/)
-	assert.match(page, /Discard changes to \$\{selected\}\?/)
-	assert.doesNotMatch(page, /ta-list__expand|toggle\(/)
+	assert.match(page, /<TimeAndActionUpdatePanel :lot="route.query.lot \|\| ''" :item="route.query.item \|\| ''" :ta="route.query.ta \|\| ''" @navigate="router.replace\(\{ query: \$event \}\)" \/>/)
 	assert.match(taSource("LotTimeAndActionTab.vue"), /query: \{ lot: lot \|\| undefined, ta: data.name \}/)
 })
 

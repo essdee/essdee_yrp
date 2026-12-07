@@ -19,15 +19,15 @@ export function getTimeAndActionSheet(filters) {
 const USER_SETTINGS = "frappe.model.utils.user_settings"
 const SHEET_LAYOUT_KEY = "WebTimeAndActionSheet"
 
-/** The user's saved sheet layout from Frappe user settings of SD YRP Time and Action, or null. */
-export async function getSheetLayout() {
+/** The user's saved grid layout under `key` in Frappe user settings of SD YRP Time and Action, or null. */
+export async function getSheetLayout(key = SHEET_LAYOUT_KEY) {
 	const raw = await callRead(`${USER_SETTINGS}.get`, { doctype: "SD YRP Time and Action" })
 	const settings = typeof raw === "string" ? JSON.parse(raw || "{}") : raw || {}
-	return settings?.[SHEET_LAYOUT_KEY] ?? null
+	return settings?.[key] ?? null
 }
 
-export function saveSheetLayout(layout) {
-	return callMethod(`${USER_SETTINGS}.save`, { doctype: "SD YRP Time and Action", user_settings: JSON.stringify({ [SHEET_LAYOUT_KEY]: layout }) })
+export function saveSheetLayout(layout, key = SHEET_LAYOUT_KEY) {
+	return callMethod(`${USER_SETTINGS}.save`, { doctype: "SD YRP Time and Action", user_settings: JSON.stringify({ [key]: layout }) })
 }
 
 export function getLotTimeAndAction(lot) {

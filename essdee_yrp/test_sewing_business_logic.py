@@ -555,6 +555,18 @@ class TestSewingBusinessLogic(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			get_sewing_consumption_print_data(ipd, supplier=plan.supplier)
 
+	def test_consumption_print_format_uses_requested_lot_and_supplier(self):
+		plan = self._mutation_plan()
+		self._mutation_plan(lot=plan.lot)
+		ipd = frappe.db.get_value("SD YRP Lot", plan.lot, "production_detail")
+		frappe.form_dict.update({"lot": plan.lot, "supplier": plan.supplier})
+		try:
+			html = frappe.get_print("YRP Item Production Detail", ipd, "Essdee Sewing Consumption", no_letterhead=1)
+		finally:
+			frappe.form_dict.pop("lot", None)
+			frappe.form_dict.pop("supplier", None)
+		self.assertIn(plan.lot, html)
+
 	def test_consumption_print_rejects_mismatched_ipd_and_supplier(self):
 		plan = self._mutation_plan()
 		unrelated = self._mutation_plan()

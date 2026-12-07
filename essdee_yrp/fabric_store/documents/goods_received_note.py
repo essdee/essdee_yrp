@@ -557,6 +557,7 @@ def get_goods_received_note_workspace(name: str | None = None, source=None) -> d
 			"dimensions": _dimension_projection(doc),
 			**_purchase_order_lot_context(doc),
 			"actual_dia": _actual_dia_context(doc),
+			"is_dia_locked": _is_dia_locked(doc),
 			"special_source": _special_source_context(doc),
 			"inspection": inspection,
 			"related": related,
@@ -567,6 +568,14 @@ def get_goods_received_note_workspace(name: str | None = None, source=None) -> d
 		}
 	)
 	return workspace
+
+
+def _is_dia_locked(doc):
+	from essdee_yrp.fabric_grn import is_dia_locked_work_order
+
+	if doc.get("against") != "YRP Work Order" or not doc.get("against_id"):
+		return False
+	return is_dia_locked_work_order(frappe.get_cached_doc("YRP Work Order", doc.against_id))
 
 
 def _actual_dia_context(doc):
@@ -718,6 +727,7 @@ def _new_workspace(doc, defaults: Mapping, can_submit: bool) -> dict:
 		"lot_options": defaults.get("lot_options") or {},
 		"lot_fieldname": defaults.get("lot_fieldname"),
 		"actual_dia": _actual_dia_context(doc),
+		"is_dia_locked": _is_dia_locked(doc),
 		"special_source": _special_source_context(doc),
 		"inspection": {"initial_payload": [], "entries": [], "reason": "", "can_create": False},
 		"related": {},

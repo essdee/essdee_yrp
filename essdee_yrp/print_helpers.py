@@ -133,8 +133,14 @@ def _group_items(rows, parent_doctype, *, lot=None):
 				detail.setdefault("rate", flt(detail.get("rate")))
 				detail.setdefault("comments", item_comments)
 				item["secondary_uom"] = item.get("secondary_uom") or detail.get("secondary_uom") or ""
+			item["total_secondary_qty"] = get_secondary_qty(item)
 		group["lot"] = group_lot
 	return groups
+
+
+def get_secondary_qty(item):
+	"""Sum of an item row's secondary quantity across its size cells."""
+	return sum(flt(detail.get("secondary_qty")) for detail in (item.get("values") or {}).values())
 
 
 def fetch_stock_entry_items(items, ipd=None):
@@ -309,8 +315,9 @@ def get_cloth_program_print_data(lot):
 def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 	"""Cloth Program print/popup matrix for ``program_rows`` split by fabric type."""
 	from essdee_yrp.api.cloth_program import _program_final_route
-	from essdee_yrp.fabric_program import split_program_weight
+	from essdee_yrp.fabric_program import get_program_addition_cells, split_program_weight
 
+	edited = get_program_addition_cells(lot_doc)
 	grouped = OrderedDict()
 	for row in program_rows:
 		cloth = grouped.setdefault(
@@ -341,6 +348,16 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"routes": OrderedDict(),
 					"colour_totals": {colour: 0 for colour in colours},
 					"additions": {colour: 0 for colour in colours},
+					"edited_colours": [
+						colour
+						for colour in colours
+						if (
+							cloth["cloth_item"],
+							row["fabric_type"],
+							None if colour == "No Colour" else colour,
+						)
+						in edited
+					],
 				},
 			)
 			route = fabric["routes"].setdefault(
@@ -349,10 +366,12 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"fabric_type": row["fabric_type"],
 					"dia": row["dia"],
 					"weights": {colour: 0 for colour in colours},
+					"additions": {},
 					"total": 0,
 				},
 			)
 			route["weights"][row["colour"]] += row["weight"]
+			route["additions"][row["colour"]] = route["additions"].get(row["colour"], 0) + row["addition"]
 			route["total"] += row["weight"]
 			fabric["colour_totals"][row["colour"]] += row["weight"]
 			fabric["additions"][row["colour"]] += row["addition"]
@@ -501,8 +520,18 @@ def merge_received_types(items, type_positions=None):
 			str(item.get("set_combination") or ""),
 		)
 		target = merged.setdefault(
-			key, {**item, "types": [], "values": {}, "type_positions": {}, "type_comments": {}}
+			key,
+			{
+				**item,
+				"types": [],
+				"values": {},
+				"type_positions": {},
+				"type_comments": {},
+				"type_secondary_qty": {},
+			},
 		)
+		secondary_qty = target["type_secondary_qty"]
+		secondary_qty[received_type] = secondary_qty.get(received_type, 0.0) + get_secondary_qty(item)
 		position = type_positions.get((str(item.get("row_index") or ""), received_type), len(type_positions))
 		if received_type not in target["types"]:
 			target["types"].append(received_type)
@@ -521,6 +550,7 @@ def merge_received_types(items, type_positions=None):
 				)
 	for target in merged.values():
 		positions = target.pop("type_positions")
+		target["total_secondary_qty"] = sum(target["type_secondary_qty"].values())
 		target["types"].sort(key=positions.get)
 		target["type_comments"] = {
 			received_type: "\n".join(comments) for received_type, comments in target["type_comments"].items()

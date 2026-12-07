@@ -35,6 +35,7 @@ class FakeMeta:
 			options=None,
 			reqd=fieldname in {"supplier", "bill_no", "bill_date"},
 			read_only=fieldname in {"gstin", "pan_no", "status", "amended_from"},
+			permlevel=1 if fieldname == "do_not_submit_invoice" else 0,
 		)
 
 
@@ -78,6 +79,7 @@ class FakeInvoice:
 		self.submitted = 0
 		self.cancelled = 0
 		self.fieldlevel_permissions_applied = 0
+		self.permlevel_access = {"read": [0, 1], "write": [0, 1]}
 
 	def get(self, fieldname, default=None):
 		if fieldname == "docstatus":
@@ -117,6 +119,9 @@ class FakeInvoice:
 
 	def apply_fieldlevel_read_permissions(self):
 		self.fieldlevel_permissions_applied += 1
+
+	def has_permlevel_access_to(self, fieldname, df=None, permission_type="read"):
+		return df.permlevel in self.permlevel_access.get(permission_type, [0])
 
 
 class FakeBillTracking:
@@ -811,6 +816,25 @@ class TestPurchaseInvoiceEditor(TestCase):
 		self.assertTrue(payload["schema"]["gstin"]["read_only"])
 		self.assertTrue(payload["schema"]["status"]["read_only"])
 		self.assertFalse(payload["schema"]["posting_time"]["read_only"])
+
+	def test_editor_hides_do_not_submit_from_users_without_its_permlevel(self):
+		from essdee_yrp.accounts.purchase_invoice_editor import _editor_payload
+
+		doc = FakeInvoice(do_not_submit_invoice=0)
+		doc.permlevel_access = {"read": [0], "write": [0]}
+		schema = _editor_payload(doc, True, False)["schema"]["do_not_submit_invoice"]
+
+		self.assertTrue(schema["hidden"])
+		self.assertTrue(schema["read_only"])
+
+	def test_editor_offers_do_not_submit_to_users_who_can_write_its_permlevel(self):
+		from essdee_yrp.accounts.purchase_invoice_editor import _editor_payload
+
+		schema = _editor_payload(FakeInvoice(do_not_submit_invoice=0), True, False)["schema"]
+
+		self.assertFalse(schema["do_not_submit_invoice"]["hidden"])
+		self.assertFalse(schema["do_not_submit_invoice"]["read_only"])
+		self.assertFalse(schema["remarks"]["hidden"])
 
 	def test_save_keeps_the_erp_bill_as_draft_choice(self):
 		doc = FakeInvoice(do_not_submit_invoice=0)

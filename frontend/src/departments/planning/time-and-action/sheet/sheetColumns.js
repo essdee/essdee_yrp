@@ -1,4 +1,5 @@
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
+import { CUTTING_COLUMNS } from "../cutting-allocation/cuttingAllocation.js"
 import { dayCount, getRunningDelay } from "../timeAndAction.js"
 
 const LEAD_COLUMNS = [
@@ -13,34 +14,63 @@ const LEAD_COLUMNS = [
 	{ key: "production_order", label: "Production Order", width: 154, defaultHidden: true },
 	{ key: "assigned_person_name", label: "Assigned To", width: 165, defaultHidden: true },
 	{ key: "qty", label: "Planned Qty", width: 110, kind: "number" },
-	{ key: "cutting_qty", label: "Cutting Qty", width: 110, kind: "number", defaultHidden: true },
 	{ key: "start_date", label: "Start Date", width: 119, kind: "date", defaultHidden: true },
 ]
 const TAIL_COLUMNS = [
 	{ key: "end_date", label: "Expected Delivery", width: 132, kind: "date" },
 	{ key: "delay", label: "Running Delay", width: 165, kind: "running" },
-	{ key: "status", label: "Status", width: 121 },
+	{ key: "stage", label: "Status", width: 150 },
+	{ key: "status", label: "T&A Status", width: 121, defaultHidden: true },
 	{ key: "name", label: "T&A", width: 143, kind: "time-and-action" },
 ]
 const STEP_PARTS = [
 	{ field: "planned", label: "Planned", width: 114, kind: "step-date" },
 	{ field: "rescheduled", label: "Rescheduled", width: 119, kind: "step-date", defaultHidden: true },
 	{ field: "actual", label: "Actual", width: 114, kind: "step-date" },
-	{ field: "diff", label: "Diff", width: 70, kind: "step-diff" },
+	{ field: "diff", label: "Diff", width: 84, kind: "step-diff" },
 ]
 
-/** Sheet columns: Lot facts, then Planned / Rescheduled / Actual / Diff per action in `steps` order, then status. */
+/** Lot quantity column shown just before the step group of an action, by normalised action name. */
+const QUANTITY_BEFORE_ACTION = {
+	"ironning and packing": { key: "finishing_grn_qty", label: "Finishing GRN Qty", width: 120, kind: "number" },
+	dispatch: { key: "dispatched_qty", label: "Dispatched Qty", width: 120, kind: "number" },
+}
+
+const normaliseAction = (action) => action.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
+
+/** Sheet columns: Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status. */
 export function getSheetColumns(steps) {
-	const stepColumns = steps.flatMap(({ action }, index) => STEP_PARTS.map((part) => ({
-		...part, key: `${action}::${part.field}`, group: action, band: index % 2,
-	})))
-	return [...LEAD_COLUMNS, ...stepColumns, ...TAIL_COLUMNS]
+	const stepColumns = steps.flatMap(({ action }, index) => {
+		const quantity = QUANTITY_BEFORE_ACTION[normaliseAction(action)]
+		const parts = STEP_PARTS.map((part) => ({ ...part, key: `${action}::${part.field}`, group: action, band: index % 2 }))
+		return quantity ? [quantity, ...parts] : parts
+	})
+	return [...LEAD_COLUMNS, ...CUTTING_COLUMNS, ...stepColumns, ...TAIL_COLUMNS]
+}
+
+/** Update pop-up target of a row: its T&A, filtered to its Lot when the T&A is against a Lot. */
+export function updateTarget(row) {
+	return { lot: row.against === "SD YRP Lot" ? row.lot : "", ta: row.name }
 }
 
 const stepOf = (column, row) => row.steps?.[column.group] || null
 
 export function cellValue(column, row) {
 	return column.group ? stepOf(column, row)?.[column.field] ?? null : row[column.key] ?? null
+}
+
+const NUMBER_KINDS = new Set(["number", "duration", "step-diff", "running"])
+const DATE_KINDS = new Set(["date", "step-date"])
+
+/** Sort and filter accessor of sheetFilters.js; a Diff counts only once the action has an actual date, a `blankZero` 0 is blank. */
+export const sheetAccessor = {
+	type: (column) => (NUMBER_KINDS.has(column.kind) ? "number" : DATE_KINDS.has(column.kind) ? "date" : "text"),
+	value: (column, row) => {
+		if (column.kind === "step-diff" && !stepOf(column, row)?.actual) return null
+		const value = cellValue(column, row)
+		return column.blankZero && !Number(value) ? null : value
+	},
+	text: (column, row) => cellText(column, row),
 }
 
 /** Display text of a cell; dates DD-MM-YYYY, a Diff only once the action has an actual date. */
@@ -52,7 +82,8 @@ export function cellText(column, row) {
 		return days > 0 ? `+${days}` : String(days)
 	}
 	if (column.kind === "running") return getRunningDelay(value).text
-	if (value === null || value === "") return ""
+	if (column.kind === "duration") return Number(value) ? Number(value).toFixed(2) : ""
+	if (value === null || value === "" || (column.blankZero && !Number(value))) return ""
 	if (column.kind === "date" || column.kind === "step-date") return formatDisplayDate(value, "")
 	if (column.kind === "number") return Number(value).toLocaleString("en-IN")
 	return String(value)

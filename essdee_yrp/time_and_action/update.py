@@ -6,6 +6,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, getdate, now_datetime
 
+from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
 from essdee_yrp.planning.dashboard_workspace import has_dashboard_access
 from essdee_yrp.sewing.fi_dates import is_production_planner
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION, get_time_and_action
@@ -13,6 +14,7 @@ from essdee_yrp.time_and_action.derived import apply_schedule
 from essdee_yrp.time_and_action.holidays import get_company_holidays
 from essdee_yrp.time_and_action.rules import ActualDateState, validate_actual_dates
 from essdee_yrp.time_and_action.schedule import get_performance, get_working_day_diff
+from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
 
 ROW_FIELDS = (
 	"action",
@@ -124,6 +126,12 @@ def serialize(doc) -> dict:
 		**{field: doc.get(field) for field in ("sizes", "start_date", "status", "delay", "end_date")},
 		"rescheduled_delay": doc.rescheduled_delay,
 		"revised": doc.revised,
+		**{field: doc.get(field) for field in CUTTING_FIELDS},
+		"is_cutting_start": doc.name in get_queue_starts(),
+		"cutting_qty": get_lot_cut_quantities([doc.against_id]).get(doc.against_id, 0)
+		if doc.against == LOT
+		else None,
+		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write", doc.name)),
 		"modified": str(doc.modified),
 		"performance": get_performance(cint(doc.delay)),
 		"end_date_delay": getdate(doc.end_date) > getdate(last.date),
