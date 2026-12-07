@@ -1,4 +1,4 @@
-"""Time and Action date engine: start date + lead times + company holidays."""
+"""Time and Action date engine: start date + lead times + each action's Work Station leave days, else company holidays."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -15,6 +15,8 @@ class ScheduleRow:
 	action: str
 	lead_time: int
 	actual_date: date | None = None
+	holidays: HolidayCalendar | None = None
+	fixed_date: date | None = None
 
 
 def get_next_date(day, lead_time: int, holidays: HolidayCalendar) -> date:
@@ -41,15 +43,17 @@ def get_working_day_diff(from_date, to_date, holidays: HolidayCalendar) -> int:
 def build_schedule(
 	rows: list[ScheduleRow], dependencies: dict[str, list[str]], start_date, holidays: HolidayCalendar
 ) -> dict[str, date]:
-	"""Effective date per action: the actual date, else computed from dependencies or the previous row."""
+	"""Effective date per action: the actual date, else its fixed date, else computed from dependencies or the previous row; a row's own `holidays` win over `holidays`."""
 	effective = {}
 	previous = getdate(start_date)
 	for row in rows:
-		if row.actual_date:
-			effective[row.action] = getdate(row.actual_date)
+		if row.actual_date or row.fixed_date:
+			effective[row.action] = getdate(row.actual_date or row.fixed_date)
 		else:
 			effective[row.action] = get_next_date(
-				_get_base_date(row.action, dependencies, effective, previous), row.lead_time, holidays
+				_get_base_date(row.action, dependencies, effective, previous),
+				row.lead_time,
+				row.holidays or holidays,
 			)
 		previous = effective[row.action]
 	return effective
