@@ -5,7 +5,7 @@ const ALLOCATION_TABS = ["finishing-allocation", "leave-allocation"]
 
 /** The Excel's "Winter machine" and "Winter Manual" sheets. */
 export const CUTTING_SHEET_TABS = [
-	{ value: "machine", label: "Machine", cuttingType: "Machine" },
+	{ value: "machine", label: "Machine", cuttingType: "Machine", pendingQty: true },
 	{ value: "manual", label: "Manual", cuttingType: "Manual", pendingQty: true },
 ]
 
