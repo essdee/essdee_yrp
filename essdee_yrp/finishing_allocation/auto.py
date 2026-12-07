@@ -1,5 +1,7 @@
 """Open Lots go onto their finishing unit: the T&A's planned supplier with an allocation, else the packing Work Order's supplier."""
 
+from collections import defaultdict
+
 import frappe
 
 from essdee_yrp.finishing_allocation.allocation import ALLOCATION, ALLOCATION_ROW
@@ -50,6 +52,45 @@ def get_finishing_unit(lot, time_and_action=None) -> str | None:
 	return supplier if supplier in get_allocation_units([supplier]) else None
 
 
+def get_open_unallocated_lots() -> dict:
+	"""{lot: {lot, time_and_action, finishing_plan, fp_status}} of open Lots (see is_lot_open) on no allocation row."""
+	allocated = set(
+		frappe.get_all(ALLOCATION_ROW, filters={"parenttype": ALLOCATION}, pluck="lot", distinct=True)
+	)
+	in_progress = frappe.get_all(
+		TIME_AND_ACTION,
+		filters={"against": LOT, "status": IN_PROGRESS},
+		fields=["against_id as lot", "name as time_and_action"],
+	)
+	open_plans = frappe.get_all(
+		FINISHING_PLAN,
+		filters={"fp_status": ["not in", DONE_STATUSES], "docstatus": ["<", 2]},
+		fields=["lot", "name as finishing_plan", "fp_status"],
+	)
+	lots = {}
+	for row in [*in_progress, *open_plans]:
+		if row.lot and row.lot not in allocated:
+			lots.setdefault(row.lot, frappe._dict(lot=row.lot)).update(row)
+	return lots
+
+
+def allocate_open_lots() -> dict:
+	"""Put every open, unallocated Lot onto its finishing unit; {unit: lots} added. Backfills Lots opened before the hooks."""
+	by_unit = defaultdict(list)
+	for lot, row in sorted(get_open_unallocated_lots().items()):
+		unit = get_finishing_unit(lot, get_time_and_action(lot, row.time_and_action))
+		if unit:
+			by_unit[unit].append(lot)
+	for unit, lots in by_unit.items():
+		add_lots(unit, lots)
+	return dict(by_unit)
+
+
+def get_time_and_action(lot, name=None):
+	name = name or frappe.db.get_value(TIME_AND_ACTION, {"against": LOT, "against_id": lot}, "name")
+	return frappe.get_doc(TIME_AND_ACTION, name) if name else None
+
+
 def get_allocated_unit(lot) -> str | None:
 	"""The allocation (named by its unit) that already has a row of `lot`."""
 	return frappe.db.get_value(ALLOCATION_ROW, {"parenttype": ALLOCATION, "lot": lot}, "parent")
@@ -71,11 +112,10 @@ def allocate_lot(lot, time_and_action=None):
 	if not lot or get_allocated_unit(lot):
 		return
 	if time_and_action is None:
-		name = frappe.db.get_value(TIME_AND_ACTION, {"against": LOT, "against_id": lot}, "name")
-		time_and_action = frappe.get_doc(TIME_AND_ACTION, name) if name else None
+		time_and_action = get_time_and_action(lot)
 	unit = get_finishing_unit(lot, time_and_action)
 	if unit and is_lot_open(lot, time_and_action):
-		add_lot(unit, lot)
+		add_lots(unit, [lot])
 
 
 def allocate_time_and_action_lot(doc, method=None):
@@ -90,10 +130,11 @@ def allocate_work_order_lot(doc, method=None):
 		allocate_lot(doc.lot)
 
 
-def add_lot(unit, lot):
-	"""Append `lot` at the bottom with the unit's last target, as Add lots does."""
+def add_lots(unit, lots):
+	"""Append `lots` at the bottom with the unit's last target, as Add lots does."""
 	allocation = frappe.get_doc(ALLOCATION, unit)
 	target = allocation.rows[-1].target if allocation.rows else DEFAULT_TARGET
-	allocation.append("rows", {"lot": lot, "target": target})
+	for lot in lots:
+		allocation.append("rows", {"lot": lot, "target": target})
 	allocation.flags.ignore_permissions = True
 	allocation.save()

@@ -3,10 +3,9 @@
 		<Skeleton v-if="loading && !data" height="320px" />
 		<Message v-else-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
 		<template v-else-if="data">
-			<TimeAndActionHeader :data="data" :total="rows.length" :dated-count="datedCount" :unsaved-count="unsavedCount" :has-errors="counts.error > 0" :busy="busy" @revise="openRevise" @steps="stepsVisible = true" @split="splitVisible = true" @lot-detail="lotDetailVisible = true" @complete="completeVisible = true" @reverted="emit('reverted', $event)" />
+			<TimeAndActionHeader :data="data" :total="rows.length" :dated-count="datedCount" :unsaved-count="unsavedCount" :has-errors="counts.error > 0" :busy="busy" @revise="openRevise" @steps="stepsVisible = true" @split="splitVisible = true" @lot-detail="lotDetailVisible = true" @complete="completeVisible = true" @reverted="emit('reverted', $event)" @start-date-updated="reload" />
 			<TimeAndActionStepper :time-and-action="name" :rows="rows" />
 			<TimeAndActionTable :time-and-action="name" :rows="rows" :next-index="nextIndex" :chips="chips" :can-edit-suppliers="Boolean(data.can_edit_suppliers)" @actual="setActual" @reason="setReason" @edit-suppliers="editSuppliers" />
-			<CuttingAllocationCard :data="data" @changed="emit('changed')" />
 			<Message v-if="error" severity="error" :closable="true" role="alert" @close="error = ''">{{ error }}</Message>
 			<footer class="ta-editor__savebar">
 				<div class="ta-editor__status">
@@ -57,7 +56,6 @@ import { useToast } from "primevue/usetoast"
 import { computed, ref, watch } from "vue"
 
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
-import CuttingAllocationCard from "./cutting-allocation/CuttingAllocationCard.vue"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import { getDelay, getImpact, getPendingSummary, getReviseMessage, getSaveMessage } from "./timeAndAction.js"
 import LotDetailDialog from "./LotDetailDialog.vue"
@@ -72,7 +70,7 @@ import { useTimeAndActionEditor } from "./useTimeAndActionEditor.js"
 
 /** Cockpit of one T&A: header, stepper, action table and sticky save bar; actual dates are previewed by the server. */
 const props = defineProps({ name: { type: String, required: true } })
-const emit = defineEmits(["saved", "completed", "dirty", "reverted", "changed"])
+const emit = defineEmits(["saved", "completed", "dirty", "reverted"])
 const toast = useToast()
 const editor = useTimeAndActionEditor(props.name)
 const { data, rows, nextIndex, counts, datedCount, missingReasons, unsavedCount, hasChanges, canSave, loading, busy, loadError, reset, setActual, setReason, chips } = editor
@@ -141,6 +139,10 @@ async function runComplete() {
 
 async function stepsSaved(lines) {
 	toast.add({ severity: "success", summary: `Updated ${props.name}: ${lines.join("; ")}.`, life: 4000 })
+	await reload()
+}
+
+async function reload() {
 	await editor.load()
 	emit("saved")
 }

@@ -11,6 +11,9 @@
 		</div>
 
 		<div class="filter-card">
+			<div class="filter-control from-date-input"></div>
+			<div class="filter-control to-date-input"></div>
+			<div class="filter-control grn-input"></div>
 			<div class="filter-control lot-input"></div>
 			<div class="filter-control item-input"></div>
 			<div class="filter-control colour-input"></div>
@@ -137,6 +140,7 @@ import { computed, onMounted, ref } from "vue";
 import { copyElementAsImage } from "../../copyElementAsImage";
 
 const METHOD = "essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item";
+const REPORT_METHOD = "essdee_yrp.finishing.web_reports.get_rework_details";
 const printerIcon = frappe.utils.icon('printer', 'sm');
 const root = ref(null);
 const items = ref({ report_detail: {}, types: [], total_detail: {}, total_rejection_detail: {} });
@@ -148,6 +152,9 @@ const busy = ref(false);
 const showReworkedValue = ref(false);
 let lotControl;
 let itemControl;
+let fromDateControl;
+let toDateControl;
+let grnControl;
 let colourControl;
 let receivedTypeControl;
 let showReworkedControl;
@@ -158,6 +165,9 @@ const pendingTotal = computed(() => (items.value.total_sum || 0) - (items.value.
 const canWrite = computed(() => Boolean(items.value.permissions?.can_write));
 
 onMounted(() => {
+	fromDateControl = makeControl(".from-date-input", { fieldname: "from_date", fieldtype: "Date", label: __("From Date") });
+	toDateControl = makeControl(".to-date-input", { fieldname: "to_date", fieldtype: "Date", label: __("To Date") });
+	grnControl = makeControl(".grn-input", { fieldname: "goods_received_note", fieldtype: "Link", options: "YRP Goods Received Note", label: __("Goods Received Note") });
 	lotControl = makeControl(".lot-input", { fieldname: "lot", fieldtype: "Link", options: "SD YRP Lot", label: __("Lot") });
 	itemControl = makeControl(".item-input", { fieldname: "item", fieldtype: "Link", options: "Item", label: __("Item") });
 	colourControl = makeControl(".colour-input", { fieldname: "colour", fieldtype: "Data", label: __("Colour") });
@@ -187,7 +197,10 @@ function call(method, args) {
 async function getReworkItems() {
 	loading.value = true;
 	try {
-		items.value = await call("get_rework_items", {
+		items.value = await frappe.xcall(REPORT_METHOD, {
+			from_date: fromDateControl.get_value(),
+			to_date: toDateControl.get_value(),
+			goods_received_note: grnControl.get_value(),
 			lot: lotControl.get_value(),
 			item: itemControl.get_value(),
 			colour: colourControl.get_value(),
@@ -300,7 +313,7 @@ function download() {
 .rework-heading h3 { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
 .rework-heading p, .empty-state p { margin: 0; color: var(--text-muted); }
 .summary-pill { background: var(--control-bg); border-radius: 20px; padding: 7px 12px; white-space: nowrap; font-weight: 600; }
-.filter-card { display: grid; grid-template-columns: repeat(5, minmax(145px, 1fr)); gap: 12px; padding: 14px; background: var(--subtle-fg); border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 18px; }
+.filter-card { display: grid; grid-template-columns: repeat(4, minmax(145px, 1fr)); gap: 12px; padding: 14px; background: var(--subtle-fg); border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 18px; }
 .filter-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .table-card { border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
 .rework-table { margin: 0; min-width: 1050px; }

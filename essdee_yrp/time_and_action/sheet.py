@@ -3,8 +3,8 @@
 import frappe
 from frappe import _
 
-from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
-from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
+from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_pending_qty, get_queue_starts
+from essdee_yrp.time_and_action.create import LOT, PRODUCTION_ORDER, TIME_AND_ACTION
 from essdee_yrp.time_and_action.lot_progress import LotProgress
 from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
 
@@ -65,8 +65,11 @@ def get_time_and_action_sheet(
 	for row in payload["rows"]:
 		row["is_cutting_start"] = row["name"] in queue_starts
 		row["cutting_qty"] = row["finishing_grn_qty"] = row["dispatched_qty"] = None
+		is_ppo = row["against"] == PRODUCTION_ORDER
+		row["lot"], row["ppo"] = (None, row["lot"]) if is_ppo else (row["lot"], None)
 		if row["against"] == LOT:
 			add_lot_progress(row, progress, cut_quantities)
+		row["pending_qty"] = get_pending_qty(row["qty"], row["dispatched_qty"])
 	return {
 		**payload,
 		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write")),

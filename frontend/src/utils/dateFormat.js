@@ -1,6 +1,7 @@
 const ISO_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{1,2}))?)?/
 const DISPLAY_PATTERN = /^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{1,2}))?)?/
 const EMBEDDED_ISO_DATE = /(?<![\w-])(\d{4})-(\d{2})-(\d{2})(?![\w-])/g
+const TYPED_DATE = /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{2}|\d{4})$/
 
 const pad = (part) => String(part ?? 0).padStart(2, "0")
 
@@ -51,4 +52,14 @@ export function formatDisplayByFieldtype(value, fieldtype, options = {}) {
 export function formatDatesInText(text) {
 	if (text === null || text === undefined) return text
 	return String(text).replace(EMBEDDED_ISO_DATE, (_, year, month, day) => `${day}-${month}-${year}`)
+}
+
+/** A typed day-first date (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY; 2-digit years are 20YY) as a local Date, else null. */
+export function parseTypedDate(text) {
+	const match = String(text ?? "").trim().match(TYPED_DATE)
+	if (!match) return null
+	const [day, month] = [Number(match[1]), Number(match[2])]
+	const year = Number(match[3].length === 2 ? `20${match[3]}` : match[3])
+	const value = new Date(year, month - 1, day)
+	return value.getFullYear() === year && value.getMonth() === month - 1 && value.getDate() === day ? value : null
 }

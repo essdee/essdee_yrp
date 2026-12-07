@@ -1,7 +1,11 @@
 import frappe
 
 from essdee_yrp.finishing_allocation import web
-from essdee_yrp.finishing_allocation.auto import allocate_time_and_action_lot, allocate_work_order_lot
+from essdee_yrp.finishing_allocation.auto import (
+	allocate_open_lots,
+	allocate_time_and_action_lot,
+	allocate_work_order_lot,
+)
 from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocation, make_unit, planned_lot
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
@@ -87,3 +91,11 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.create(self.lot)
 		allocate_work_order_lot(make_packing_work_order(self.lot, UNITS[0], includes_packing=0))
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
+
+	def test_open_lot_missed_by_the_hooks_is_backfilled_once(self):
+		self.create(self.lot)
+		make_packing_work_order(self.lot, UNITS[0])
+		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
+		self.assertEqual(allocate_open_lots().get(UNITS[0]), [self.lot])
+		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
+		self.assertIsNone(allocate_open_lots().get(UNITS[0]))

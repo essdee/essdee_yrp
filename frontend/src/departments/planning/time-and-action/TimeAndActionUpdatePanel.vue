@@ -1,7 +1,7 @@
 <template>
 	<section class="ta-update erp-workspace" aria-label="Time and Action Update">
 		<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item" :rows="rows" :selected="selected" :loading="loading" :load-error="loadError" @select="select" @retry="load" />
-		<TimeAndActionEditor v-if="selected" :key="selected" :name="selected" @dirty="setDirty" @saved="saved" @completed="completed" @reverted="reverted" @changed="emit('changed')" />
+		<TimeAndActionEditor v-if="selected" :key="selected" :name="selected" @dirty="setDirty" @saved="saved" @completed="completed" @reverted="reverted" />
 		<div v-else-if="!loading" class="erp-empty-state ta-update__empty">
 			<div><i class="pi pi-calendar-clock" /><strong>Select a Time and Action</strong><span>Pick one from the queue to update its actual dates.</span></div>
 		</div>

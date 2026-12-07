@@ -1,8 +1,8 @@
 <template>
 	<div class="ta-table" role="region" tabindex="0" aria-label="Actions">
 		<table class="erp-data-table ta-acts">
-			<colgroup><col class="ta-col-action"><col class="ta-col-planned"><col class="ta-col-rescheduled"><col class="ta-col-actual"><col class="ta-col-reason"><col class="ta-col-delay"></colgroup>
-			<thead><tr><th>Action</th><th>Planned / Freeze</th><th>Rescheduled</th><th>Actual Date</th><th>Reason</th><th class="ta-acts__right">Delay</th></tr></thead>
+			<colgroup><col class="ta-col-action"><col class="ta-col-planned"><col class="ta-col-rescheduled"><col class="ta-col-actual"><col class="ta-col-reason"><col class="ta-col-delay"><col class="ta-col-consumed"></colgroup>
+			<thead><tr><th>Action</th><th>Planned / Freeze</th><th>Rescheduled</th><th>Actual Date</th><th>Reason</th><th class="ta-acts__right">Delay</th><th class="ta-acts__right">Consumed Days</th></tr></thead>
 			<tbody>
 				<template v-for="row in rows" :key="row.action">
 					<tr :class="rowClass(row)">
@@ -36,8 +36,12 @@
 							<span v-if="delay(row)" class="ta-acts__delay" :class="`ta-acts__delay--${delay(row).tone}`">{{ delay(row).text }}</span>
 							<span v-else class="ta-subtle">—</span>
 						</td>
+						<td class="ta-acts__right ta-acts__consumed" data-label="Consumed Days">
+							<template v-if="!row.error && row.consumed_days != null">{{ row.consumed_days }}</template>
+							<span v-else class="ta-subtle">—</span>
+						</td>
 					</tr>
-					<tr v-if="row.error" class="ta-acts__error"><td colspan="6"><div role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" />{{ row.error }}</div></td></tr>
+					<tr v-if="row.error" class="ta-acts__error"><td colspan="7"><div role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" />{{ row.error }}</div></td></tr>
 				</template>
 			</tbody>
 		</table>
@@ -78,9 +82,9 @@ const delay = (row) => (row.error ? null : getDelay(row))
 
 <style scoped>
 .ta-table { position: relative; min-width: 0; max-height: max(320px, calc(100vh - 500px)); overflow: auto; border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); }
-.ta-acts { table-layout: fixed; min-width: 860px; }
+.ta-acts { table-layout: fixed; min-width: 950px; }
 .ta-col-action { width: 34%; } .ta-col-planned { width: 128px; } .ta-col-rescheduled { width: 112px; }
-.ta-col-actual { width: 178px; } .ta-col-reason { width: 18%; } .ta-col-delay { width: 112px; }
+.ta-col-actual { width: 178px; } .ta-col-reason { width: 18%; } .ta-col-delay { width: 112px; } .ta-col-consumed { width: 92px; }
 .ta-table .ta-acts.erp-data-table > thead > tr > th { position: sticky; top: 0; z-index: 2; padding: 9px 12px; color: var(--erp-text-secondary); font-size: var(--erp-font-size-min); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; background: var(--erp-report-head-bg); border-bottom: 1px solid var(--erp-border-strong); }
 .ta-table .ta-acts.erp-data-table > tbody > tr > td { padding: 9px 12px; vertical-align: middle; background: var(--ta-row-bg, transparent); border-bottom: 1px solid var(--erp-border); box-shadow: var(--ta-hover, 0 0 #0000); }
 .ta-table .ta-acts.erp-data-table > tbody > tr > td:first-child { box-shadow: var(--ta-row-mark, 0 0 #0000), var(--ta-hover, 0 0 #0000); }
@@ -118,6 +122,7 @@ const delay = (row) => (row.error ? null : getDelay(row))
 .ta-acts :deep(.p-inputtext.p-inputtext-sm) { height: 32px; }
 .ta-acts__right { text-align: right; }
 .ta-acts__delay { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.ta-acts td.ta-acts__consumed { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ta-acts__delay--late { color: var(--erp-danger); }
 .ta-acts__delay--ok { color: var(--erp-success-text); }
 .ta-table .ta-acts.erp-data-table > tbody > tr.ta-acts__error > td { padding: 0 12px 10px; }
@@ -129,7 +134,7 @@ const delay = (row) => (row.error ? null : getDelay(row))
 	.ta-table { max-height: none; overflow: visible; border: 0; border-radius: 0; }
 	.ta-acts, .ta-acts > tbody { display: block; min-width: 0; }
 	.ta-acts > colgroup, .ta-acts > thead { display: none; }
-	.ta-table .ta-acts.erp-data-table > tbody > tr { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-areas: "main main" "planned rescheduled" "actual delay" "reason reason"; gap: 8px 12px; margin-bottom: 8px; padding: 10px 12px; background: var(--ta-row-bg, var(--erp-surface)); border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); box-shadow: var(--ta-row-mark, 0 0 #0000); }
+	.ta-table .ta-acts.erp-data-table > tbody > tr { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-areas: "main main" "planned rescheduled" "actual delay" "consumed consumed" "reason reason"; gap: 8px 12px; margin-bottom: 8px; padding: 10px 12px; background: var(--ta-row-bg, var(--erp-surface)); border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); box-shadow: var(--ta-row-mark, 0 0 #0000); }
 	.ta-table .ta-acts.erp-data-table > tbody > tr > td, .ta-table .ta-acts.erp-data-table > tbody > tr > td:first-child { display: block; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }
 	.ta-table .ta-acts.erp-data-table > tbody > tr.has-error { margin-bottom: 0; border-bottom: 0; border-radius: var(--erp-radius-md) var(--erp-radius-md) 0 0; }
 	.ta-table .ta-acts.erp-data-table > tbody > tr.ta-acts__error { display: block; margin: 0 0 8px; padding: 0 12px 10px; border-top: 0; border-radius: 0 0 var(--erp-radius-md) var(--erp-radius-md); }
@@ -148,6 +153,7 @@ const delay = (row) => (row.error ? null : getDelay(row))
 	.ta-acts td.ta-acts__actual { grid-area: actual; }
 	.ta-acts td.ta-acts__delaycell { grid-area: delay; align-self: start; text-align: left; }
 	.ta-acts td.ta-acts__reason { grid-area: reason; }
+	.ta-acts td.ta-acts__consumed { grid-area: consumed; text-align: left; }
 	.ta-acts__sub :deep(.p-button) { width: 40px; height: 40px; }
 	.ta-acts__actual :deep(.p-datepicker-input) { height: 40px; font-size: 16px; }
 	.ta-acts__actual :deep(.p-datepicker-dropdown) { width: 40px; height: 40px; }

@@ -45,7 +45,7 @@
 					<div class="work-order-editor__fields">
 						<LinkField :model-value="form.supplier" :label="fieldLabel('supplier', 'Supplier')" doctype="Supplier" :required="isRequired('supplier')" show-clear :disabled="busy || isReadOnly('supplier')" @update:model-value="changeSupplier" />
 						<LinkField v-model="form.supplier_address" :label="fieldLabel('supplier_address', 'Supplier address')" doctype="Address" :required="isRequired('supplier_address')" :search-handler="searchSupplierAddresses" show-clear :disabled="busy || isReadOnly('supplier_address') || !form.supplier" @update:model-value="markDirty" />
-						<LinkField :model-value="form.delivery_location" :label="fieldLabel('delivery_location', 'Delivery location')" doctype="Supplier" :required="isRequired('delivery_location')" show-clear :disabled="busy || isReadOnly('delivery_location')" @update:model-value="changeDeliveryLocation" />
+						<LinkField :model-value="form.delivery_location" :value-label="form.delivery_location_name" :label="fieldLabel('delivery_location', 'Delivery location')" doctype="Supplier" :required="isRequired('delivery_location')" show-clear :disabled="busy || isReadOnly('delivery_location')" @update:model-value="changeDeliveryLocation" />
 						<LinkField v-model="form.delivery_address" :label="fieldLabel('delivery_address', 'Delivery address')" doctype="Address" :required="isRequired('delivery_address')" :search-handler="searchDeliveryAddresses" show-clear :disabled="busy || isReadOnly('delivery_address') || !form.delivery_location" @update:model-value="markDirty" />
 					</div>
 				</section>
@@ -134,7 +134,7 @@ import WorkOrderItemMatrix from "./WorkOrderItemMatrix.vue"
 import StockItemComposer from "../../components/stock/StockItemComposer.vue"
 import { FOLDING_ROW_EDITOR, isFoldingContext, workOrderRequiredFields } from "./workOrderFolding.js"
 import { applyPlannedEndDate } from "./workOrderDates.js"
-import { changeWorkOrderParty } from "./workOrderAddresses.js"
+import { changeWorkOrderParty, prefillProcessDeliveryLocation } from "./workOrderAddresses.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 
 const props = defineProps({ name: { type: String, default: "" }, source: { type: Object, default: () => ({}) }, newDefaults: { type: Object, default: () => ({}) } })
@@ -327,6 +327,7 @@ async function applySourceChange(fieldname, value) {
 			form.production_detail = (context.options || []).find((option) => option.item === item)?.production_detail || ""
 		}
 		clearCalculatedRows(); markDirty(); sourceRevision.value += 1
+		if (fieldname === "process_name") await prefillProcessDeliveryLocation(form, value, changeDeliveryLocation)
 	} catch (reason) { error.value = reason?.message || "Unable to validate this Work Order source."; sourceRevision.value += 1 }
 	finally { saving.value = ""; await applyNextSourceChange() }
 }

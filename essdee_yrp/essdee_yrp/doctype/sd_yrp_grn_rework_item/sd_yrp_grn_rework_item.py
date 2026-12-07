@@ -64,7 +64,7 @@ def sync_grn_rework(doc, method=None):
 	if not accepted or not rejected:
 		frappe.throw(_("Configure default Accepted and Rejected Received Types in YRP Stock Settings."))
 
-	groups = {}
+	rework_rows = []
 	for row in doc.get("items") or []:
 		quantity = flt(row.get("quantity"))
 		received_type = row.get("received_type") or accepted
@@ -72,10 +72,10 @@ def sync_grn_rework(doc, method=None):
 			continue
 		if frappe.db.exists("SD YRP GRN Rework Item Detail", {"source_grn_item": row.name}):
 			continue
-		groups.setdefault(row.get("row_index") or row.name, []).append(row)
+		rework_rows.append(row)
 
 	created = []
-	for rows in groups.values():
+	for rows in group_logical_rows(doc.get("lot"), rework_rows):
 		rework = frappe.new_doc("SD YRP GRN Rework Item")
 		rework.update(
 			{
@@ -105,6 +105,42 @@ def sync_grn_rework(doc, method=None):
 		rework.insert(ignore_permissions=True)
 		created.append(rework.name)
 	return created
+
+
+def group_logical_rows(lot, rows):
+	"""Group GRN rows by colour (and set part) so every mistake type of one colour shares a Rework Item.
+
+	YRP GRNs give each Received Type its own row_index, so row_index alone splits one colour row.
+	"""
+	ipd_fields = _lot_ipd_fields(lot) if lot else None
+	groups = {}
+	for row in rows:
+		if ipd_fields:
+			key = get_colour_key(get_variant_attr_details(row.item_variant), ipd_fields)
+		else:
+			key = row.get("row_index") or row.name
+		buckets = groups.setdefault(key, [])
+		bucket = next((bucket for bucket in buckets if not _has_variant_row(bucket, row)), None)
+		if bucket is None:
+			bucket = []
+			buckets.append(bucket)
+		bucket.append(row)
+	return [bucket for buckets in groups.values() for bucket in buckets]
+
+
+def _has_variant_row(rows, row):
+	return any(
+		(other.item_variant, other.get("received_type")) == (row.item_variant, row.get("received_type"))
+		for other in rows
+	)
+
+
+def get_colour_key(attrs, ipd_fields):
+	pack_attr, _primary_attr, is_set_item, set_attr = ipd_fields
+	parts = [attrs.get(pack_attr, "")]
+	if is_set_item:
+		parts.append(attrs.get(set_attr, ""))
+	return "-".join(str(value or "") for value in parts)
 
 
 @frappe.whitelist()
@@ -154,20 +190,14 @@ def get_rework_items(
 	grn_number=None,
 	show_reworked=0,
 	received_type=None,
+	from_date=None,
+	to_date=None,
 ):
+	"""Rework report rows; with `grn_number` (the GRN prints) also returns the first series."""
 	permissions = _page_permissions()
 	if not permissions["can_read"]:
 		frappe.throw(_("Not permitted to read GRN Rework Items."), frappe.PermissionError)
 
-	filters = {}
-	if lot:
-		filters["lot"] = lot
-	if item:
-		filters["item"] = item
-	if grn_number:
-		filters["grn_number"] = grn_number
-
-	show_reworked = cint(show_reworked)
 	data = {
 		"report_detail": {},
 		"types": [],
@@ -179,82 +209,149 @@ def get_rework_items(
 		"total_reworked_detail": {},
 		"permissions": permissions,
 	}
+	filters = get_rework_filters(lot, item, grn_number, from_date, to_date)
+	sources = get_rework_sources(filters) if filters is not None else []
+	options = frappe._dict(colour=colour, received_type=received_type, show_reworked=cint(show_reworked))
 	ipd_fields_by_lot = {}
-	for doc in get_rework_sources(filters):
-		name = doc.name
+	details = []
+	for doc in sources:
 		if doc.lot not in ipd_fields_by_lot:
 			ipd_fields_by_lot[doc.lot] = _lot_ipd_fields(doc.lot)
 		if not ipd_fields_by_lot[doc.lot]:
 			continue
-		pack_attr, primary_attr, is_set_item, set_attr = ipd_fields_by_lot[doc.lot]
-		detail = {
-			"grn_number": doc.grn_number,
-			"date": doc.creation,
-			"lot": doc.lot,
-			"item": doc.item,
-			"warehouse": doc.warehouse,
-			"rework_detail": {},
-			"size": primary_attr,
-			"types": {},
-			"total": 0,
-			"rejection_detail": {},
-			"total_rejection": 0,
-			"reworked_detail": {},
-			"total_reworked": 0,
-		}
-		for row in doc.get("grn_rework_item_details") or []:
-			if bool(row.completed or doc.completed) != bool(show_reworked):
-				continue
-			if received_type and row.received_type != received_type:
-				continue
-			attrs = get_variant_attr_details(row.item_variant)
-			if colour and colour.lower() not in str(attrs.get(pack_attr, "")).lower():
-				continue
-			key_parts = [row.received_type, attrs.get(pack_attr, "")]
-			if is_set_item:
-				key_parts.append(attrs.get(set_attr, ""))
-			key = "-".join(str(value or "") for value in key_parts)
-			qty = flt(row.quantity) if show_reworked else flt(row.quantity) - flt(row.reworked)
-			detail["rework_detail"].setdefault(key, {"changed": 0, "items": []})
-			detail["rework_detail"][key]["items"].append(
-				{
-					primary_attr: attrs.get(primary_attr, ""),
-					"rework_qty": qty,
-					"reworked_qty": flt(row.reworked),
-					"rejected": flt(row.rejection),
-					"saved_rejected": flt(row.rejection),
-					"rework": 0,
-					"set_combination": _json(row.set_combination),
-					"row_name": row.name,
-					"variant": row.item_variant,
-					"received_type": row.received_type,
-					"uom": row.uom,
-				}
-			)
-			if row.received_type not in data["types"]:
-				data["types"].append(row.received_type)
-			data["total_detail"][row.received_type] = data["total_detail"].get(row.received_type, 0) + qty
-			data["total_rejection_detail"][row.received_type] = data["total_rejection_detail"].get(
-				row.received_type, 0
-			) + flt(row.rejection)
-			data["total_sum"] += qty
-			data["total_rejection"] += flt(row.rejection)
-			detail["types"][row.received_type] = detail["types"].get(row.received_type, 0) + qty
-			detail["rejection_detail"][row.received_type] = detail["rejection_detail"].get(
-				row.received_type, 0
-			) + flt(row.rejection)
-			detail["total"] += qty
-			detail["total_rejection"] += flt(row.rejection)
-			add_reworked(data, detail, row)
-		for group in detail["rework_detail"].values():
-			sizes = order_item_sizes(doc.item, [row.get(primary_attr) for row in group["items"]])
-			group["items"].sort(key=lambda row: sizes.index(row.get(primary_attr)))
+		detail = get_source_detail(data, doc, ipd_fields_by_lot[doc.lot], options)
 		if detail["rework_detail"]:
-			data["report_detail"][name] = detail
+			details.append((doc.name, detail))
+	data["report_detail"] = merge_logical_rows(details)
 
 	if grn_number:
 		return data, next(iter(data["report_detail"]), None)
 	return data
+
+
+def get_rework_filters(lot, item, grn_number, from_date, to_date):
+	"""Rework Item filters; None when the GRN date range matches no GRN."""
+	filters = [
+		[fieldname, "=", value]
+		for fieldname, value in (("lot", lot), ("item", item), ("grn_number", grn_number))
+		if value
+	]
+	if from_date or to_date:
+		date_filter = (
+			["between", [from_date, to_date]]
+			if from_date and to_date
+			else [">=" if from_date else "<=", from_date or to_date]
+		)
+		grns = frappe.get_all("YRP Goods Received Note", filters={"posting_date": date_filter}, pluck="name")
+		if not grns:
+			return None
+		filters.append(["grn_number", "in", grns])
+	return filters
+
+
+def get_source_detail(data, doc, ipd_fields, options):
+	"""One Rework Item's report row; adds its quantities to the report totals."""
+	pack_attr, primary_attr, _is_set_item, _set_attr = ipd_fields
+	detail = {
+		"grn_number": doc.grn_number,
+		"date": doc.creation,
+		"lot": doc.lot,
+		"item": doc.item,
+		"warehouse": doc.warehouse,
+		"rework_detail": {},
+		"size": primary_attr,
+		"types": {},
+		"total": 0,
+		"rejection_detail": {},
+		"total_rejection": 0,
+		"reworked_detail": {},
+		"total_reworked": 0,
+	}
+	for row in doc.get("grn_rework_item_details") or []:
+		if bool(row.completed or doc.completed) != bool(options.show_reworked):
+			continue
+		if options.received_type and row.received_type != options.received_type:
+			continue
+		attrs = get_variant_attr_details(row.item_variant)
+		if options.colour and options.colour.lower() not in str(attrs.get(pack_attr, "")).lower():
+			continue
+		key = f"{row.received_type}-{get_colour_key(attrs, ipd_fields)}"
+		qty = flt(row.quantity) if options.show_reworked else flt(row.quantity) - flt(row.reworked)
+		detail["rework_detail"].setdefault(key, {"changed": 0, "items": []})
+		detail["rework_detail"][key]["items"].append(
+			{
+				primary_attr: attrs.get(primary_attr, ""),
+				"rework_qty": qty,
+				"reworked_qty": flt(row.reworked),
+				"rejected": flt(row.rejection),
+				"saved_rejected": flt(row.rejection),
+				"rework": 0,
+				"set_combination": _json(row.set_combination),
+				"row_name": row.name,
+				"variant": row.item_variant,
+				"received_type": row.received_type,
+				"uom": row.uom,
+			}
+		)
+		if row.received_type not in data["types"]:
+			data["types"].append(row.received_type)
+		add_quantity(data, detail, row, qty)
+		add_reworked(data, detail, row)
+	for group in detail["rework_detail"].values():
+		sizes = order_item_sizes(doc.item, [row.get(primary_attr) for row in group["items"]])
+		group["items"].sort(key=lambda row: sizes.index(row.get(primary_attr)))
+	return detail
+
+
+def add_quantity(data, detail, row, qty):
+	rejection = flt(row.rejection)
+	for totals, rejections in (
+		(data["total_detail"], data["total_rejection_detail"]),
+		(detail["types"], detail["rejection_detail"]),
+	):
+		totals[row.received_type] = totals.get(row.received_type, 0) + qty
+		rejections[row.received_type] = rejections.get(row.received_type, 0) + rejection
+	data["total_sum"] += qty
+	data["total_rejection"] += rejection
+	detail["total"] += qty
+	detail["total_rejection"] += rejection
+
+
+def merge_logical_rows(details):
+	"""One row per GRN colour: Rework Items split by mistake type merge under their lowest series."""
+	groups = {}
+	for name, detail in details:
+		groups.setdefault(logical_row_key(detail), []).append((name, detail))
+	order = {name: index for index, (name, _detail) in enumerate(details)}
+	report_detail = {}
+	for members in groups.values():
+		rows = []
+		for name, detail in sorted(members):
+			# A repeated mistake-colour key stays a separate row: clearing acts on one Rework Item.
+			keys = detail["rework_detail"].keys()
+			target = next((row for row in rows if not row["rework_detail"].keys() & keys), None)
+			if target is None:
+				rows.append(detail)
+				report_detail[name] = detail
+			else:
+				merge_detail(target, detail)
+	return dict(sorted(report_detail.items(), key=lambda row: order[row[0]]))
+
+
+def logical_row_key(detail):
+	colours = {
+		key[len(group["items"][0]["received_type"]) + 1 :] for key, group in detail["rework_detail"].items()
+	}
+	return detail["grn_number"], detail["warehouse"], tuple(sorted(colours))
+
+
+def merge_detail(target, source):
+	target["rework_detail"].update(source["rework_detail"])
+	for fieldname in ("types", "rejection_detail", "reworked_detail"):
+		for received_type, qty in source[fieldname].items():
+			target[fieldname][received_type] = target[fieldname].get(received_type, 0) + qty
+	for fieldname in ("total", "total_rejection", "total_reworked"):
+		target[fieldname] += source[fieldname]
 
 
 def get_rework_sources(filters, order_by="creation desc"):

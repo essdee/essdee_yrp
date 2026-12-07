@@ -20,7 +20,7 @@ const canReadCuttingPlan = node => node.props.canReadCuttingPlan ?? node.props["
 const flush = async () => { for (let index = 0; index < 5; index += 1) await Vue.nextTick() }
 const lotCutCapability = { label: "Lot Cut Quantity", can_read: true, can_report: true, can_read_cutting_plan: true }
 
-test("Lot Cut Quantity offers Copy Report", async () => {
+test("Lot Cut Quantity offers Copy Report and Print", async () => {
 	const shellProps = []
 	const component = loadComponent(new URL("../src/components/reports/LotCutQuantityReport.vue", import.meta.url).pathname, {
 		"../../composables/useReportQueryPrefill.js": { useReportQueryPrefill() {} },
@@ -29,7 +29,7 @@ test("Lot Cut Quantity offers Copy Report", async () => {
 		"../../departments/cutting/cuttingCompletedReport.js": { normaliseCompletedGroups: () => [] },
 		"../../departments/cutting/reports/AsyncLinkMultiSelect.vue": () => null,
 		"./ReportShell.vue": Vue.defineComponent({
-			props: { copyable: { type: Boolean, default: false } },
+			props: { copyable: { type: Boolean, default: false }, printable: { type: Boolean, default: false } },
 			setup: props => { shellProps.push(props); return () => null },
 		}),
 		"./reportUtils.js": { errorMessage: (_error, fallback) => fallback, number: String },
@@ -37,6 +37,7 @@ test("Lot Cut Quantity offers Copy Report", async () => {
 	const root = mountComponent(component, {})
 	try {
 		assert.equal(shellProps[0].copyable, true)
+		assert.equal(shellProps[0].printable, true)
 	} finally { root.__vue_app__.unmount() }
 })
 

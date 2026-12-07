@@ -113,7 +113,7 @@ function mountShell(props, copy = async () => {}) {
 	})
 	const shell = loadComponent(resolve(import.meta.dirname, "../src/components/reports/ReportShell.vue"), {
 		"primevue/button": props => Vue.h("button", props), "primevue/message": () => null, "primevue/skeleton": () => null,
-		"./copyElementAsImage.js": { copyElementAsImage: copy, copyPendingImage: () => false },
+		"./copyElementAsImage.js": { copyElementAsImage: copy, copyPendingImage: () => false }, "./printElement.js": { printElement: async () => {} },
 		"../../composables/useCopyFeedback.js": { useCopyFeedback: options => useCopyFeedback({ ...options, toast: { add() {} } }) },
 		"../../composables/useIncrementalRows.js": incrementalRows,
 		"./ReportActions.vue": props => Vue.h("menu", props), "./ReportExportButton.vue": ExportStub,

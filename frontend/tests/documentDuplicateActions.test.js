@@ -129,3 +129,38 @@ test("Debit Duplicate opens an unsaved New Debit form with only the request fiel
 	form.onSaved({ name: "DEBIT-2" })
 	assert.deepEqual(copy.pushes, ["/accounts/debits/DEBIT-2"])
 })
+
+test("Action Master Duplicate opens a New Action Master prefilled with the source's header and steps", async () => {
+	const actionMaster = await import("../src/departments/planning/action-master/actionMaster.js")
+	const loads = []
+	const source = {
+		name: "Master-0001", docstatus: 1, description: "Knits", min_qty: 0, max_qty: 500,
+		details: [{ action: "FABRIC", lead_time: 3, department: "Purchase" }, { action: "CUTTING", lead_time: 2, department: "Cutting" }],
+		action_master_dependent_details: [{ action: "CUTTING", dependent_action: "FABRIC" }],
+	}
+	const mount = (route, documentName = "") => {
+		const nav = router(Vue.reactive({ params: {}, fullPath: "/planning", ...route }))
+		const root = mountComponent(page("planning/action-master/ActionMasterPage", {
+			"vue-router": nav.module,
+			"./actionMaster.js": actionMaster,
+			"../../../api/frappe.js": { getMeta: async () => [{ name: "SD YRP Action Master", fields: [{ fieldname: "description", fieldtype: "Data", label: "Description" }] }], getDoc: async () => source },
+			"../../../utils/linkTarget.js": { canCreateDoctype: () => true },
+			"../../../composables/useDocumentPermissions.js": { useDocumentPermissions: () => Vue.ref({ write: 1 }) },
+			"../../../composables/useDuplicateAction.js": { ...duplicate, loadDuplicateValues: async (doctype, nav) => { loads.push([doctype, nav.query.duplicate_from]); const { name, docstatus, ...values } = source; return { doctype, docstatus: 0, ...values } } },
+			"../../../components/documents/DocumentActionStrip.vue": (props) => Vue.h("action-strip", props),
+		}), { kind: "master", documentName })
+		return { root, pushes: nav.pushes }
+	}
+	const view = mount({ query: {} }, "Master-0001")
+	await tick(); await tick()
+	const action = findNodes(view.root, (node) => node.type === "action-strip")[0].props.actions.find((item) => item.key === "duplicate")
+	await action.command()
+	assert.deepEqual(view.pushes, [{ name: actionMaster.ACTION_MASTER_KINDS.master.routes.new, query: { duplicate_from: "Master-0001" } }])
+	const copy = mount({ query: { duplicate_from: "Master-0001" } })
+	await tick(); await tick()
+	assert.deepEqual(loads, [["SD YRP Action Master", "Master-0001"]])
+	const steps = findNodes(copy.root, (node) => node.type === "ActionMasterSteps.vue")[0].props.steps
+	assert.deepEqual(steps.map(({ action, lead_time, dependent_action }) => [action, lead_time, dependent_action]), [["FABRIC", 3, []], ["CUTTING", 2, ["FABRIC"]]])
+	const description = findNodes(copy.root, (node) => node.type === "FormField.vue")[0].props
+	assert.equal(description["model-value"] ?? description.modelValue, "Knits")
+})

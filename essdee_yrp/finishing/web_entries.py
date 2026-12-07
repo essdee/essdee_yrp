@@ -158,7 +158,7 @@ def create_grn(doc, values):
 
 
 def dispatch_box(doc, values):
-	require(values, *DISPATCH_LOCATION_FIELDS, "goods_value", "vehicle_no")
+	require(values, *DISPATCH_LOCATION_FIELDS, "goods_value", "vehicle_no", "actual_date")
 	dispatch = {
 		size: {"cur_dispatch": value} for size, value in size_quantities(doc, values, _("Dispatch")).items()
 	}
@@ -170,6 +170,7 @@ def dispatch_box(doc, values):
 		**{field: values[field] for field in DISPATCH_LOCATION_FIELDS},
 		goods_value=flt(values["goods_value"]),
 		vehicle_no=values["vehicle_no"],
+		actual_date=values["actual_date"],
 		colour_details=values.get("colour_details") or None,
 		packing_batch_dispatches=values.get("packing_batch_dispatches") or None,
 	)
@@ -239,10 +240,13 @@ def apply_lot_transfer_cell(values, colour, size, cell):
 
 def lot_transfer(doc, values):
 	transfers = values.get("transfers") or []
-	if not isinstance(transfers, list):
+	accessories = values.get("accessories") or []
+	if not isinstance(transfers, list) or not isinstance(accessories, list):
 		frappe.throw(_("Transfers must be a list."))
 	rows = lot_transfer_rows(doc, transfers)
-	name = old_lot.create_lot_transfer(rows, doc.item, doc.production_detail, doc.lot, doc.name)
+	name = old_lot.create_lot_transfer(
+		rows, doc.item, doc.production_detail, doc.lot, doc.name, accessories=accessories
+	)
 	return document("SD YRP Lot Transfer", name)
 
 

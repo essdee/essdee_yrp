@@ -10,10 +10,15 @@ from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_s
 from essdee_yrp.planning.dashboard_workspace import has_dashboard_access
 from essdee_yrp.sewing.fi_dates import is_production_planner
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION, get_time_and_action
-from essdee_yrp.time_and_action.derived import apply_schedule
+from essdee_yrp.time_and_action.derived import apply_schedule, get_dependencies
 from essdee_yrp.time_and_action.holidays import get_company_holidays
-from essdee_yrp.time_and_action.rules import ActualDateState, validate_actual_dates
-from essdee_yrp.time_and_action.schedule import get_performance, get_working_day_diff
+from essdee_yrp.time_and_action.rules import ActualDateState, format_date, validate_actual_dates
+from essdee_yrp.time_and_action.schedule import (
+	ScheduleRow,
+	build_schedule,
+	get_performance,
+	get_working_day_diff,
+)
 from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
 
 ROW_FIELDS = (
@@ -112,6 +117,7 @@ def apply_changes(doc, changes) -> None:
 def serialize(doc) -> dict:
 	holidays = get_company_holidays()
 	state = ActualDateState(doc)
+	consumed_days = get_consumed_days(doc, state, holidays)
 	last = doc.details[-1]
 	processes = dict(
 		frappe.get_all(
@@ -136,7 +142,11 @@ def serialize(doc) -> dict:
 		"performance": get_performance(cint(doc.delay)),
 		"end_date_delay": getdate(doc.end_date) > getdate(last.date),
 		"rows": [
-			{**serialize_row(row, state, holidays), "process_name": processes.get(row.action)}
+			{
+				**serialize_row(row, state, holidays),
+				"process_name": processes.get(row.action),
+				"consumed_days": consumed_days[row.action],
+			}
 			for row in doc.details
 		],
 		"revisions": get_revisions(doc),
@@ -153,6 +163,23 @@ def serialize_row(row, state: ActualDateState, holidays) -> dict:
 		get_working_day_diff(row.date, row.actual_date, holidays) if row.actual_date else 0
 	)
 	return value
+
+
+def get_consumed_days(doc, state: ActualDateState, holidays) -> dict[str, int | None]:
+	"""Working days from each action's start to its actual date.
+
+	Start: the latest actual date of its dependencies, else the previous action's actual date, else Start Date.
+	"""
+	consumed = {}
+	previous = getdate(doc.start_date)
+	for row in doc.details:
+		depends_on = state.dependencies.get(row.action)
+		starts = [state.actual.get(name) for name in depends_on] if depends_on else [previous]
+		actual = state.actual[row.action]
+		ready = actual and all(starts)
+		consumed[row.action] = get_working_day_diff(actual, max(starts), holidays) if ready else None
+		previous = actual
+	return consumed
 
 
 def get_revisions(doc) -> dict[str, list]:
@@ -177,8 +204,43 @@ def get_user_context(doc) -> dict:
 		"can_split": can_split(doc),
 		"can_edit_suppliers": doc.status == "In Progress" and bool(doc.has_permission("write")),
 		"can_update_dates": doc.status == "In Progress" and bool(doc.has_permission("write")),
+		"can_update_start_date": can_update_start_date(doc),
 		"can_view_lot_detail": has_dashboard_access(),
 	}
+
+
+def can_update_start_date(doc) -> bool:
+	"""Start Date can change until the first actual date is entered."""
+	return (
+		doc.status == "In Progress"
+		and not any(row.actual_date for row in doc.details)
+		and bool(doc.has_permission("write"))
+	)
+
+
+@frappe.whitelist()
+def update_start_date(time_and_action: str, start_date: str) -> None:
+	"""Move Start Date and re-plan every action from it, as on creation."""
+	doc = frappe.get_doc(TIME_AND_ACTION, time_and_action)
+	doc.check_permission("write")
+	if not can_update_start_date(doc):
+		frappe.throw(
+			_("Start Date of {0} can be changed only before any actual date is entered.").format(doc.name)
+		)
+	before = doc.start_date
+	frappe.db.set_value(TIME_AND_ACTION, doc.name, "start_date", getdate(start_date))
+	doc.reload()
+	rows = [ScheduleRow(row.action, row.lead_time) for row in doc.details]
+	schedule = build_schedule(rows, get_dependencies(doc), doc.start_date, get_company_holidays())
+	for row in doc.details:
+		day = schedule[row.action]
+		row.update(
+			{"date": day, "planned_start_date": day, "rescheduled_date": day, "rescheduled_start_date": day}
+		)
+	doc.save()
+	doc.add_comment(
+		"Info", _("Start Date changed {0} → {1}.").format(format_date(before), format_date(doc.start_date))
+	)
 
 
 def can_split(doc) -> bool:

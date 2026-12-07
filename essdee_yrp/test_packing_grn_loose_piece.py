@@ -147,7 +147,7 @@ class TestLoosePieceStockGate(TestCase):
 			patch.object(packing_grn, "get_loose_piece_stock_variant", return_value="VEST-Loose Piece-M"),
 			patch("yrp.stock.utils.get_stock_balance", return_value=(balance, 21.5)) as stock,
 		):
-			packing_grn.validate_loose_piece_stock(grn, work_order(), garments)
+			self.lines = packing_grn.get_loose_piece_shortages(grn, work_order(), garments)
 		return stock
 
 	@staticmethod
@@ -170,14 +170,13 @@ class TestLoosePieceStockGate(TestCase):
 		self.assertEqual(stock.call_args.kwargs["lot"], "C0426-35/2")
 		self.assertEqual(stock.call_args.kwargs["received_type"], "Accepted")
 
-	def test_short_loose_piece_stock_is_blocked(self):
-		with self.assertRaises(frappe.ValidationError) as raised:
-			self._validate(self._garments([300, 386, 154, 66, 0, 439, 155]), 906)
+	def test_short_loose_piece_stock_is_reported(self):
+		self._validate(self._garments([300, 386, 154, 66, 0, 439, 155]), 906)
 
-		message = str(raised.exception)
-		self.assertIn("VEST-Loose Piece-M - Need: 1500, Stock: 906, Short: 594", message)
+		self.assertEqual(self.lines, ["VEST-Loose Piece-M - Need: 1500, Stock: 906, Short: 594"])
 
 	def test_draft_preview_skips_the_gate(self):
 		stock = self._validate(self._garments([1500, 0, 0, 0, 0, 0, 0]), 0, {"skip_input_stock_check": 1})
 
 		stock.assert_not_called()
+		self.assertEqual(self.lines, [])

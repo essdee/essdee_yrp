@@ -26,6 +26,37 @@ class TestGRNReworkItem(IntegrationTestCase):
 			grn_rework_item.sync_grn_rework(grn)
 		return rework.update.call_args.args[0]["warehouse"]
 
+	def test_mistake_types_of_one_colour_share_a_rework_item(self):
+		def row(name, row_index, received_type, colour, size):
+			return frappe._dict(
+				name=name,
+				quantity=1,
+				received_type=received_type,
+				row_index=row_index,
+				item_variant=f"{colour}-{size}",
+			)
+
+		rows = [
+			row("R1", "cutting-0001", "Adas", "Black", "45"),
+			row("R2", "cutting-0001", "Adas", "Black", "55"),
+			row("R3", "cutting-0002", "Oil Mark", "Black", "45"),
+			row("R4", "cutting-0003", "Printing Mistake", "Black", "75"),
+			row("R5", "cutting-0004", "Adas", "Blue", "45"),
+			row("R6", "cutting-0005", "Adas", "Black", "45"),
+		]
+		with (
+			patch.object(grn_rework_item, "_lot_ipd_fields", return_value=("Colour", "Size", 0, None)),
+			patch.object(
+				grn_rework_item,
+				"get_variant_attr_details",
+				side_effect=lambda variant: dict(zip(("Colour", "Size"), variant.split("-"), strict=True)),
+			),
+		):
+			groups = grn_rework_item.group_logical_rows("LOT-1", rows)
+		self.assertEqual(
+			[[row.name for row in group] for group in groups], [["R1", "R2", "R3", "R4"], ["R6"], ["R5"]]
+		)
+
 	def test_rework_item_uses_delivery_location_warehouse(self):
 		cases = {
 			"company to company": {"is_internal_unit": 1},

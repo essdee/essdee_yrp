@@ -128,7 +128,7 @@ test("every document page passes its doctype and name to the More menu", async (
 		"finishing/FinishingPlan.vue": 'doctype="SD YRP Finishing Plan" :docname="record.name || \'\'"',
 		"finishing/FinishingDispatch.vue": 'doctype="SD YRP Finishing Plan Dispatch" :docname="record.name || \'\'"',
 		"CuttingBulkLaySheet.vue": 'doctype="SD YRP Cutting Bulk Lay Sheets" :docname="record.name || \'\'"',
-		"planning/action-master/ActionMasterPage.vue": ':doctype="doctype" :docname="doc.name || \'\'"',
+		"planning/action-master/ActionMasterPage.vue": ':actions="duplicateActions" :doctype="doctype" :docname="doc.name || \'\'"',
 	}
 	for (const [path, binding] of Object.entries(headers)) {
 		const source = readFileSync(resolve(`frontend/src/departments/${path}`), "utf8")

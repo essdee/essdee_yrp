@@ -50,6 +50,10 @@ export function completeTimeAndAction(timeAndAction) {
 	return callMethod(`${UPDATE}.complete_time_and_action`, { time_and_action: timeAndAction })
 }
 
+export function updateStartDate(timeAndAction, startDate) {
+	return callMethod(`${UPDATE}.update_start_date`, { time_and_action: timeAndAction, start_date: startDate })
+}
+
 export function reviseDates(timeAndAction, reason) {
 	return callMethod(`${UPDATE}.revise_dates`, { time_and_action: timeAndAction, reason })
 }

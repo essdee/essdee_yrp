@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.utils import getdate
@@ -18,7 +19,11 @@ from essdee_yrp.time_and_action.testing import (
 	use_company_holidays,
 )
 from essdee_yrp.time_and_action.update import update_actual_dates
-from essdee_yrp.time_and_action.work_order_dates import is_threshold_met
+from essdee_yrp.time_and_action.work_order_dates import (
+	apply_goods_received_note,
+	get_receipt_threshold_date,
+	is_threshold_met,
+)
 
 TIME_AND_ACTION = "SD YRP Time and Action"
 PROCESSES = {
@@ -130,6 +135,53 @@ class TestAutoActualDate(TimeAndActionTestCase):
 		self.assertEqual(set_auto_actual_date(self.lot, ["Printing"], "2026-11-03"), [])
 
 
+class TestGoodsReceivedNoteCancel(TimeAndActionTestCase):
+	"""Cancelling a GRN clears the auto dates it contributed to and recomputes them from the rest."""
+
+	rows = TestAutoActualDate.rows
+
+	def setUp(self):
+		TestAutoActualDate.setUp(self)
+		frappe.db.set_single_value("SD YRP MRP Settings", "ta_actual_date_percentage", 90)
+		save_actuals(self.name, {"TA-TEST-YARN": "2026-11-04"})
+		set_auto_actual_date(self.lot, ["Knitting"], "2026-11-20")
+
+	def cancel(self, posting_date, remaining_date):
+		work_order = frappe._dict(lot=self.lot, process_name="Knitting", production_detail=None)
+		module = "essdee_yrp.time_and_action.work_order_dates"
+		with (
+			patch(f"{module}.get_work_order", return_value=work_order),
+			patch(f"{module}.get_threshold_date", return_value=remaining_date and getdate(remaining_date)),
+		):
+			apply_goods_received_note(frappe._dict(posting_date=posting_date), cancelled=True)
+		return self.rows()["TA-TEST-KNIT"]
+
+	def test_cancel_recomputes_from_the_remaining_grns(self):
+		knit = self.cancel("2026-11-20", "2026-11-25")
+		self.assertEqual(getdate(knit.actual_date), getdate("2026-11-25"))
+		self.assertEqual(knit.auto_actual_date, 1)
+
+	def test_cancel_clears_when_the_rest_stay_below_the_threshold(self):
+		knit = self.cancel("2026-11-18", None)
+		self.assertIsNone(knit.actual_date)
+		self.assertEqual(knit.auto_actual_date, 0)
+
+	def test_cancel_still_at_threshold_moves_to_the_remaining_crossing(self):
+		self.assertEqual(getdate(self.cancel("2026-11-20", "2026-11-19").actual_date), getdate("2026-11-19"))
+
+	def test_cancelling_a_later_grn_keeps_the_date(self):
+		self.assertEqual(getdate(self.cancel("2026-11-22", None).actual_date), getdate("2026-11-20"))
+
+	def test_cancel_never_clears_a_manual_date(self):
+		modified = str(frappe.db.get_value(TIME_AND_ACTION, self.name, "modified"))
+		update_actual_dates(
+			self.name, [{"action": "TA-TEST-KNIT", "actual_date": "2026-11-21", "reason": "Late"}], modified
+		)
+		knit = self.cancel("2026-11-01", None)
+		self.assertEqual(getdate(knit.actual_date), getdate("2026-11-21"))
+		self.assertEqual(knit.auto_actual_date, 0)
+
+
 class TestProcessNames(TimeAndActionTestCase):
 	def test_plain_process_is_itself(self):
 		self.assertEqual(get_process_names("Knitting"), ["Knitting"])
@@ -182,3 +234,28 @@ class TestThreshold(TimeAndActionTestCase):
 	def test_rows_without_cut_qty_are_ignored(self):
 		self.assertTrue(is_threshold_met([cut("RED-M", 10), cut("RED-L", 0)], [made("RED-M", 10, 10)], 90))
 		self.assertFalse(is_threshold_met([cut("RED-L", 0)], [], 90))
+
+
+def receipt(variant, qty, date):
+	return {"item_variant": variant, "set_combination": None, "received_qty": qty, "date": date}
+
+
+class TestReceiptThresholdDate(TimeAndActionTestCase):
+	def test_first_grn_reaching_the_threshold_with_todays_delivered(self):
+		cut_rows = [cut("RED-M", 100), cut("RED-L", 50)]
+		calculated_rows = [made("RED-M", 100, 0), made("RED-L", 50, 0)]
+		receipts = [
+			receipt("RED-M", 60, "2026-11-01"),
+			receipt("RED-L", 45, "2026-11-02"),
+			receipt("RED-M", 30, "2026-11-03"),
+			receipt("RED-M", 10, "2026-11-04"),
+		]
+		date = get_receipt_threshold_date(cut_rows, calculated_rows, receipts, 90)
+		self.assertEqual(date, getdate("2026-11-03"))
+		self.assertIsNone(get_receipt_threshold_date(cut_rows, calculated_rows, receipts[:3], 95))
+
+	def test_short_delivery_is_never_met(self):
+		receipts = [receipt("RED-M", 100, "2026-11-01")]
+		self.assertIsNone(
+			get_receipt_threshold_date([cut("RED-M", 100)], [made("RED-M", 80, 0)], receipts, 90)
+		)

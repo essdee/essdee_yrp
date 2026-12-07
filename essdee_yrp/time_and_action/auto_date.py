@@ -35,6 +35,12 @@ def get_open_lot_time_and_action(lot: str):
 	return doc
 
 
+def get_process_actions(process_names: list[str]) -> list[str]:
+	if not process_names:
+		return []
+	return frappe.get_all("SD YRP Action", filters={"process_name": ["in", process_names]}, pluck="name")
+
+
 def get_process_rows(doc, process_names: list[str]) -> list:
 	"""Detail rows whose SD YRP Action maps to one of `process_names`."""
 	if not process_names:
@@ -90,10 +96,10 @@ def clear_auto_actual_date(lot: str, process_names: list[str]) -> list[str]:
 	return cleared if cleared and save_quietly(doc, cleared) else []
 
 
-def sync_auto_actual_dates(lot: str, dates: dict, keep_before=None) -> list[str]:
+def sync_auto_actual_dates(lot: str, dates: dict, keep_before: dict | None = None) -> list[str]:
 	"""Make each action's automation date equal `dates[action]`: set, move or clear it; manual dates stay.
 
-	Automation dates earlier than `keep_before` stay as they are.
+	An automation date earlier than `keep_before[action]` stays as it is.
 	"""
 	doc = get_open_lot_time_and_action(lot)
 	if not doc:
@@ -106,7 +112,7 @@ def sync_auto_actual_dates(lot: str, dates: dict, keep_before=None) -> list[str]
 		for row in reversed(rows)
 		if row.actual_date
 		and row.auto_actual_date
-		and not (keep_before and getdate(row.actual_date) < keep_before)
+		and not is_kept(row, keep_before)
 		and getdate(row.actual_date) != targets[row.action]
 		and try_clear_row(state, row)
 	]
@@ -117,6 +123,11 @@ def sync_auto_actual_dates(lot: str, dates: dict, keep_before=None) -> list[str]
 	]
 	changed = list(dict.fromkeys(changed))
 	return changed if changed and save_quietly(doc, changed) else []
+
+
+def is_kept(row, keep_before: dict | None) -> bool:
+	keep = (keep_before or {}).get(row.action)
+	return bool(keep and getdate(row.actual_date) < getdate(keep))
 
 
 def try_clear_row(state: ActualDateState, row) -> bool:

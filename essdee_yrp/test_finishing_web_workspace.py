@@ -40,32 +40,45 @@ def make_plan(**values):
 
 
 class TestFinishingWebWorkspace(TestCase):
-	def test_inward_print_caches_size_and_matches_desk_url(self):
+	def test_inward_print_caches_sizes_and_colours_and_matches_desk_url(self):
 		workspace = self._workspace()
 		plan = make_plan(name="FP/1 & 2")
 		with (
 			patch.object(workspace, "get_plan", return_value=plan),
 			patch.object(workspace, "get_plan_actions", return_value={"print_inward": True}),
 			patch.object(workspace.transactions, "get_primary_values", return_value=["S", "M"]),
-			patch.object(workspace.inward, "cache_selected_size") as cache,
+			patch.object(workspace.inward, "get_inward_print_colours", return_value=["Red", "Blue"]),
+			patch.object(workspace.inward, "cache_print_selection") as cache,
 		):
-			payload = workspace.prepare_inward_print(plan.name, "M")
-		cache.assert_called_once_with("inward_pf_size", "M", plan.name)
+			payload = workspace.prepare_inward_print(plan.name, ["S", "M"], ["Blue"])
+		cache.assert_called_once_with("inward_pf_size", ["S", "M"], ["Blue"], plan.name)
 		self.assertEqual(payload["url"], "/printview?doctype=SD+YRP+Finishing+Plan&name=FP%2F1+%26+2&trigger_print=1&format=Essdee+Finishing+Plan+Inward+Report&no_letterhead=1")
 
-	def test_inward_print_rejects_denied_action_and_invalid_size_before_caching(self):
+	def test_inward_print_rejects_denied_action_and_invalid_selection_before_caching(self):
 		workspace = self._workspace()
-		for allowed, size in ((False, "M"), (True, "Unknown")):
+		cases = ((False, ["M"], ["Red"]), (True, ["Unknown"], ["Red"]), (True, ["M"], ["Unknown"]))
+		for allowed, sizes, colours in cases:
 			with (
 				patch.object(workspace, "get_plan", return_value=make_plan()),
 				patch.object(workspace, "get_plan_actions", return_value={"print_inward": allowed}),
 				patch.object(workspace.transactions, "get_primary_values", return_value=["M"]),
-				patch.object(workspace.inward, "cache_selected_size") as cache,
+				patch.object(workspace.inward, "get_inward_print_colours", return_value=["Red"]),
+				patch.object(workspace.inward, "cache_print_selection") as cache,
 				patch.object(frappe, "throw", side_effect=frappe.ValidationError),
 			):
 				with self.assertRaises(frappe.ValidationError):
-					workspace.prepare_inward_print("FP-1", size)
+					workspace.prepare_inward_print("FP-1", sizes, colours)
 				cache.assert_not_called()
+
+	def test_inward_print_options_list_plan_sizes_and_colours(self):
+		workspace = self._workspace()
+		with (
+			patch.object(workspace, "get_plan", return_value=make_plan()),
+			patch.object(workspace, "get_plan_actions", return_value={"print_inward": True}),
+			patch.object(workspace.transactions, "get_primary_values", return_value=["S", "M"]),
+			patch.object(workspace.inward, "get_inward_print_colours", return_value=["Red"]),
+		):
+			self.assertEqual(workspace.get_inward_print_options("FP-1"), {"sizes": ["S", "M"], "colours": ["Red"]})
 
 	def _workspace(self):
 		self.assertIsNotNone(find_spec(MODULE), "The Finishing web workspace must exist")

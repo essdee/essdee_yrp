@@ -6,9 +6,10 @@ frappe.ui.form.on("SD YRP Action Master", {
         $(".layout-side-section").css("display", "none")
         $(frm.fields_dict['action_master_html'].wrapper).html("")
         frm.action_detail = new frappe.production.ui.ActionDetail(frm.fields_dict['action_master_html'].wrapper)
-        if(frm.doc.__onload && frm.doc.__onload.action_data){
-            frm.doc['action_data'] = frm.doc.__onload.action_data['data']
-            frm.action_detail.load_data(frm.doc.__onload.action_data['data'], frm.doc.__onload.action_data['previous'])
+        const action_data = frm.doc.__onload?.action_data || copied_action_data(frm.doc)
+        if(action_data){
+            frm.doc['action_data'] = action_data['data']
+            frm.action_detail.load_data(action_data['data'], action_data['previous'])
         }
         if(frm.doc.workflow_state == 'Approved'){
             frm.add_custom_button("Create Template", ()=> {
@@ -83,3 +84,15 @@ frappe.ui.form.on("SD YRP Action Master", {
         }
     }
 });
+
+// Duplicate and Amend copy the hidden step tables without __onload.
+function copied_action_data(doc){
+    if(!doc.__islocal || !(doc.details || []).length) return null
+    const data = doc.details.map((row) => ({
+        action: row.action,
+        lead_time: row.lead_time,
+        department: row.department,
+        dependent_action: (doc.action_master_dependent_details || []).filter((dep) => dep.action === row.action).map((dep) => dep.dependent_action),
+    }))
+    return { data, previous: doc.details.map((row) => ({ option: row.action, id: row.action })) }
+}

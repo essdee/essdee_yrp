@@ -5,6 +5,7 @@
             <div class="against-id col-md-3"></div>
             <div class="col-md-7" style="padding-top: 27px;">
                 <button class="btn btn-success" @click="load_by_filter()">Show</button>
+                <button v-if="data && data.can_update_start_date && !is_edited" class="btn btn-default ml-3" @click="update_start_date()">Update Start Date</button>
                 <button v-if="data && data.can_revise && !is_edited" class="btn btn-default ml-3" @click="revise()">Revise Dates</button>
                 <button v-if="data && data.can_edit_steps && !is_edited" class="btn btn-default ml-3" @click="update_actions()">Update Action</button>
                 <button v-if="data && data.can_split && !is_edited" class="btn btn-default ml-3" @click="split()">Split T&A</button>
@@ -69,7 +70,7 @@
                             <td class="sticky-col">Actual</td>
                             <td v-for="row in data.rows" :key="row.action" :style="{ backgroundColor: actual_colour(row) }">
                                 <div v-if="row.can_enter && can_edit(row)" class="d-flex justify-content-center">
-                                    <VueDatePicker :model-value="null" format="dd-MM-yyyy" :teleport="true" :enable-time-picker="false"
+                                    <VueDatePicker :model-value="null" format="dd-MM-yyyy" :text-input="{ format: parseTypedDate }" :teleport="true" :enable-time-picker="false"
                                         auto-apply :input-class-name="'custom-input'" @update:model-value="(value) => set_actual(row, value)" />
                                 </div>
                                 <div v-else class="d-flex justify-content-center">
@@ -95,6 +96,10 @@
                             <td v-for="row in data.rows" :key="row.action">{{ row.date_diff }}</td>
                         </tr>
                         <tr>
+                            <td class="sticky-col">Consumed Days</td>
+                            <td v-for="row in data.rows" :key="row.action">{{ row.consumed_days ?? "" }}</td>
+                        </tr>
+                        <tr>
                             <td class="sticky-col">Cumulative Actual Delay</td>
                             <td v-for="row in data.rows" :key="row.action">{{ row.actual_delay }}</td>
                         </tr>
@@ -117,6 +122,7 @@ import '@vuepic/vue-datepicker/dist/main.css'
 import TandARescheduledDates from "./TandARescheduledDates.vue";
 import { open_update_actions } from "./TandAUpdateActions.js";
 import { plannedSupplierValues, supplierChipTitle, supplierChipTone } from "../../../../frontend/src/departments/planning/time-and-action/supplierChips.js";
+import { parseTypedDate } from "../../../../frontend/src/utils/dateFormat.js";
 
 const root = ref(null)
 const data = ref(null)
@@ -286,6 +292,20 @@ function revise() {
         }),
         __("Dispatch date changes from {0} to {1}. Revise the dates?", [format_date(last.date), format_date(last.rescheduled_date)]),
         __("Revise"),
+    )
+}
+
+function update_start_date() {
+    frappe.prompt(
+        { fieldname: "start_date", fieldtype: "Date", label: __("Start Date"), reqd: 1, default: data.value.start_date },
+        (values) => frappe.call({
+            method: "essdee_yrp.time_and_action.update.update_start_date",
+            args: { time_and_action: data.value.name, start_date: values.start_date },
+            freeze: true,
+            callback: () => load(data.value.name),
+        }),
+        __("Update Start Date"),
+        __("Update"),
     )
 }
 

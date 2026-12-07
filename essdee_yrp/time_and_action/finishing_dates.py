@@ -9,6 +9,7 @@ from essdee_yrp.finishing.packing import get_finishing_packing_summary
 from essdee_yrp.finishing.status import get_finishing_plan_total_cutting, get_set_item_parts_count
 from essdee_yrp.time_and_action.auto_date import (
 	get_actual_date_percentage,
+	get_process_actions,
 	get_process_names,
 	sync_auto_actual_dates,
 )
@@ -20,8 +21,8 @@ GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
 def apply_finishing_plan(finishing_doc, cancelled_on=None) -> None:
 	"""Date the lot's Ironing + Packing and Dispatch actions at their first threshold crossing.
 
-	Later GRNs and dispatches never move a date. Cancelling a document posted on `cancelled_on` recomputes
-	the dates from that day on, and every date once the plan is no longer Dispatched.
+	Later GRNs and dispatches never move a date. Cancelling a document dated `cancelled_on` clears every
+	automation date it contributed to and recomputes it from the remaining documents.
 	"""
 	percentage = get_actual_date_percentage()
 	if not percentage or not finishing_doc.work_order or not finishing_doc.lot:
@@ -30,12 +31,15 @@ def apply_finishing_plan(finishing_doc, cancelled_on=None) -> None:
 	sync_auto_actual_dates(finishing_doc.lot, dates, get_keep_before(dates, cancelled_on))
 
 
-def get_keep_before(dates: dict, cancelled_on):
-	"""Day before which automation dates stay: all on a submit, none once a cancel undoes Dispatched."""
+def get_keep_before(dates: dict, cancelled_on) -> dict:
+	"""{action: day before which its automation date stays}.
+
+	A submit keeps every date. A cancel keeps Dispatch dates before the cancelled document; packing dates are
+	recomputed, since the dispatch that made the plan Dispatched also decides them.
+	"""
 	if not cancelled_on:
-		return date.max
-	is_dispatched = all(day for action, day in dates.items() if action != DISPATCH_ACTION)
-	return getdate(cancelled_on) if is_dispatched else None
+		return dict.fromkeys(dates, date.max)
+	return {DISPATCH_ACTION: getdate(cancelled_on)}
 
 
 def get_finishing_actual_dates(finishing_doc, percentage: float) -> dict:
@@ -60,25 +64,19 @@ def get_dispatched_percentage() -> float:
 	return flt(frappe.db.get_single_value("SD YRP MRP Settings", "partially_dispatched_percentage"))
 
 
-def get_process_actions(process_names: list[str]) -> list[str]:
-	if not process_names:
-		return []
-	return frappe.get_all("SD YRP Action", filters={"process_name": ["in", process_names]}, pluck="name")
-
-
 def get_dispatches(finishing_doc) -> list[tuple]:
-	"""[(posting date, pieces)] of the plan's live dispatches, in posting order."""
+	"""[(actual date, pieces)] of the plan's live dispatches, in actual date order."""
 	logs = [
 		row
 		for row in finishing_doc.get("finishing_plan_dispatch_logs") or []
-		if not row.cancelled and row.posting_date
+		if not row.cancelled and row.actual_date
 	]
-	logs.sort(key=lambda row: (getdate(row.posting_date), str(row.posting_time or ""), row.idx or 0))
-	return [(getdate(row.posting_date), flt(row.dispatch_pieces)) for row in logs]
+	logs.sort(key=lambda row: (getdate(row.actual_date), str(row.posting_time or ""), row.idx or 0))
+	return [(getdate(row.actual_date), flt(row.dispatch_pieces)) for row in logs]
 
 
 def get_threshold_date(dispatches: list[tuple], base_quantity: float, percentage: float):
-	"""Posting date of the first dispatch at which the running total reaches `percentage` % of `base_quantity`."""
+	"""Date of the first dispatch at which the running total reaches `percentage` % of `base_quantity`."""
 	if flt(base_quantity) <= 0:
 		return None
 	required = flt(base_quantity) * flt(percentage) / 100

@@ -18,6 +18,7 @@
 			<div class="ta-head__buttons">
 				<Button v-tooltip.left="{ value: REVISE_HELP, class: 'ta-head__tooltip' }" icon="pi pi-info-circle" text rounded severity="secondary" size="small" aria-label="What Revise Dates does" />
 				<Button label="Revise Dates" icon="pi pi-refresh" severity="secondary" outlined size="small" :disabled="busy || !data.can_revise" :title="data.can_revise ? 'Make the current Rescheduled Dates the new Freeze Dates' : 'Only the revised-date approver can revise, a limited number of times'" @click="emit('revise')" />
+				<UpdateStartDateButton v-if="data.can_update_start_date && !datedCount" :data="data" :disabled="busy || unsavedCount > 0" @updated="emit('start-date-updated')" />
 				<Button v-if="data.can_edit_steps" label="Update Action" icon="pi pi-list" severity="secondary" outlined size="small" :disabled="busy || unsavedCount > 0" :title="unsavedCount ? 'Save or discard your date changes first' : 'Add or remove actions'" @click="emit('steps')" />
 				<Button v-if="data.can_split" label="Split T&A" icon="pi pi-clone" severity="secondary" outlined size="small" :disabled="busy" title="Copy this T&A to other Lots; it continues here" @click="emit('split')" />
 				<Button v-if="data.can_view_lot_detail" label="Lot Detail" icon="pi pi-box" severity="secondary" outlined size="small" title="Cutting and process-wise delivered and received pieces, as in PPO Tracking" @click="emit('lot-detail')" />
@@ -38,6 +39,7 @@ import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import RevertTimeAndActionButton from "./RevertTimeAndActionButton.vue"
 import TimeAndActionChip from "./TimeAndActionChip.vue"
 import { REVISE_HELP, againstShortLabel, getRunningDelay } from "./timeAndAction.js"
+import UpdateStartDateButton from "./UpdateStartDateButton.vue"
 
 /** Cockpit header of one T&A: identity, dates, running delay and the T&A-level buttons. */
 const props = defineProps({
@@ -48,7 +50,7 @@ const props = defineProps({
 	hasErrors: { type: Boolean, default: false },
 	busy: { type: Boolean, default: false },
 })
-const emit = defineEmits(["revise", "steps", "split", "lot-detail", "complete", "reverted"])
+const emit = defineEmits(["revise", "steps", "split", "lot-detail", "complete", "reverted", "start-date-updated"])
 const vTooltip = Tooltip
 const runningDelay = computed(() => getRunningDelay(props.data.delay))
 </script>

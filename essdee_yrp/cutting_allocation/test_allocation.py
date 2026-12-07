@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import frappe
 
-from essdee_yrp.cutting_allocation import web
+from essdee_yrp.cutting_allocation import allocation, web
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.sheet import get_time_and_action_sheet
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
@@ -189,3 +189,129 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 			side_effect=lambda doctype, ptype="read", *args, **kwargs: ptype != "write",
 		):
 			self.assertFalse(get_time_and_action_sheet(masters=[self.master.name])["can_edit_cutting"])
+
+	def make_queue(self, count):
+		names = [self.make_time_and_action() for _ in range(count)]
+		for priority, name in enumerate(names, start=1):
+			frappe.db.set_value(
+				TIME_AND_ACTION, name, {"cutting_type": "Machine", "cutting_priority": priority}
+			)
+		return names
+
+	def serials(self, cutting_type="Machine"):
+		return frappe.get_all(
+			TIME_AND_ACTION,
+			filters={"cutting_type": cutting_type, "cutting_priority": [">", 0]},
+			fields=["name", "cutting_priority"],
+			order_by="cutting_priority asc",
+			as_list=True,
+		)
+
+	def assert_serials(self, names, cutting_type="Machine"):
+		self.assertEqual(
+			list(self.serials(cutting_type)), [(name, float(index)) for index, name in enumerate(names, 1)]
+		)
+
+	def test_moving_up_renumbers_the_queue_one_to_n(self):
+		rows = self.make_queue(10)
+		reply = self.save(rows[6], cutting_priority=1.1)
+		self.assert_serials([rows[0], rows[6], *rows[1:6], *rows[7:]])
+		replied = {row["name"]: row["cutting_priority"] for row in reply["rows"]}
+		self.assertEqual((replied[rows[6]], replied[rows[1]], replied[rows[9]]), (2, 3, 10))
+
+	def test_moving_down_renumbers_the_queue_one_to_n(self):
+		rows = self.make_queue(10)
+		self.save(rows[1], cutting_priority=8.5)
+		self.assert_serials([rows[0], *rows[2:8], rows[1], *rows[8:]])
+
+	def test_a_whole_number_lands_at_that_serial_both_ways(self):
+		rows = self.make_queue(5)
+		self.save(rows[3], cutting_priority=2)
+		self.assert_serials([rows[0], rows[3], rows[1], rows[2], rows[4]])
+		self.save(rows[0], cutting_priority=4)
+		self.assert_serials([rows[3], rows[1], rows[2], rows[0], rows[4]])
+
+	def test_leaving_the_queue_closes_the_gap(self):
+		rows = self.make_queue(4)
+		self.save(rows[1], cutting_priority="")
+		self.assert_serials([rows[0], rows[2], rows[3]])
+		self.save(rows[1], cutting_priority=1)
+		self.assert_serials([rows[1], rows[0], rows[2], rows[3]])
+
+	def test_changing_the_cutting_type_renumbers_both_queues(self):
+		rows = self.make_queue(3)
+		self.save(self.manual, cutting_type="Manual", cutting_priority=1)
+		self.save(rows[0], cutting_type="Manual")
+		self.assert_serials([rows[1], rows[2]])
+		self.assert_serials([rows[0], self.manual], "Manual")
+
+	def close_last_action(self, name):
+		frappe.db.sql(
+			"""update `tabSD YRP Time and Action Detail` set actual_date='2026-11-20'
+			where parent=%s and parentfield='details' order by idx desc limit 1""",
+			name,
+		)
+
+	def assert_open_serials(self, names, closed, cutting_type="Machine"):
+		self.assertEqual(
+			[(name, priority) for name, priority in self.serials(cutting_type) if name not in closed],
+			[(name, float(index)) for index, name in enumerate(names, 1)],
+		)
+
+	def test_closed_rows_keep_their_number_and_dates_and_open_rows_stay_one_to_n(self):
+		rows = self.make_queue(6)
+		frappe.db.set_value(TIME_AND_ACTION, rows[1], "status", "Completed")
+		self.close_last_action(rows[3])
+		before = {
+			name: frappe.db.get_value(TIME_AND_ACTION, name, ["cutting_priority", *COMPUTED])
+			for name in (rows[1], rows[3])
+		}
+		self.save(rows[5], cutting_priority=1.5)
+		self.assert_open_serials([rows[0], rows[5], rows[2], rows[4]], {rows[1], rows[3]})
+		self.assertEqual(
+			{
+				name: frappe.db.get_value(TIME_AND_ACTION, name, ["cutting_priority", *COMPUTED])
+				for name in before
+			},
+			before,
+		)
+
+	def test_fully_dispatched_manual_rows_are_skipped_on_manual(self):
+		rows = self.make_queue(3)
+		for name in rows:
+			frappe.db.set_value(TIME_AND_ACTION, name, "cutting_type", "Manual")
+		lot = frappe.db.get_value(TIME_AND_ACTION, rows[0], "against_id")
+		with patch.object(allocation.LotProgress, "dispatched_pieces", {lot: 8000}):
+			self.save(rows[2], cutting_priority=2.5)
+		self.assert_open_serials([rows[1], rows[2]], {rows[0]}, "Manual")
+		self.assertEqual(frappe.db.get_value(TIME_AND_ACTION, rows[0], "cutting_priority"), 1)
+
+	def test_typed_zero_goes_first_and_blank_leaves_the_queue(self):
+		rows = self.make_queue(4)
+		self.save(rows[2], cutting_priority=0)
+		self.assert_serials([rows[2], rows[0], rows[1], rows[3]])
+		self.save(rows[1], cutting_priority=0.5)
+		self.assert_serials([rows[1], rows[2], rows[0], rows[3]])
+		self.save(rows[0], cutting_priority="")
+		self.assert_serials([rows[1], rows[2], rows[3]])
+		self.assertEqual(frappe.db.get_value(TIME_AND_ACTION, rows[0], "cutting_priority"), 0)
+
+	def test_desk_typed_zero_goes_first(self):
+		rows = self.make_queue(3)
+		doc = frappe.get_doc(TIME_AND_ACTION, rows[2])
+		doc.cutting_priority = 0
+		doc.save()
+		self.assert_serials([rows[2], rows[0], rows[1]])
+		self.assertEqual(doc.cutting_priority, 1)
+
+	def test_desk_save_renumbers_like_the_web_save(self):
+		rows = self.make_queue(10)
+		doc = frappe.get_doc(TIME_AND_ACTION, rows[6])
+		doc.cutting_priority = 1.1
+		doc.save()
+		self.assert_serials([rows[0], rows[6], *rows[1:6], *rows[7:]])
+		self.assertEqual(doc.cutting_priority, 2)
+		doc = frappe.get_doc(TIME_AND_ACTION, rows[1])
+		doc.cutting_priority = 8.5
+		doc.save()
+		self.assert_serials([rows[0], rows[6], *rows[2:6], rows[7], rows[1], rows[8], rows[9]])

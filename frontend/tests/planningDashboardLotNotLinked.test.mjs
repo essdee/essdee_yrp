@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { LOT_NOT_LINKED, LOTS_CLOSED, isPpoOnlyRow, dashboardCsv, dashboardOptions, dashboardTotals, emptyDashboardFilters, filterDashboardRows, groupDashboardRows, orderStatuses, sortDashboardRows, statusCards, statusTone } from "../src/departments/planning/dashboard/dashboardRows.js"
+import { LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED, LOTS_CLOSED, isPpoOnlyRow, dashboardCsv, dashboardOptions, dashboardTotals, emptyDashboardFilters, filterDashboardRows, groupDashboardRows, orderStatuses, sortDashboardRows, statusCards, statusTone } from "../src/departments/planning/dashboard/dashboardRows.js"
 
 const lot = (values) => ({ has_work_order: true, status: "In sewing", status_rank: 600, qty: 100, ppo_qty: 100, cut: 0, stitch: 0, packed: 0, dispatch: 0, balance: 100, ...values })
 const unlinked = { lot: null, ppo: "PPO-9", item: "VEST-7", item_name: "Casual Designer Vest - 7", delivery: "2026-10-15", boxes: 4000, ppo_qty: null, has_work_order: false, status: LOT_NOT_LINKED, status_rank: 100 }
@@ -79,4 +79,28 @@ test("Lots closed rows stay out of lot totals; CSV and grouping show the closed 
 	const line = dashboardCsv([closed], false, ppos).split("\n")[1]
 	assert.ok(line.includes("PPO-8,F-1/1 (Closed),TEE"))
 	assert.deepEqual(sortDashboardRows(withClosed, { key: "status", direction: 1 }).map((row) => row.ppo), ["PPO-9", "PPO-8", "PPO-1", "PPO-1"])
+})
+
+const withPo = { lot: null, closed_lots: null, purchase_orders: [{ name: "PO-1", status: "To Receive" }, { name: "PO-2", status: "Draft" }], ppo: "PPO-7", posting_date: "2026-10-31", item: "TEE", delivery: "2026-11-20", ppo_qty: 30, has_work_order: false, status: LOT_NOT_LINKED_PO_CREATED, status_rank: 150 }
+const withPoRows = [...withClosed, withPo]
+
+test("Lot not linked, PO created is a PPO-only status between Lot not linked and Lots closed", () => {
+	assert.equal(LOT_NOT_LINKED_PO_CREATED, "Lot not linked, PO created")
+	assert.ok(isPpoOnlyRow(withPo))
+	assert.deepEqual(orderStatuses(withPoRows), [LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED, LOTS_CLOSED, "PO Created", "In sewing"])
+	assert.equal(dashboardOptions(withPoRows, emptyDashboardFilters(), "status", ppos).find((option) => option.value === LOT_NOT_LINKED_PO_CREATED).hint, "1 PPO")
+	assert.deepEqual(filterDashboardRows(withPoRows, { ...emptyDashboardFilters(), status: [LOT_NOT_LINKED_PO_CREATED] }), [withPo])
+	const card = statusCards(withPoRows).find((entry) => entry.status === LOT_NOT_LINKED_PO_CREATED)
+	assert.deepEqual([card.count, card.ppoCaption], [1, "open PPOs with a PO but no lot"])
+	assert.equal(statusTone(LOT_NOT_LINKED_PO_CREATED), "red")
+})
+
+test("Lot not linked, PO created rows stay out of lot totals; CSV and grouping list the Purchase Orders", () => {
+	const totals = dashboardTotals({ ...data, lots: withPoRows }, emptyDashboardFilters())
+	assert.deepEqual(totals.rows.map((row) => row.lot), ["L-1", "L-2"])
+	const group = groupDashboardRows([withPo])[0]
+	assert.equal(group.lotCount, 0)
+	assert.deepEqual(group.purchase_orders.map((order) => order.name), ["PO-1", "PO-2"])
+	const line = dashboardCsv([withPo], false, ppos).split("\n")[1]
+	assert.ok(line.includes("PPO-7,\"PO-1, PO-2\",TEE"), line)
 })

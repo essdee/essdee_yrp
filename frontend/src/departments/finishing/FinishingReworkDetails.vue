@@ -3,6 +3,9 @@
 		<div class="finishing-rework erp-workspace" data-finishing-page="rework-details">
 			<ReportShell :export-source="{ doctype: 'SD YRP Finishing Plan' }" title="Rework Details" :generated="generated" :loading="loading" :has-results="seriesRows.length > 0" copyable :before-copy="expandAllForCopy" keep-results-while-loading @generate="generate" @reset="reset">
 				<template #filters>
+					<DateField v-model="filters.fromDate" label="From Date" />
+					<DateField v-model="filters.toDate" label="To Date" />
+					<LinkField v-model="filters.goodsReceivedNote" doctype="YRP Goods Received Note" label="Goods Received Note" placeholder="Search goods received note…" :show-open-button="false" show-clear />
 					<LinkField v-model="filters.lot" doctype="SD YRP Lot" label="Lot" placeholder="Search lot…" :show-open-button="false" show-clear />
 					<LinkField v-model="filters.item" doctype="Item" label="Item" placeholder="Search item…" :show-open-button="false" show-clear />
 					<label class="common-field"><span class="finishing-field-label">Colour</span><InputText v-model="filters.colour" placeholder="Colour" fluid /></label>
@@ -56,9 +59,11 @@ import { computed, nextTick, reactive, ref } from "vue"
 
 import { downloadReworkDetails, getReworkDetails, updateReworkPartial, updateReworkRejection } from "../../api/finishing.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
+import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import ReportShell from "../../components/reports/ReportShell.vue"
+import { formatDate } from "../../components/reports/reportUtils.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import RelatedDocumentWorkspaceDialog from "../fabric-store/RelatedDocumentWorkspaceDialog.vue"
 import FinishingReworkEntry from "./components/FinishingReworkEntry.vue"
@@ -98,11 +103,25 @@ const seriesRows = computed(() => Object.entries(data.value.report_detail || {})
 })))
 
 function defaultFilters() {
-	return { lot: "", item: "", colour: "", receivedType: "", showReworked: false }
+	return { fromDate: "", toDate: "", goodsReceivedNote: "", lot: "", item: "", colour: "", receivedType: "", showReworked: false }
 }
 
 function requestFilters() {
-	return { lot: filters.lot, item: filters.item, colour: filters.colour, received_type: filters.receivedType, show_reworked: filters.showReworked ? 1 : 0 }
+	return {
+		from_date: filters.fromDate,
+		to_date: filters.toDate,
+		goods_received_note: filters.goodsReceivedNote,
+		lot: filters.lot,
+		item: filters.item,
+		colour: filters.colour,
+		received_type: filters.receivedType,
+		show_reworked: filters.showReworked ? 1 : 0,
+	}
+}
+
+function periodLabel(request) {
+	const dates = request.from_date || request.to_date ? `${formatDate(request.from_date)} - ${formatDate(request.to_date)}` : ""
+	return [dates, request.goods_received_note, request.lot, request.item, request.colour, request.received_type].filter(Boolean).join(" · ")
 }
 
 function generate(keepExpanded = false) {
@@ -112,7 +131,7 @@ function generate(keepExpanded = false) {
 		applied.value = request
 		appliedShowReworked.value = Boolean(request.show_reworked)
 		if (keepExpanded !== true) expanded.value = ""
-		period.value = [request.lot, request.item, request.colour, request.received_type].filter(Boolean).join(" · ")
+		period.value = periodLabel(request)
 	})
 }
 

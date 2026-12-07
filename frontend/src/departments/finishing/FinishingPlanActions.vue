@@ -15,16 +15,20 @@
 		<Menu id="finishing-plan-more-actions" ref="menu" :model="items" popup :base-z-index="5000" @show="menuOpen = true" @hide="menuOpen = false" />
 	</div>
 
-	<Dialog v-model:visible="printOpen" modal header="Select Size to Print Finishing Inward" class="erp-dialog--sm">
+	<Dialog v-model:visible="printOpen" modal header="Select Colour and Size to Print Finishing Inward" class="erp-dialog--sm">
 		<form class="finishing-actions__form" @submit.prevent="printInward">
 			<label class="common-field">
+				<span>Colour</span>
+				<MultiSelect v-model="printColours" :options="printOptions.colours" filter display="chip" placeholder="Select colours" aria-label="Colour" fluid />
+			</label>
+			<label class="common-field">
 				<span>Size</span>
-				<Select v-model="printSize" :options="workspace.primary_values || []" placeholder="Select size" aria-label="Size" fluid />
+				<MultiSelect v-model="printSizes" :options="printOptions.sizes" display="chip" placeholder="Select sizes" aria-label="Size" fluid />
 			</label>
 		</form>
 		<template #footer>
 			<Button label="Close" severity="secondary" text :disabled="printing" @click="printOpen = false" />
-			<Button label="Print" icon="pi pi-print" :loading="printing" :disabled="!printSize" @click="printInward" />
+			<Button label="Print" icon="pi pi-print" :loading="printing" :disabled="!canPrint" @click="printInward" />
 		</template>
 	</Dialog>
 	<DocumentErrorDialog :message="printError" title="Finishing Inward print failed" @dismiss="printError = ''" />
@@ -34,10 +38,10 @@
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
 import Menu from "primevue/menu"
-import Select from "primevue/select"
+import MultiSelect from "primevue/multiselect"
 import { computed, ref } from "vue"
 
-import { prepareFinishingInwardPrint } from "../../api/finishing.js"
+import { getFinishingInwardPrintOptions, prepareFinishingInwardPrint } from "../../api/finishing.js"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 
@@ -50,7 +54,10 @@ const confirmAction = useActionConfirmation()
 const menu = ref(null)
 const menuOpen = ref(false)
 const printOpen = ref(false)
-const printSize = ref("")
+const printSizes = ref([])
+const printColours = ref([])
+const printOptions = ref({ sizes: [], colours: [] })
+const canPrint = computed(() => printSizes.value.length > 0 && printColours.value.length > 0)
 const printing = ref(false)
 const printError = ref("")
 const confirmations = {
@@ -84,16 +91,22 @@ function confirm(command) {
 	})
 }
 
-function openPrint() {
-	printSize.value = ""
-	printOpen.value = true
+async function openPrint() {
+	printSizes.value = []
+	printColours.value = []
+	try {
+		printOptions.value = await getFinishingInwardPrintOptions(props.workspace.record.name)
+		printOpen.value = true
+	} catch (reason) {
+		printError.value = reason?.message || "Unable to load Finishing Inward print options."
+	}
 }
 
 async function printInward() {
-	if (!printSize.value || printing.value) return
+	if (!canPrint.value || printing.value) return
 	printing.value = true
 	try {
-		const { url } = await prepareFinishingInwardPrint(props.workspace.record.name, printSize.value)
+		const { url } = await prepareFinishingInwardPrint(props.workspace.record.name, printSizes.value, printColours.value)
 		window.open(url, "_blank", "noopener")
 		printOpen.value = false
 	} catch (reason) {

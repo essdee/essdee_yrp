@@ -23,6 +23,7 @@ from essdee_yrp.dynamic_packing import (
 	aggregate_batch_pieces,
 	normalize_packing_batches,
 )
+from essdee_yrp.finishing import drafts
 from essdee_yrp.finishing.dispatch_locations import get_dispatch_locations
 from essdee_yrp.finishing.packing import (
 	get_ipd_packing_config,
@@ -94,13 +95,8 @@ def create_grn(
 	work_order_doc.reload()
 	_validate_work_order_context(work_order_doc, lot, item_name)
 	existing = _get_existing_finishing_grn(work_order, lot, marker)
-	if existing:
-		if existing.docstatus == 1:
-			return existing.name
-		frappe.throw(
-			f"Finishing GRN request {request_id} already created draft {existing.name}. "
-			"Submit or cancel that draft before retrying."
-		)
+	if existing and existing.docstatus == 1:
+		return existing.name
 	ipd_name = attribute_db.get_value("SD YRP Lot", lot, "production_detail")
 	ipd_doc = frappe.get_cached_doc("YRP Item Production Detail", ipd_name)
 	dynamic_packing = bool(
@@ -138,7 +134,7 @@ def create_grn(
 	if not items:
 		frappe.throw("Enter at least one packing quantity")
 
-	grn = frappe.new_doc("YRP Goods Received Note")
+	grn = drafts.get_draft_grn(work_order, lot) or frappe.new_doc("YRP Goods Received Note")
 	grn.update(
 		{
 			"against": "YRP Work Order",
@@ -162,6 +158,7 @@ def create_grn(
 		}
 	)
 	grn.set("items", items)
+	grn.set("packing_batches", [])
 	for batch in batch_rows:
 		grn.append(
 			"packing_batches",
@@ -176,9 +173,7 @@ def create_grn(
 			},
 		)
 	grn.flags.finishing_plan_grn = True
-	grn.insert()
-	grn.submit()
-	return grn.name
+	return drafts.save_draft_then_submit(grn)
 
 
 def validate_dynamic_packing_transition(work_order, lot):
@@ -315,11 +310,41 @@ def create_delivery_challan(
 	quantity_field="balance_dc",
 	source_entry=None,
 ):
-	"""Create a Finishing DC for the typed quantities in ``quantity_field``.
+	"""Create a Finishing DC for the typed quantities, keeping it as a draft when submit fails.
 
 	``selected_type`` only flags the DC (Loose Piece / Loose Piece Packed), as in
 	Frappe 15; the posted quantity is always the entered one.
 	"""
+	delivery_challan = drafts.get_draft_delivery_challan(work_order, lot, source_entry) or frappe.new_doc(
+		"YRP Delivery Challan"
+	)
+	set_delivery_challan_values(
+		delivery_challan,
+		data,
+		item_name,
+		work_order,
+		lot,
+		from_location,
+		vehicle_no,
+		actual_date,
+		quantity_field=quantity_field,
+		source_entry=source_entry,
+	)
+	return drafts.save_draft_then_submit(delivery_challan)
+
+
+def set_delivery_challan_values(
+	delivery_challan,
+	data,
+	item_name,
+	work_order,
+	lot,
+	from_location,
+	vehicle_no,
+	actual_date,
+	quantity_field="balance_dc",
+	source_entry=None,
+):
 	payload = update_if_string_instance(data) or {}
 	selected_type = payload.get("selected_type")
 	work_order_doc = frappe.get_doc("YRP Work Order", work_order)
@@ -355,7 +380,6 @@ def create_delivery_challan(
 	if not items:
 		frappe.throw("Select at least one quantity for Delivery Challan")
 
-	delivery_challan = frappe.new_doc("YRP Delivery Challan")
 	delivery_challan.update(
 		{
 			"work_order": work_order,
@@ -373,9 +397,6 @@ def create_delivery_challan(
 		}
 	)
 	delivery_challan.set("items", items)
-	delivery_challan.insert()
-	delivery_challan.submit()
-	return delivery_challan.name
 
 
 def get_delivery_challan_item_list(lot, item_name, data, quantity_field="balance_dc"):
@@ -528,20 +549,20 @@ def convert_to_loose_piece_items(data, work_order, lot, item_name, from_location
 			)
 		)
 
-	delivery_challan = create_delivery_challan(
-		{
-			"selected_type": "balance",
-			"items": payload,
-		},
+	delivery_challan = frappe.new_doc("YRP Delivery Challan")
+	set_delivery_challan_values(
+		delivery_challan,
+		{"selected_type": "balance", "items": payload},
 		item_name,
 		work_order,
 		lot,
 		from_location,
 		"NA",
-		frappe.db.get_value("SD YRP Finishing Plan", {"work_order": work_order}, "name"),
 		nowdate(),
 		quantity_field="return_qty",
 	)
+	delivery_challan.insert()
+	delivery_challan.submit()
 	goods_received_note = return_items(
 		payload,
 		work_order,
@@ -555,7 +576,7 @@ def convert_to_loose_piece_items(data, work_order, lot, item_name, from_location
 		},
 	)
 	return {
-		"delivery_challan": delivery_challan,
+		"delivery_challan": delivery_challan.name,
 		"goods_received_note": goods_received_note,
 	}
 
@@ -572,6 +593,7 @@ def create_stock_entry(
 	to_warehouse,
 	goods_value,
 	vehicle_no,
+	actual_date,
 	colour_details=None,
 	packing_batch_dispatches=None,
 ):
@@ -579,6 +601,8 @@ def create_stock_entry(
 	finishing_doc.check_permission("read")
 	if finishing_doc.lot != lot or finishing_doc.item != item_name:
 		frappe.throw("Finishing Plan, Lot, and Item do not match")
+	if not actual_date:
+		frappe.throw("Actual Date is mandatory")
 	locations = get_dispatch_locations(from_supplier, from_warehouse, to_supplier, to_warehouse)
 	from essdee_yrp.finishing.packing import get_finishing_packing_summary
 
@@ -655,6 +679,7 @@ def create_stock_entry(
 			"against": "SD YRP Finishing Plan",
 			"against_id": doc_name,
 			**locations,
+			"actual_date": actual_date,
 			"vehicle_no": vehicle_no,
 			"additional_amount": goods_value,
 			"packing_batch_dispatch_json": (

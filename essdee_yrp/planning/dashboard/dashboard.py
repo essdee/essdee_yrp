@@ -6,11 +6,13 @@ from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics, get_sewing_pro
 from essdee_yrp.planning.dashboard.production_orders import (
 	OPEN_PPO_FILTERS,
 	PPO,
+	get_iso_date,
 	get_linked_lots,
 	get_lots,
 	get_lots_with_work_orders,
 	get_ppo_details,
 	get_product_categories,
+	get_purchase_orders,
 )
 
 ZERO_FIGURES = ("planned", "cut", "stitch", "packed", "total", "dispatch", "to_alternative")
@@ -21,7 +23,7 @@ def get_dashboard_data():
 	production_orders = frappe.get_list(
 		PPO,
 		filters=OPEN_PPO_FILTERS,
-		fields=["name", "delivery_date"],
+		fields=["name", "delivery_date", "posting_date"],
 		order_by="name asc",
 		limit_page_length=0,
 	)
@@ -52,28 +54,33 @@ def get_dashboard_data():
 
 
 def get_ppo_only_rows(production_orders, lots, ppos):
-	"""Rows for Open PPOs with no open lot row: Lot not linked with no lot at all, Lots closed when every lot is closed."""
-	names = [row["name"] for row in production_orders]
+	"""Rows for Open PPOs with no open lot row: Lot not linked (PO created when a Purchase Order is against it) with no lot at all, Lots closed when every lot is closed."""
 	with_lot_rows = {lot["production_order"] for lot in lots}
-	linked = get_linked_lots(names)
+	orders = [row for row in production_orders if row["name"] not in with_lot_rows]
+	linked = get_linked_lots([row["name"] for row in orders])
+	purchase_orders = get_purchase_orders([row["name"] for row in orders if row["name"] not in linked])
 	rows = []
-	for name in names:
-		if name in with_lot_rows:
-			continue
+	for order in orders:
+		name = order["name"]
 		if name not in linked:
-			rows.append(get_ppo_only_row(name, ppos[name], ladder.LOT_NOT_LINKED))
+			status = ladder.LOT_NOT_LINKED_PO_CREATED if purchase_orders.get(name) else ladder.LOT_NOT_LINKED
+			rows.append(
+				get_ppo_only_row(order, ppos[name], status, purchase_orders=purchase_orders.get(name))
+			)
 		elif "Open" not in linked[name].values():
 			closed = ", ".join(f"{lot} ({status})" for lot, status in sorted(linked[name].items()))
-			rows.append(get_ppo_only_row(name, ppos[name], ladder.LOTS_CLOSED, closed))
+			rows.append(get_ppo_only_row(order, ppos[name], ladder.LOTS_CLOSED, closed))
 	return rows
 
 
-def get_ppo_only_row(name, ppo, status, closed_lots=None):
-	"""An Open PPO row without a lot: PPO item and quantity only, lot figures left empty."""
+def get_ppo_only_row(order, ppo, status, closed_lots=None, purchase_orders=None):
+	"""An Open PPO row without a lot: PPO item, quantity and Purchase Orders only, lot figures left empty."""
 	return {
 		"lot": None,
 		"closed_lots": closed_lots,
-		"ppo": name,
+		"purchase_orders": purchase_orders or [],
+		"ppo": order["name"],
+		"posting_date": get_iso_date(order.get("posting_date")),
 		"item": ppo["item"],
 		"delivery": ppo["delivery"],
 		"ppo_qty": ppo["pieces"],
