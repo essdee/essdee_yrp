@@ -175,43 +175,47 @@ frappe.ui.form.on("SD YRP Finishing Plan", {
         })
         frm.add_custom_button("Print Finishing Inward", () => {
             frappe.call({
-                method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_finishing_plan.sd_yrp_finishing_plan.get_primary_values",
+                method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_finishing_plan.sd_yrp_finishing_plan.get_inward_print_options",
                 args: {
-                    "production_detail": frm.doc.production_detail,
+                    "finishing_id": frm.doc.name,
                 },
                 callback: function (r) {
+                    const options = (values) => values.map((value) => ({ label: value, value: value, checked: 0 }));
                     let d = new frappe.ui.Dialog({
-                        title: "Select Size to Print Finishing Inward",
+                        title: "Select Colour and Size to Print Finishing Inward",
                         fields: [
-                            {
-                                "fieldname": "size",
-                                "fieldtype": "Select",
-                                "options": r.message,
-                                "reqd": 1,
-                                "label": "Size",
-                            }
+                            { "fieldname": "colours", "fieldtype": "MultiCheck", "label": "Colour", "columns": 4, "options": options(r.message.colours), "on_change": () => toggle_print() },
+                            { "fieldname": "sizes", "fieldtype": "MultiCheck", "label": "Size", "columns": 4, "options": options(r.message.sizes), "on_change": () => toggle_print() },
                         ],
-                        primary_action(values) {
+                        primary_action_label: "Print",
+                        primary_action() {
                             frappe.call({
-                                method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_finishing_plan.sd_yrp_finishing_plan.cache_selected_size",
+                                method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_finishing_plan.sd_yrp_finishing_plan.cache_print_selection",
                                 args: {
                                     "key": "inward_pf_size",
-                                    "size": frappe.yrp.attribute_value(values.size),
+                                    "sizes": d.fields_dict.sizes.get_checked_options().map(frappe.yrp.attribute_value),
+                                    "colours": d.fields_dict.colours.get_checked_options().map(frappe.yrp.attribute_value),
                                     "finishing_id": frm.doc.name,
                                 },
-                                callback: function (r) {
+                                callback: function () {
+                                    d.hide();
                                     window.open(
                                         frappe.urllib.get_full_url(
                                             "/printview?" + "doctype=" + encodeURIComponent(frm.doc.doctype) + "&name=" +
                                             encodeURIComponent(frm.doc.name) + "&trigger_print=1" + "&format=" +
-											encodeURIComponent("Essdee Finishing Plan Inward Report") + "&no_letterhead=1"
+                                            encodeURIComponent("Essdee Finishing Plan Inward Report") + "&no_letterhead=1"
                                         )
                                     );
                                 }
                             })
                         }
                     })
-                    d.show()
+                    const toggle_print = () => {
+                        const ready = d.fields_dict.sizes.get_checked_options().length && d.fields_dict.colours.get_checked_options().length;
+                        d.get_primary_btn().prop("disabled", !ready);
+                    };
+                    d.show();
+                    toggle_print();
                 }
             })
         })

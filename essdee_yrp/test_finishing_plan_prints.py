@@ -11,7 +11,11 @@ IPD = frappe._dict(
 	set_item_attribute="Part",
 	is_set_item=0,
 )
-VARIANTS = {"Olive-S": {"Size": "S", "Colour": "Olive"}, "Liver-S": {"Size": "S", "Colour": "Liver"}}
+VARIANTS = {
+	"Olive-S": {"Size": "S", "Colour": "Olive"},
+	"Liver-S": {"Size": "S", "Colour": "Liver"},
+	"Olive-M": {"Size": "M", "Colour": "Olive"},
+}
 
 
 def _calculated_row(variant, received):
@@ -41,16 +45,58 @@ class TestFinishingInwardPrintData(IntegrationTestCase):
 			[_calculated_row("Liver-S", {"Accepted": 2})],
 			IPD,
 			"S",
+			["Liver", "Olive"],
 			"Rejected",
 			["Accepted"],
 			cutting=False,
 		)
 		inward._add_inward_rows(
-			data, [_calculated_row("Olive-S", {})], IPD, "S", "Rejected", ["Accepted"], cutting=True
+			data,
+			[_calculated_row("Olive-S", {})],
+			IPD,
+			"S",
+			["Liver", "Olive"],
+			"Rejected",
+			["Accepted"],
+			cutting=True,
 		)
 
 		self.assertEqual(data["item"]["cut_detail"], {"Liver": 0, "Olive": 0})
 		self.assertEqual(data["item"]["colours"]["Olive"]["sewing_received"], 0)
+
+	def test_rows_outside_selected_colours_are_skipped(self, _attributes):
+		data = {}
+		rows = [_calculated_row("Liver-S", {"Accepted": 2}), _calculated_row("Olive-S", {"Accepted": 3})]
+		inward._add_inward_rows(data, rows, IPD, "S", ["Olive"], "Rejected", ["Accepted"], cutting=False)
+
+		self.assertEqual(list(data["item"]["colours"]), ["Olive"])
+		self.assertEqual(data["item"]["total_sew"], 3)
+
+	def test_print_details_return_one_page_per_selected_size_in_ipd_order(self, _attributes):
+		sewing = [[_calculated_row("Olive-S", {"Accepted": 2}), _calculated_row("Olive-M", {"Accepted": 5})]]
+		settings = frappe._dict(default_received_type="Accepted", default_rejected_received_type="Rejected")
+		with (
+			patch.object(inward.frappe, "cache") as cache,
+			patch.object(inward.frappe.db, "get_single_value", return_value="Stitching"),
+			patch.object(inward.attribute_db, "get_value", return_value="IPD-1"),
+			patch.object(
+				inward.frappe,
+				"get_cached_doc",
+				side_effect=lambda doctype, *_: IPD if doctype != "YRP Stock Settings" else settings,
+			),
+			patch.object(inward, "get_ipd_primary_values", return_value=["S", "M", "L"]),
+			patch.object(inward, "get_calculated_items", side_effect=[sewing, [], sewing, []]),
+			patch("essdee_yrp.finishing.rebuild.get_configured_cutting_process", return_value="Cutting"),
+			patch("essdee_yrp.finishing.rebuild.get_process_work_orders", return_value=["WO-1"]),
+		):
+			cache.return_value.get_value.return_value = {"sizes": ["M", "S"], "colours": ["Olive"]}
+			details = inward.get_finishing_plan_inward_details("inward_pf_size", "LOT-1")
+			self.assertEqual(inward.get_finishing_plan_inward_details("inward_pf_size", "LOT-1"), details)
+
+		self.assertEqual([page["selected_size"] for page in details["pages"]], ["S", "M"])
+		cache.return_value.get_value.assert_called_with(f"inward_pf_size{frappe.session.user}LOT-1")
+		cache.return_value.delete_value.assert_not_called()
+		self.assertEqual([page["data"]["item"]["total_sew"] for page in details["pages"]], [2, 5])
 
 
 class TestFinishingInwardEqiCheck(IntegrationTestCase):
@@ -66,7 +112,16 @@ class TestFinishingInwardEqiCheck(IntegrationTestCase):
 			patch("essdee_yrp.finishing.rebuild.get_process_work_orders", return_value=["WO-1"]),
 			self.assertRaisesRegex(frappe.ValidationError, "EQI not passed for Size S: S-0174"),
 		):
-			inward.check_eqi_status("S", "FP-1")
+			inward.check_eqi_status(["S"], ["Rose"], "FP-1")
+
+	@patch("essdee_yrp.finishing.inward.get_eqi_status", return_value={"S-0174": {"Rose": {"S": "Fail"}}})
+	def test_failed_inspection_for_unselected_colour_does_not_block(self, _status):
+		with (
+			patch("essdee_yrp.finishing.inward.frappe.db.get_value", return_value="LOT-1"),
+			patch("essdee_yrp.finishing.inward.frappe.db.get_single_value", return_value="Stitching"),
+			patch("essdee_yrp.finishing.rebuild.get_process_work_orders", return_value=["WO-1"]),
+		):
+			inward.check_eqi_status(["S"], ["Olive"], "FP-1")
 
 
 class TestFinishingOcrPrintData(IntegrationTestCase):
