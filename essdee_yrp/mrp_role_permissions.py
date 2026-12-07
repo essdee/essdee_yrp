@@ -84,6 +84,32 @@ MRP_ROLE_GRANTS = {
 	# Fabric Bill pickers in /partner.
 	**{doctype: {"Fabric User": READ} for doctype in ("SD YRP Lot", "YRP Process", "Supplier")},
 }
+# Simple Cutting units create their own cutting Work Orders and record DCs and GRNs on them.
+SIMPLE_CUTTING_GRANTS = {
+	"YRP Work Order": STORE_ENTRY,
+	"YRP Delivery Challan": STORE_ENTRY,
+	"YRP Goods Received Note": STORE_ENTRY,
+	"YRP Stock Ledger Entry": ("read", "report"),
+	**{
+		doctype: READ
+		for doctype in (
+			"SD YRP Lot",
+			"YRP Item Production Detail",
+			"SD YRP Cutting Plan",
+			"SD YRP Cutting LaySheet",
+			"SD YRP Lot Transfer",
+			"SD YRP Product Category",
+			"Item",
+			"Warehouse",
+			"Supplier",
+			"Address",
+			"YRP Process",
+			"YRP Terms and Condition",
+		)
+	},
+}
+for doctype, permission_types in SIMPLE_CUTTING_GRANTS.items():
+	MRP_ROLE_GRANTS.setdefault(doctype, {})["Simple Cutting User"] = permission_types
 # DocType -> permlevel -> role grants above level 0.
 PERMLEVEL_ROLE_GRANTS = {
 	# Accounts User sets Do Not Submit Invoice, the only permlevel 1 field.

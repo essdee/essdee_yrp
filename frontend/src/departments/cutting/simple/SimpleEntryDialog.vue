@@ -39,7 +39,6 @@
 						<Checkbox v-model="panels" :value="row.panel" />{{ row.panel }}<small v-if="Number(row.quantity) > 1">×{{ row.quantity }}</small>
 					</label>
 				</div>
-				<p class="simple-hint">All ticked by default. Untick to cut only some panels (one bundle per size × ticked panel).</p>
 			</div>
 
 			<div class="simple-field-grid">
@@ -142,7 +141,7 @@ async function save() {
 			major_colour: majorColour.value || null, set_colour: setColour.value || null,
 			fabric: fabric.value.length ? fabric.value : null,
 		})
-		emit("saved", payload)
+		emit("saved", payload, workOrder.value)
 		emit("update:visible", false)
 	} catch (reason) {
 		error.value = reason?.message || "Unable to save the entry."

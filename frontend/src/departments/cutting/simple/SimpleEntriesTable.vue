@@ -1,6 +1,6 @@
 <template>
 	<section class="simple-entries">
-		<div class="simple-section-head"><h2>Entries</h2><span>One row per simple LaySheet. Cancel shows only while the WO is open and the cut panels are still at the unit.</span></div>
+		<div class="simple-section-head"><h2>Entries</h2></div>
 		<div v-if="!entries.length" class="erp-empty-state"><i class="pi pi-list" aria-hidden="true" /><strong>No entries</strong><span>Record the first cutting entry from Make Entry.</span></div>
 		<div v-else class="erp-table-wrap">
 			<table class="erp-data-table simple-table">
@@ -34,7 +34,6 @@
 			:busy="cancelling"
 			@confirm="cancelEntry"
 		>
-			<Message severity="warn" :closable="false">Cancels GRN {{ selected?.grn || "" }} (reverses any fabric used), the LaySheet and its Marker. The Cutting Plan is kept.</Message>
 			<Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 		</DocumentConfirmationDialog>
 	</section>

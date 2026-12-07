@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { canCancelEntry, defaultPanels, entryTotals, lotTransferPayload, lotTransferRows, toPieces } from "../src/departments/cutting/simple/simpleCutting.js"
+import { canCancelEntry, defaultPanels, entryTotals, lotTransferPayload, lotTransferRows, newWorkOrderDefaults, toPieces } from "../src/departments/cutting/simple/simpleCutting.js"
 
 const PANELS = [{ panel: "Front", quantity: 1, is_major: 1 }, { panel: "Back", quantity: 1, is_major: 0 }, { panel: "Sleeve", quantity: 2, is_major: 0 }]
 
@@ -39,4 +39,11 @@ test("Lot Transfer rows edit qty only and copy every other field from the server
 	rows[0].warehouse = "Elsewhere"
 	rows[1].qty = 0
 	assert.deepEqual(lotTransferPayload(rows, serverRows), [{ item: "Cloth-White-26", warehouse: "Unit K", received_type: "Accepted", qty: 5 }])
+})
+
+test("a new Work Order defaults the supplier only when the user has one unit", () => {
+	assert.deepEqual(newWorkOrderDefaults([{ name: "Kunnathur", supplier_name: "Kunnathur" }]), { supplier: "Kunnathur" })
+	assert.deepEqual(newWorkOrderDefaults([{ name: "A" }, { name: "B" }]), {})
+	assert.deepEqual(newWorkOrderDefaults([]), {})
+	assert.deepEqual(newWorkOrderDefaults(undefined), {})
 })

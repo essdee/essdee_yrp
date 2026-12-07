@@ -19,7 +19,7 @@ from essdee_yrp.ipd_attribute_links import major_stitching_value
 
 
 def get_unit_work_orders(filters=None):
-	"""Submitted cutting Work Orders of the user's simple units."""
+	"""Cutting Work Orders of the user's simple units; submitted unless `filters` set docstatus."""
 	suppliers = get_user_simple_suppliers()
 	if not suppliers:
 		return []
@@ -37,6 +37,7 @@ def get_unit_work_orders(filters=None):
 			"process_name",
 			"creation",
 			"total_quantity",
+			"docstatus",
 		],
 		order_by="creation desc",
 	)
@@ -95,14 +96,21 @@ def get_lot_status(work_orders, entry_count):
 def get_simple_work_orders(search=None):
 	check_simple_user()
 	filters = {"name": ["like", f"%{search}%"]} if search else None
-	fields = ("name", "lot", "item", "supplier", "supplier_name", "open_status", "total_quantity")
+	fields = ("name", "lot", "item", "supplier", "supplier_name", "open_status", "total_quantity", "docstatus")
+	drafts = get_unit_work_orders({**(filters or {}), "docstatus": 0})
 	rows = get_unit_work_orders(filters)
 	rows += get_stitching_work_orders({row.lot for row in rows}, filters)
 	return {
 		"work_orders": [
 			{**{field: row.get(field) for field in fields}, "posting_date": row.creation.date()}
-			for row in rows
-		]
+			for row in drafts + rows
+		],
+		"suppliers": frappe.get_all(
+			"Supplier",
+			filters={"name": ["in", get_user_simple_suppliers()]},
+			fields=["name", "supplier_name"],
+			order_by="name",
+		),
 	}
 
 
@@ -124,6 +132,7 @@ def get_stitching_work_orders(lots, filters=None):
 			"process_name",
 			"creation",
 			"total_quantity",
+			"docstatus",
 		],
 		order_by="creation desc",
 	)

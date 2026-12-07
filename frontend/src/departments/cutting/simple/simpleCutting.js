@@ -107,3 +107,8 @@ export function formatNumber(value, digits = null) {
 	const options = digits === null ? { maximumFractionDigits: 3 } : { minimumFractionDigits: digits, maximumFractionDigits: digits }
 	return Number(value).toLocaleString("en-IN", options)
 }
+
+/** New Work Order defaults: the supplier when the user has exactly one unit. */
+export function newWorkOrderDefaults(units) {
+	return units?.length === 1 ? { supplier: units[0].name } : {}
+}

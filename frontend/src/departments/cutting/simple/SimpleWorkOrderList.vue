@@ -5,8 +5,9 @@
 				<div>
 					<p class="simple-head__eyebrow">Cutting</p>
 					<h1>Work Order</h1>
-					<p>Limited to your units<template v-if="suppliers"> ({{ suppliers }})</template>.</p>
+					<p>Limited to your units<template v-if="unitNames"> ({{ unitNames }})</template>.</p>
 				</div>
+				<Button label="New Work Order" icon="pi pi-plus" size="small" @click="newWorkOrder" />
 			</header>
 			<label class="simple-search">
 				<i class="pi pi-search" aria-hidden="true" />
@@ -28,7 +29,7 @@
 							<td>{{ row.item || "—" }}</td>
 							<td>{{ row.supplier_name || row.supplier || "—" }}</td>
 							<td class="erp-number">{{ formatNumber(row.total_quantity) }}</td>
-							<td><DocumentStatusBadge :label="row.open_status || 'Open'" /></td>
+							<td><DocumentStatusBadge :label="Number(row.docstatus) === 0 ? 'Draft' : row.open_status || 'Open'" /></td>
 						</tr>
 					</tbody>
 				</table>
@@ -38,9 +39,10 @@
 </template>
 
 <script setup>
+import Button from "primevue/button"
 import InputText from "primevue/inputtext"
 import { computed, onMounted, ref, watch } from "vue"
-import { useRouter } from "vue-router"
+import { useRoute, useRouter } from "vue-router"
 
 import { getSimpleWorkOrders } from "../../../api/simpleCutting.js"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
@@ -48,25 +50,35 @@ import ListPageSkeleton from "../../../components/common/ListPageSkeleton.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import DocumentStatusBadge from "../../../components/documents/DocumentStatusBadge.vue"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
-import { formatNumber } from "./simpleCutting.js"
+import { stageNewDocumentDefaults } from "../../../utils/newDocumentDefaults.js"
+import { formatNumber, newWorkOrderDefaults } from "./simpleCutting.js"
 import "./simple.css"
 
+const route = useRoute()
 const router = useRouter()
 const workOrders = ref([])
+const units = ref([])
 const search = ref("")
 const loading = ref(true)
 const error = ref("")
 let searchTimer = null
 
-const suppliers = computed(() => [...new Set(workOrders.value.map((row) => row.supplier_name || row.supplier).filter(Boolean))].join(", "))
+const unitNames = computed(() => units.value.map((unit) => unit.supplier_name || unit.name).join(", "))
 const workOrderRoute = (workOrderId) => ({ name: "cutting-work-order", params: { workOrderId } })
 const open = (name) => router.push(workOrderRoute(name))
+
+function newWorkOrder() {
+	stageNewDocumentDefaults("YRP Work Order", newWorkOrderDefaults(units.value), route.fullPath)
+	router.push({ name: "cutting-work-order-new" })
+}
 
 async function load() {
 	loading.value = true
 	error.value = ""
 	try {
-		workOrders.value = (await getSimpleWorkOrders(search.value.trim()))?.work_orders || []
+		const result = await getSimpleWorkOrders(search.value.trim())
+		workOrders.value = result?.work_orders || []
+		units.value = result?.suppliers || []
 	} catch (reason) {
 		error.value = reason?.message || "Unable to load work orders."
 	} finally {

@@ -7,7 +7,6 @@
 				<div class="simple-field">
 					<span class="required">To Lot</span>
 					<LinkField v-model="toLot" doctype="SD YRP Lot" :filters="{ name: ['!=', lot.lot] }" :show-open-button="false" aria-label="To Lot" />
-					<small class="simple-hint">Any other SD YRP Lot</small>
 				</div>
 			</div>
 			<div v-if="!rows.length" class="erp-empty-state"><i class="pi pi-inbox" aria-hidden="true" /><strong>No fabric balance</strong><span>This lot holds no fabric stock to transfer.</span></div>
@@ -26,7 +25,6 @@
 					</tbody>
 				</table>
 			</div>
-			<p class="simple-hint">Only Qty is editable. Rows with qty 0 are skipped. The server re-reads item, warehouse and dimensions from the lot stock.</p>
 			<Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 		</div>
 		<template #footer>

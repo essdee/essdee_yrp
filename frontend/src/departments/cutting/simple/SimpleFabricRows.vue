@@ -4,7 +4,6 @@
 			<span class="simple-fabric__label">Fabric used (optional)</span>
 			<Button label="Add fabric" icon="pi pi-plus" size="small" severity="secondary" outlined @click="add" />
 		</div>
-		<p v-if="!modelValue.length" class="simple-hint">No fabric rows: the GRN posts without fabric consumption. State the total at Close Cutting.</p>
 		<div v-for="(row, index) in modelValue" :key="index" class="simple-fabric__row">
 			<label class="simple-field"><span>Cloth</span>
 				<select class="erp-native-select" :value="row.cloth_type" @change="update(index, { cloth_type: $event.target.value, dia: '' })">

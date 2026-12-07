@@ -33,9 +33,8 @@
 							<section class="erp-card simple-entry-card">
 								<div class="simple-entry-card__head"><h2>New cutting entry</h2><Button label="New Entry" icon="pi pi-plus" :disabled="!hasOpenWorkOrder" @click="entryVisible = true" /></div>
 								<div class="simple-actions"><SimpleWorkOrderChip v-for="row in lot.work_orders || []" :key="row.name" :work-order="row" /></div>
-								<Message severity="info" :closable="false">Each entry builds the Cutting Plan, Marker, LaySheet, bundles and GRN in the background. No labels are printed. Fabric rows are optional; the total fabric used is stated once at <b>Close Cutting</b>.</Message>
 							</section>
-							<div class="simple-section-head"><h2>Balance to cut</h2><span>Ordered − cut, pieces. A hint only, not a limit.</span></div>
+							<div class="simple-section-head"><h2>Balance to cut</h2></div>
 							<SimpleQuantityGrid :sizes="lot.sizes" :rows="balanceRows" />
 						</TabPanel>
 						<TabPanel value="entries"><SimpleEntriesTable :entries="lot.entries || []" @changed="apply" /></TabPanel>
@@ -52,7 +51,6 @@
 
 <script setup>
 import Button from "primevue/button"
-import Message from "primevue/message"
 import Tab from "primevue/tab"
 import TabList from "primevue/tablist"
 import TabPanel from "primevue/tabpanel"
@@ -117,10 +115,10 @@ function apply(payload) {
 	else load()
 }
 
-function entrySaved(payload) {
+function entrySaved(payload, workOrder) {
 	apply(payload)
-	const latest = payload?.entries?.[0]
-	toast.add({ severity: "success", summary: latest ? `Lay ${latest.lay_no} saved` : "Entry saved", detail: `Plan, Marker, LaySheet, bundles and GRN created.${latest ? ` Status: ${latest.status}.` : ""}`, life: 4000 })
+	const latest = payload?.entries?.find((row) => row.work_order === workOrder)
+	toast.add({ severity: "success", summary: latest ? `Lay ${latest.lay_no} saved` : "Entry saved", life: 4000 })
 	activeTab.value = "entries"
 }
 

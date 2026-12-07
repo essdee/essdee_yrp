@@ -253,6 +253,10 @@ class TestSimpleCutting(IntegrationTestCase):
 		self.assertIn(self.work_order, names)
 		self.assertIn(self.fixture.stitching_work_order, names)
 
+	def test_work_order_list_returns_user_units_for_new_work_order(self):
+		units = [row["name"] for row in lot_workspace.get_simple_work_orders()["suppliers"]]
+		self.assertIn(frappe.db.get_value("YRP Work Order", self.work_order, "supplier"), units)
+
 	def test_close_used_below_entries_rejected(self):
 		self.make_entry(fabric=self.fabric_used(3))
 		with self.assertRaisesRegex(frappe.ValidationError, "below"):

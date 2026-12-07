@@ -2,7 +2,6 @@
 	<Dialog :visible="visible" modal class="erp-dialog--xl" :dismissable-mask="false" @update:visible="emit('update:visible', $event)">
 		<template #header><div class="simple-dialog-title"><strong>Close Cutting</strong><code>{{ workOrder }}</code></div></template>
 		<div class="simple-dialog-form">
-			<Message severity="info" :closable="false">State the total fabric used for this Work Order. Fabric not used is no longer expected from the WO (whether it left by Lot Transfer or still sits in the lot). Then the WO is closed; a non-manager raises a Close Request under the existing rule.</Message>
 			<div v-if="!rows.length" class="erp-empty-state"><i class="pi pi-inbox" aria-hidden="true" /><strong>No fabric deliverables</strong><span>This Work Order has no fabric to account for.</span></div>
 			<div v-else class="erp-table-wrap">
 				<table class="erp-data-table simple-table">
@@ -20,7 +19,6 @@
 					</tbody>
 				</table>
 			</div>
-			<p class="simple-hint">Fabric used is prefilled with Used in entries + Balance at unit. Rules: used ≥ used in entries; the lot must hold (used − used in entries), else "Record the return or correct consumption first". The table is saved as a WO comment.</p>
 			<Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 		</div>
 		<template #footer>
@@ -68,7 +66,7 @@ async function close() {
 	try {
 		const result = await closeSimpleCutting(props.workOrder, rows.value.map((row) => ({ deliverable_row: row.deliverable_row, used: Number(row.used || 0) })))
 		const summary = result?.status === "Close Request" ? `Close Request raised for ${props.workOrder}` : `${props.workOrder} closed`
-		toast.add({ severity: "success", summary, detail: "Deliverables balanced; fabric table saved as a WO comment.", life: 5000 })
+		toast.add({ severity: "success", summary, life: 5000 })
 		emit("saved", result?.lot)
 		emit("update:visible", false)
 	} catch (reason) {

@@ -489,6 +489,10 @@ const routes = [
 	{ path: "/cutting/simple-lots/:lot", name: "cutting-simple-lot", component: SimpleLotPage },
 	{ path: "/cutting/work-orders", name: "cutting-work-orders", component: SimpleWorkOrderList },
 	{
+		path: "/cutting/work-orders/new", name: "cutting-work-order-new", component: FabricWorkOrderEditorPage,
+		props: { backTo: "/cutting/work-orders", backLabel: "Work Orders", listRouteName: "cutting-work-orders", viewRouteName: "cutting-work-order" },
+	},
+	{
 		path: "/cutting/work-orders/:workOrderId", name: "cutting-work-order", component: FabricWorkOrder,
 		props: { backTo: "/cutting/work-orders", backLabel: "Work Orders", viewRouteName: "cutting-work-order", showEditorActions: false },
 	},
