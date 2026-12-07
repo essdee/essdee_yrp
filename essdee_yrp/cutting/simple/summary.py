@@ -88,6 +88,7 @@ def get_fabric_groups(lot, work_orders, ipd):
 	transferred = get_transferred(lot)
 	groups = {}
 	for work_order in work_orders:
+		delivered = get_delivered(work_order.name)
 		options = {row["item_variant"]: row for row in get_fabric_options(work_order)}
 		stock = get_stock_by_item(get_lot_stock(lot, work_order.warehouse)) if work_order.warehouse else {}
 		for row in frappe.get_doc("YRP Work Order", work_order.name).deliverables:
@@ -110,13 +111,29 @@ def get_fabric_groups(lot, work_orders, ipd):
 				option["colour"],
 				option["dia"],
 				{
-					"delivered": flt(row.qty) - flt(row.pending_quantity),
+					"delivered": delivered.pop(row.item_variant, 0),
 					"used": flt(row.stock_update),
 					"transferred": transferred.pop(row.item_variant, 0),
 					"balance": stock.pop(row.item_variant, 0),
 				},
 			)
 	return finish(list(groups.values()))
+
+
+def get_delivered(work_order):
+	"""Fabric sent by submitted DCs; pending is raised again at Close Cutting, so it cannot be used here."""
+	rows = frappe.db.sql(
+		"""
+		SELECT item.item_variant, SUM(item.delivered_quantity) AS qty
+		FROM `tabYRP Delivery Challan Item` item
+		JOIN `tabYRP Delivery Challan` parent ON parent.name = item.parent
+		WHERE parent.docstatus = 1 AND parent.work_order = %s
+		GROUP BY item.item_variant
+		""",
+		(work_order,),
+		as_dict=True,
+	)
+	return {row.item_variant: flt(row.qty) for row in rows}
 
 
 def get_stock_by_item(rows):

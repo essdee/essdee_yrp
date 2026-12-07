@@ -60,6 +60,7 @@ class TestSimpleCutting(IntegrationTestCase):
 			fields=["cutting_location"],
 		)
 		self.assertEqual([row.cutting_location for row in plans], ["Kunnathur Cutting"])
+		self.assertEqual(frappe.db.get_value("SD YRP Cutting Plan", {"lot": self.lot}, "owner"), USER)
 		lots = [row["lot"] for row in lot_workspace.get_simple_lots()["lots"]]
 		self.assertEqual(lots.count(self.lot), 1)
 
@@ -236,6 +237,21 @@ class TestSimpleCutting(IntegrationTestCase):
 		self.assertAlmostEqual(flt(self.deliverable().stock_update), 15)
 		self.assertAlmostEqual(self.stock_of(self.fabric.item_variant), 5)
 		self.assertEqual(frappe.db.get_value("YRP Work Order", self.work_order, "open_status"), "Close")
+
+	def test_summary_delivered_unchanged_after_close(self):
+		self.make_entry(fabric=self.fabric_used(3))
+		frappe.set_user("Administrator")
+		result = close.close_simple_cutting(
+			self.work_order, json.dumps([{"deliverable_row": self.fabric.deliverable_row, "used": 15}])
+		)
+		group = next(row for row in result["lot"]["summary"]["groups"] if row["title"] == "Main fabric")
+		self.assertAlmostEqual(group["rows"][0]["totals"]["delivered"], 20)
+		self.assertAlmostEqual(group["rows"][0]["totals"]["used"], 15)
+
+	def test_work_order_list_includes_stitching_work_order(self):
+		names = [row["name"] for row in lot_workspace.get_simple_work_orders()["work_orders"]]
+		self.assertIn(self.work_order, names)
+		self.assertIn(self.fixture.stitching_work_order, names)
 
 	def test_close_used_below_entries_rejected(self):
 		self.make_entry(fabric=self.fabric_used(3))

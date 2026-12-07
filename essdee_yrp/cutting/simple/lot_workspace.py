@@ -97,12 +97,42 @@ def get_simple_work_orders(search=None):
 	filters = {"name": ["like", f"%{search}%"]} if search else None
 	fields = ("name", "lot", "item", "supplier", "supplier_name", "open_status", "total_quantity")
 	rows = get_unit_work_orders(filters)
+	rows += get_stitching_work_orders({row.lot for row in rows}, filters)
 	return {
 		"work_orders": [
 			{**{field: row.get(field) for field in fields}, "posting_date": row.creation.date()}
 			for row in rows
 		]
 	}
+
+
+def get_stitching_work_orders(lots, filters=None):
+	"""Submitted stitching Work Orders of the unit's lots; the unit sends its cut panels to them by DC."""
+	if not lots:
+		return []
+	rows = frappe.get_all(
+		"YRP Work Order",
+		filters={"docstatus": 1, "lot": ["in", list(lots)], **(filters or {})},
+		fields=[
+			"name",
+			"lot",
+			"item",
+			"supplier",
+			"supplier_name",
+			"open_status",
+			"production_detail",
+			"process_name",
+			"creation",
+			"total_quantity",
+		],
+		order_by="creation desc",
+	)
+	return [
+		row
+		for row in rows
+		if row.process_name
+		== frappe.get_cached_value("YRP Item Production Detail", row.production_detail, "stiching_process")
+	]
 
 
 @frappe.whitelist()

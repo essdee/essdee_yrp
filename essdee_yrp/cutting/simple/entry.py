@@ -27,7 +27,7 @@ def create_simple_entry(
 	frappe.db.sql("SELECT name FROM `tabYRP Work Order` WHERE name = %s FOR UPDATE", (wo.name,))
 	with as_system_user() as user:
 		values = get_entry_values(wo, cutter, colour, sizes, uom, panels, major_colour, set_colour, fabric)
-		plan = get_or_create_plan(wo)
+		plan = get_or_create_plan(wo, user)
 		marker = make_marker(plan, values)
 		laysheet = make_laysheet(plan, marker, values)
 		post_entry(laysheet, wo, user)
@@ -120,7 +120,7 @@ def get_cloth_detail(row):
 	}
 
 
-def get_or_create_plan(wo):
+def get_or_create_plan(wo, user):
 	name = frappe.db.get_value(
 		"SD YRP Cutting Plan",
 		{"lot": wo.lot, "work_order": wo.name, "is_simple_cutting": 1, "docstatus": 1},
@@ -149,6 +149,7 @@ def get_or_create_plan(wo):
 	)
 	plan.insert()
 	plan.submit()
+	frappe.db.set_value(plan.doctype, plan.name, "owner", user, update_modified=False)
 	add_cut_bundle_cancelled_lot(wo.lot)
 	return plan
 
