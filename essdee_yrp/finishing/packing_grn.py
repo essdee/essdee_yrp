@@ -12,8 +12,9 @@ from yrp.utils import get_variant_attr_details
 from essdee_yrp.dynamic_packing import is_dynamic_packing_grn
 from essdee_yrp.fabric_grn import (
 	_allocate_to_work_order_deliverables,
+	get_supplier_input_shortages,
 	populate_grn_deliverables,
-	validate_supplier_input_stock,
+	throw_input_problems,
 )
 from essdee_yrp.finishing.loose_piece import get_loose_piece_stock_variant
 from essdee_yrp.finishing.parsing import json_object
@@ -46,8 +47,9 @@ def _calculate_packing_inputs(grn, work_order, ipd):
 		if is_dynamic_packing_grn(grn)
 		else _allocate_consumed_garments(grn, work_order, ipd)
 	)
-	validate_loose_piece_stock(grn, work_order, garments)
-	accessories = _allocate_consumed_accessories(grn, work_order, ipd, garments)
+	problems = get_loose_piece_shortages(grn, work_order, garments)
+	accessories = _allocate_consumed_accessories(grn, work_order, ipd, garments, problems)
+	throw_input_problems(problems)
 	return [*garments, *accessories]
 
 
@@ -181,14 +183,14 @@ def _garment_plan_row(grn, work_order, deliverables, calculated_row, output, qua
 	}
 
 
-def validate_loose_piece_stock(grn, work_order, garments):
-	"""Gate packing on the colourless Loose Piece stock the GRN consumes, per lot and type."""
+def get_loose_piece_shortages(grn, work_order, garments):
+	"""Shortage lines of the colourless Loose Piece stock the GRN consumes, per lot and type."""
 	if (getattr(grn, "flags", None) or {}).get("skip_input_stock_check"):
-		return
+		return []
 	stock_plan = [
 		{**row, "item_variant": get_loose_piece_stock_variant(grn, row["item_variant"])} for row in garments
 	]
-	validate_supplier_input_stock(work_order, grn, stock_plan, {})
+	return get_supplier_input_shortages(work_order, grn, stock_plan, {})
 
 
 def _positive_outputs_by_size(grn, ipd):
@@ -226,7 +228,7 @@ def _take_output_chunks(outputs_by_size, output_remaining, size, requested):
 	return chunks
 
 
-def _allocate_consumed_accessories(grn, work_order, ipd, garment_plan):
+def _allocate_consumed_accessories(grn, work_order, ipd, garment_plan, problems=None):
 	"""Recalculate exact packing BOM rows and map them to delivered WO inputs."""
 	if not garment_plan:
 		return []
@@ -275,7 +277,7 @@ def _allocate_consumed_accessories(grn, work_order, ipd, garment_plan):
 					"uom": bom_row["uom"],
 				}
 			)
-	return _allocate_to_work_order_deliverables(required, work_order, grn)
+	return _allocate_to_work_order_deliverables(required, work_order, grn, problems=problems)
 
 
 def _split_quantity_across_outputs(quantity, outputs):

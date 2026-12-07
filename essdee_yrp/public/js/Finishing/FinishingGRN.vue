@@ -207,6 +207,14 @@ function ratio_text(ratio) {
 }
 
 function make_grn(){
+    frappe.call({
+        method: "essdee_yrp.finishing.drafts.get_entry_prefills",
+        args: { name: cur_frm.doc.name },
+        callback: (r) => open_grn_dialog(r.message?.grn || null),
+    })
+}
+
+function open_grn_dialog(draft){
 	let popupComponent = null
     let d = new frappe.ui.Dialog({
         title: 'Create Goods Received Note',
@@ -217,14 +225,14 @@ function make_grn(){
                 "label": "Delivery Location",
                 "options": "Supplier",
                 "reqd": 1,
-                "default": location
+                "default": draft?.delivery_location || location
             },
             {
                 "fieldname": "actual_date",
                 "fieldtype": "Date",
                 "label": "Actual Date",
                 "reqd": 1,
-                "default": frappe.datetime.get_today(),
+                "default": draft?.actual_date || "",
             },
             {
                 "fieldname": "popup_grn_html",
@@ -279,8 +287,9 @@ function make_grn(){
     const el = d.fields_dict["popup_grn_html"].$wrapper.get(0);
     const props = {
         primary_values: primary_values.value,
-        box_qty: box_qty.value,
+        box_qty: draft ? { ...draft.quantities } : box_qty.value,
         packing_config: packing_config.value,
+        draft,
     };
     const vueApp = createApp(FPPopUpGRN, props);
 	popupComponent = vueApp.mount(el);

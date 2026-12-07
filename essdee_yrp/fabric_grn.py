@@ -640,7 +640,7 @@ def _aggregate_rows(rows):
 
 
 def _allocate_to_work_order_deliverables(
-	rows, wo, grn, *, exact_business_key=False, allow_process_excess=False
+	rows, wo, grn, *, exact_business_key=False, allow_process_excess=False, problems=None
 ):
 	"""Allocate each exact input demand to its Work Order input rows.
 
@@ -648,7 +648,8 @@ def _allocate_to_work_order_deliverables(
 	remainder is still consumed from the preferred matching row; the gate is the
 	supplier's stock balance, checked once for the whole GRN. With
 	``allow_process_excess`` a shortage within the Process excess % consumes
-	only the available stock.
+	only the available stock. A ``problems`` list collects the missing-input and
+	stock messages instead of raising them.
 	"""
 	from yrp.stock.utils import get_conversion_factor
 
@@ -673,15 +674,20 @@ def _allocate_to_work_order_deliverables(
 		if remaining_stock_qty > QTY_TOLERANCE:
 			plan.append(_input_plan_row(required, candidates[0], remaining_stock_qty, grn, stock_cache))
 	if missing:
-		frappe.throw(
-			_("Work Order {0} has no input row for {1}, which the Item Production Detail requires.").format(
-				wo.name, ", ".join(sorted(set(missing)))
-			),
-			title=_("Input Not On Work Order"),
-		)
+		message = _(
+			"Work Order {0} has no input row for {1}, which the Item Production Detail requires."
+		).format(wo.name, ", ".join(sorted(set(missing))))
+		if problems is None:
+			frappe.throw(message, title=_("Input Not On Work Order"))
+		problems.append(message)
 	if not (getattr(grn, "flags", None) or {}).get("skip_input_stock_check"):
 		excess_percentage = get_process_excess_percentage(wo) if allow_process_excess else 0
-		validate_supplier_input_stock(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+		if problems is None:
+			validate_supplier_input_stock(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+		else:
+			problems.extend(
+				get_supplier_input_shortages(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+			)
 	return plan
 
 
@@ -794,11 +800,22 @@ def _supplier_stock(item_variant, dimensions, grn, stock_cache):
 
 
 def validate_supplier_input_stock(wo, grn, plan, stock_cache, *, excess_percentage=0):
-	"""Reject the GRN when the supplier lacks stock for its consumed inputs.
+	"""Reject the GRN when the supplier lacks stock for its consumed inputs."""
+	throw_input_problems(
+		get_supplier_input_shortages(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+	)
 
-	Mirrors Production API's ``validate_deliverable_stock``: one line per
-	short item and stock bucket. A shortage within ``excess_percentage`` of the
-	stock is a process gain: that bucket's plan rows shrink to the stock.
+
+def throw_input_problems(lines):
+	if lines:
+		frappe.throw("<br>".join(lines), title=_("Not enough stock"))
+
+
+def get_supplier_input_shortages(wo, grn, plan, stock_cache, *, excess_percentage=0):
+	"""One line per short item and stock bucket, like Production API's ``validate_deliverable_stock``.
+
+	A shortage within ``excess_percentage`` of the stock is a process gain: that
+	bucket's plan rows shrink to the stock instead.
 	"""
 	need = defaultdict(float)
 	rows_by_key = defaultdict(list)
@@ -827,8 +844,7 @@ def validate_supplier_input_stock(wo, grn, plan, stock_cache, *, excess_percenta
 				f"{shortage:g}",
 			)
 		)
-	if lines:
-		frappe.throw("<br>".join(lines), title=_("Not enough stock"))
+	return lines
 
 
 def scale_plan_rows_to_stock(rows, required_qty, balance):

@@ -243,6 +243,14 @@ function redirect_to(doctype, docname){
 }
 
 function create_dc(){
+    frappe.call({
+        method: "essdee_yrp.finishing.drafts.get_entry_prefills",
+        args: { name: cur_frm.doc.name },
+        callback: (r) => open_dc_dialog((r.message?.delivery_challans || []).find(row => !row.source_entry) || null),
+    })
+}
+
+function open_dc_dialog(draft){
     let d = new frappe.ui.Dialog({
         title: __("Enter Quantity to Create DC"),
         fields: [
@@ -252,13 +260,13 @@ function create_dc(){
                 "options": "Supplier",
                 "label": "From Location",
                 "reqd": 1,
-                "default": location
+                "default": draft?.from_location || location
             }, {
                 "fieldname": "actual_date",
                 "fieldtype": "Date",
                 "label": "Actual Date",
                 "reqd": 1,
-                "default": frappe.datetime.get_today(),
+                "default": draft?.actual_date || "",
             },
             {
                 "fieldname": 'dc_pop_up_html',
@@ -297,6 +305,7 @@ function create_dc(){
     const vueApp = createApp(FinishingDC, props);
     i = vueApp.mount(el);
     i.update_qty()
+    if (draft) i.apply_draft(draft)
     d.show();
 }
 
