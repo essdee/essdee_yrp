@@ -43,6 +43,10 @@ export function getDuplicateWorkOrders(workOrder) {
 	return callRead("essdee_yrp.work_order_duplicates.get_duplicate_work_orders", { work_order: workOrder })
 }
 
+export function getProcessDeliveryLocation(processName) {
+	return callRead("essdee_yrp.work_order_delivery_location.get_process_delivery_location", { process_name: processName })
+}
+
 export function getWorkOrderSelectionContext(lot, processName) {
 	return callMethod("essdee_yrp.api.work_order.get_work_order_selection_context", {
 		lot,

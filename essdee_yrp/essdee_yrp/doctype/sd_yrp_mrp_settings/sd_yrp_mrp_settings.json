@@ -63,6 +63,7 @@
   "column_break_xjuz",
   "received_type_list",
   "finishing_inward_process",
+  "finishing_inward_delivery_location",
   "additional_grn_submit_role",
   "folding_lot_role",
   "quality_inspection_section",
@@ -346,6 +347,12 @@
    "fieldtype": "Link",
    "label": "Finishing Inward Process",
    "options": "YRP Process"
+  },
+  {
+   "fieldname": "finishing_inward_delivery_location",
+   "fieldtype": "Link",
+   "label": "Finishing Inward Delivery Location",
+   "options": "Supplier"
   },
   {
    "collapsible": 1,
@@ -671,7 +678,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-17 18:00:00.000000",
+ "modified": "2026-12-07 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",

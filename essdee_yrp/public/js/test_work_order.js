@@ -80,4 +80,18 @@ assert.deepEqual(messages, ["{0} is not a fabric process for this Lot's fabrics.
 dialogs.show_garment_calculate(adapter, { rows: [] });
 assert.equal(messages[1], "The Lot has no items available for this process.", "an empty garment context explains itself");
 
-console.log("work order dialog tests passed");
+async function deliveryLocationCase(doc, location) {
+	const values = [];
+	form.frappe.xcall = async (_method, args) => (args.process_name === "Stitching" ? { delivery_location: location, delivery_location_name: "Unit" } : null);
+	const frm = { doc: { docstatus: 0, ...doc }, set_value: async (field, value) => { values.push([field, value]); } };
+	await form.apply_process_delivery_location(frm);
+	return values;
+}
+
+(async () => {
+	assert.deepEqual(await deliveryLocationCase({ process_name: "Stitching" }, "S-0171"), [["delivery_location", "S-0171"]], "the finishing inward process prefills its delivery location");
+	assert.deepEqual(await deliveryLocationCase({ process_name: "Cutting" }, "S-0171"), [], "other processes keep the delivery location empty");
+	assert.deepEqual(await deliveryLocationCase({ process_name: "Stitching", delivery_location: "S-0170" }, "S-0171"), [], "a chosen delivery location is kept");
+	assert.deepEqual(await deliveryLocationCase({ process_name: "Stitching", docstatus: 1 }, "S-0171"), [], "submitted Work Orders are not changed");
+	console.log("work order dialog tests passed");
+})();
