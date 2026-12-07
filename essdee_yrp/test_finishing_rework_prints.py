@@ -67,11 +67,27 @@ def rework_row(name, variant):
 	)
 
 
+def mistake_source(name, received_type, colour="Red", creation="2026-10-01 09:00:00"):
+	row = rework_row(f"{name}-d1", "V-S")
+	row.update(received_type=received_type, quantity=2)
+	if colour != "Red":
+		row.item_variant = f"{colour}:V-S"
+	return frappe._dict(
+		rework_source(), name=name, creation=creation, completed=0, grn_rework_item_details=[row]
+	)
+
+
+def variant_attrs(variant):
+	colour, _separator, variant = variant.rpartition(":")
+	return {"Colour": colour or "Red", "Size": variant.split("-", 1)[1]}
+
+
 @contextmanager
 def patched_rework(source, mapped_sizes=("S", "M", "L", "XL")):
+	sources = source if isinstance(source, list) else [source]
 	with (
 		patch.object(frappe, "has_permission", return_value=True),
-		patch.object(rework_items, "get_rework_sources", return_value=[source]),
+		patch.object(rework_items, "get_rework_sources", return_value=sources),
 		patch.object(
 			rework_items.attribute_db,
 			"get_cached_value",
@@ -82,7 +98,7 @@ def patched_rework(source, mapped_sizes=("S", "M", "L", "XL")):
 		patch.object(
 			rework_items,
 			"get_variant_attr_details",
-			side_effect=lambda variant: {"Colour": "Red", "Size": variant.split("-", 1)[1]},
+			side_effect=variant_attrs,
 		),
 		patch(
 			"essdee_yrp.finishing.views.get_attribute_details",
@@ -137,7 +153,10 @@ class TestFinishingReworkPrints(TestCase):
 			patch.object(frappe, "get_meta", return_value=frappe._dict(default_print_format="")),
 			patch.object(frappe.db, "get_single_value", return_value=0),
 		):
-			self.assertEqual(get_desk_print_formats("YRP Goods Received Note"), ["Standard", *sorted(FORMATS.values(), key=str.casefold, reverse=True)])
+			self.assertEqual(
+				get_desk_print_formats("YRP Goods Received Note"),
+				["Standard", *sorted(FORMATS.values(), key=str.casefold, reverse=True)],
+			)
 
 	def test_rework_items_is_a_jinja_method(self):
 		self.assertIn(
@@ -160,3 +179,54 @@ class TestFinishingReworkPrints(TestCase):
 		html = frappe.get_print("YRP Goods Received Note", grn, "Essdee Rework Print", no_letterhead=1)
 		self.assertIn("GRN Rework Item - RW-", html)
 		self.assertIn("DIRECTLY OK PCS", html)
+
+	def test_mistake_types_of_one_grn_colour_show_as_one_row(self):
+		# Newest first, as get_rework_sources orders them; RW-1 is the oldest series.
+		sources = [
+			mistake_source("RW-3", "Printing Mistake"),
+			mistake_source("RW-2", "Oil Mark"),
+			mistake_source("RW-1", "Adas"),
+		]
+		with patched_rework(sources):
+			data = rework_items.get_rework_items()
+			printed, series = rework_items.get_rework_items(grn_number="GRN-1")
+		self.assertEqual(list(data["report_detail"]), ["RW-1"])
+		detail = data["report_detail"]["RW-1"]
+		self.assertEqual(detail["types"], {"Adas": 2, "Oil Mark": 2, "Printing Mistake": 2})
+		self.assertEqual(detail["total"], 6)
+		self.assertEqual(list(detail["rework_detail"]), ["Adas-Red", "Oil Mark-Red", "Printing Mistake-Red"])
+		self.assertEqual((series, list(printed["report_detail"])), ("RW-1", ["RW-1"]))
+
+	def test_other_colours_and_repeated_mistakes_stay_separate_rows(self):
+		sources = [
+			mistake_source("RW-3", "Oil Mark"),
+			mistake_source("RW-2", "Oil Mark", colour="Blue"),
+			mistake_source("RW-1", "Oil Mark"),
+		]
+		with patched_rework(sources):
+			data = rework_items.get_rework_items()
+		self.assertEqual(list(data["report_detail"]), ["RW-3", "RW-2", "RW-1"])
+
+	def test_date_range_filters_by_grn_posting_date(self):
+		with (
+			patch.object(frappe, "get_all", return_value=["GRN-1"]) as grns,
+			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(rework_items, "get_rework_sources", return_value=[]) as sources,
+		):
+			rework_items.get_rework_items(lot="LOT-1", from_date="2026-12-01", to_date="2026-12-07")
+		grns.assert_called_once_with(
+			"YRP Goods Received Note",
+			filters={"posting_date": ["between", ["2026-12-01", "2026-12-07"]]},
+			pluck="name",
+		)
+		sources.assert_called_once_with([["lot", "=", "LOT-1"], ["grn_number", "in", ["GRN-1"]]])
+
+	def test_date_range_without_grns_returns_no_rows(self):
+		with (
+			patch.object(frappe, "get_all", return_value=[]),
+			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(rework_items, "get_rework_sources") as sources,
+		):
+			data = rework_items.get_rework_items(from_date="2026-12-01")
+		sources.assert_not_called()
+		self.assertEqual(data["report_detail"], {})

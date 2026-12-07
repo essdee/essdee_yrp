@@ -8,6 +8,8 @@
 		:has-results="resultLots.length > 0"
 		:generate-disabled="Boolean(lotValidation)"
 		copyable
+		printable
+		:print-subtitle="printSubtitle"
 		@generate="generate"
 		@reset="reset"
 	>
@@ -95,6 +97,7 @@ const lotValidation = computed(() => {
 	return ""
 })
 const lotHelpText = computed(() => lotValidation.value || `Choose up to ${maximumLots} Lots. Blocks follow the selected order.`)
+const printSubtitle = computed(() => `Lot: ${resultLots.value.map(lot => lot.lot).join(", ")}`)
 const planCount = computed(() => resultLots.value.reduce((count, lot) => count + (lot.cutting_plans?.length || 0), 0))
 const rowCounts = computed(() => resultLots.value.reduce((counts, lot) => {
 	for (const plan of lot.cutting_plans || []) {
