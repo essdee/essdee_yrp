@@ -450,15 +450,29 @@ def execute_plan_command(name: str, command: str, payload=None, expected_modifie
 
 
 @frappe.whitelist()
-def prepare_inward_print(name: str, size: str) -> dict:
-	"""Store the selected size for the Inward print format and return its print URL."""
+def get_inward_print_options(name: str) -> dict:
+	doc = get_plan(name)
+	if not get_plan_actions(doc)["print_inward"]:
+		frappe.throw(_("Finishing Inward print is not available for this Finishing Plan."))
+	return {
+		"sizes": transactions.get_primary_values(doc.lot, doc.production_detail),
+		"colours": inward.get_inward_print_colours(doc),
+	}
+
+
+@frappe.whitelist()
+def prepare_inward_print(name: str, sizes: list | str, colours: list | str) -> dict:
+	"""Store the selected sizes and colours for the Inward print format and return its print URL."""
 
 	doc = get_plan(name)
 	if not get_plan_actions(doc)["print_inward"]:
 		frappe.throw(_("Finishing Inward print is not available for this Finishing Plan."))
-	if size not in transactions.get_primary_values(doc.lot, doc.production_detail):
-		frappe.throw(_("Select a size from this Finishing Plan."))
-	inward.cache_selected_size("inward_pf_size", size, doc.name)
+	sizes, colours = frappe.parse_json(sizes), frappe.parse_json(colours)
+	if not set(sizes) <= set(transactions.get_primary_values(doc.lot, doc.production_detail)):
+		frappe.throw(_("Select sizes from this Finishing Plan."))
+	if not set(colours) <= set(inward.get_inward_print_colours(doc)):
+		frappe.throw(_("Select colours from this Finishing Plan."))
+	inward.cache_print_selection("inward_pf_size", sizes, colours, doc.name)
 	return {
 		"url": "/printview?"
 		+ urlencode(

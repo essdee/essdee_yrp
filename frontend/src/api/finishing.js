@@ -27,8 +27,12 @@ export function executeFinishingPlanCommand(name, command, payload = {}, expecte
 	})
 }
 
-export function prepareFinishingInwardPrint(name, size) {
-	return callMethod(`${WORKSPACE_METHOD}.prepare_inward_print`, { name, size })
+export function getFinishingInwardPrintOptions(name) {
+	return callMethod(`${WORKSPACE_METHOD}.get_inward_print_options`, { name })
+}
+
+export function prepareFinishingInwardPrint(name, sizes, colours) {
+	return callMethod(`${WORKSPACE_METHOD}.prepare_inward_print`, { name, sizes, colours })
 }
 
 export async function searchUnconfiguredLots(text = "") {
