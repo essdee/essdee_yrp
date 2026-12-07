@@ -11,11 +11,11 @@ const nodes = (root, predicate) => findNodes(root, predicate)
 const tick = async () => { await new Promise(done => setImmediate(done)); await Vue.nextTick() }
 const Button = props => Vue.h("button", props, props.label)
 
-function mountShell(beforeCopy, copyElementAsImage) {
+function mountShell(beforeCopy, copyElementAsImage, printElement = async () => {}) {
 	globalThis.window ??= { setTimeout, clearTimeout }
 	const shell = loadComponent(resolve("frontend/src/components/reports/ReportShell.vue"), {
 		"primevue/button": Button, "primevue/message": () => null, "primevue/skeleton": () => null,
-		"./copyElementAsImage.js": { copyElementAsImage, copyPendingImage: () => false },
+		"./copyElementAsImage.js": { copyElementAsImage, copyPendingImage: () => false }, "./printElement.js": { printElement },
 		"../../composables/useCopyFeedback.js": { useCopyFeedback: options => useCopyFeedback({ ...options, toast: { add() {} } }) },
 		"./ReportActions.vue": () => null, "./ReportExportButton.vue": () => null,
 		"./reportExport.js": { renderedReportRows: () => [] },
@@ -23,7 +23,7 @@ function mountShell(beforeCopy, copyElementAsImage) {
 		"../navigation/InlinePageNavigation.vue": () => null,
 		"../navigation/pageNavigationContext.js": { usePageNavigation: () => null },
 	})
-	return mountComponent(shell, { title: "Rework Details", generated: true, hasResults: true, copyable: true, beforeCopy })
+	return mountComponent(shell, { title: "Rework Details", generated: true, hasResults: true, copyable: true, printable: true, printSubtitle: "Lot: L-1", beforeCopy })
 }
 const copyButton = root => nodes(root, node => node.type === "button" && node.props.label === "Copy Report")[0]
 
@@ -39,6 +39,17 @@ test("Copy Report runs beforeCopy first and undoes it after the capture, even wh
 		await tick()
 		assert.deepEqual(calls, ["prepare", "copy", "restore"])
 	}
+})
+
+test("Print prepares the report like Copy and prints it without filters, with the title and applied filters", async () => {
+	const calls = []
+	const root = mountShell(async () => { calls.push("prepare"); return () => calls.push("restore") }, async () => {}, async (element, options) => {
+		calls.push("print")
+		assert.deepEqual(options, { title: "Rework Details", subtitle: "Lot: L-1", hide: [".report-shell__filters", ".report-shell__refreshing", ".report-shell__heading"] })
+	})
+	nodes(root, node => node.type === "button" && node.props.label === "Print")[0].props.onClick()
+	await tick()
+	assert.deepEqual(calls, ["prepare", "print", "restore"])
 })
 
 test("FinishingSeriesTable expandAll opens every detail row and drops the toggle columns", () => {

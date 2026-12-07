@@ -27,6 +27,18 @@
 					:disabled="loading || copying || !generated || !hasResults"
 					@click="copyReport"
 				/>
+				<Button
+					v-if="printable"
+					type="button"
+					label="Print"
+					icon="pi pi-print"
+					severity="secondary"
+					outlined
+					class="erp-action-button"
+					:loading="printing"
+					:disabled="loading || printing || !generated || !hasResults"
+					@click="printReport"
+				/>
 				<slot name="actions" />
 				<ReportActions :items="moreActions" />
 				<ReportExportButton
@@ -80,6 +92,7 @@ import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
 
 import { copyElementAsImage, copyPendingImage } from "./copyElementAsImage.js"
+import { printElement } from "./printElement.js"
 import { useCopyFeedback } from "../../composables/useCopyFeedback.js"
 import ReportActions from "./ReportActions.vue"
 import ReportExportButton from "./ReportExportButton.vue"
@@ -96,6 +109,9 @@ const props = defineProps({
 	error: { type: String, default: "" },
 	hasResults: { type: Boolean, default: false },
 	copyable: { type: Boolean, default: false },
+	/** Shows Print, which prints the report as shown on an A4 page; `printSubtitle` names the applied filters. */
+	printable: { type: Boolean, default: false },
+	printSubtitle: { type: String, default: "" },
 	/** Runs before Copy Report captures; may mount hidden rows and return a function that undoes it. */
 	beforeCopy: { type: Function, default: null },
 	/** Runs before a rendered (DOM) export reads the rows, for incremental tables owned outside the shell; may return a restore function. */
@@ -146,6 +162,21 @@ function copyReport() {
 			restoreRows()
 		}
 	})
+}
+
+const printing = ref(false)
+async function printReport() {
+	printing.value = true
+	const restoreRows = await renderAllRows()
+	const restoreState = props.beforeCopy ? await props.beforeCopy() : null
+	await nextTick()
+	try {
+		await printElement(reportRoot.value, { title: props.title, subtitle: props.printSubtitle, hide: [...COPY_HIDDEN, ".report-shell__heading"] })
+	} finally {
+		restoreState?.()
+		restoreRows()
+		printing.value = false
+	}
 }
 
 /** Mounts every row before a rendered export reads the DOM; a Desk export rebuilds rows on the server. */

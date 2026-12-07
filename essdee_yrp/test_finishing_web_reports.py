@@ -108,6 +108,21 @@ class TestFinishingWebReports(TestCase):
 			],
 		)
 
+	def test_rework_details_filter_by_goods_received_note_and_grn_dates(self):
+		reports = self._reports()
+		with patch(
+			"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_items",
+			return_value=(REWORK, "RW-2"),
+		) as source:
+			data = reports.get_rework_details(
+				from_date="2026-12-01", to_date="2026-12-07", goods_received_note="GRN-2"
+			)
+		self.assertEqual(data, REWORK)
+		self.assertEqual(source.call_args.kwargs["grn_number"], "GRN-2")
+		self.assertEqual(
+			(source.call_args.kwargs["from_date"], source.call_args.kwargs["to_date"]), ("2026-12-01", "2026-12-07")
+		)
+
 	def test_packing_dpr_passes_the_frappe_15_arguments(self):
 		reports = self._reports()
 		with patch(

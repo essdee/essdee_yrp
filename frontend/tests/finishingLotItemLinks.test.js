@@ -34,3 +34,11 @@ test("finishing lot and item filters go through the shared link search", () => {
 		assert.doesNotMatch(source, /doctype="Item"[^>]*allow-variants/, file)
 	}
 })
+
+test("Rework Details filters by GRN date range and Goods Received Note", () => {
+	const source = read("FinishingReworkDetails.vue")
+	assert.match(source, /<DateField v-model="filters\.fromDate" label="From Date" \/>/)
+	assert.match(source, /<DateField v-model="filters\.toDate" label="To Date" \/>/)
+	assert.match(source, /<LinkField v-model="filters\.goodsReceivedNote" doctype="YRP Goods Received Note" label="Goods Received Note"/)
+	assert.match(source, /from_date: filters\.fromDate,\s+to_date: filters\.toDate,\s+goods_received_note: filters\.goodsReceivedNote,/)
+})

@@ -21,7 +21,7 @@ function mountShell(props, { copy = () => new Promise(() => {}), toast = { add()
 		"primevue/menu": props => Vue.h("menu", props),
 		"primevue/message": () => null,
 		"primevue/skeleton": () => null,
-		"./copyElementAsImage.js": { copyElementAsImage: copy, copyPendingImage: () => false },
+		"./copyElementAsImage.js": { copyElementAsImage: copy, copyPendingImage: () => false }, "./printElement.js": { printElement: async () => {} },
 		"../../composables/useCopyFeedback.js": { useCopyFeedback: options => useCopyFeedback({ ...options, toast }) },
 		"./ReportExportButton.vue": ExportStub,
 		"./reportExport.js": { renderedReportRows: () => [] },
