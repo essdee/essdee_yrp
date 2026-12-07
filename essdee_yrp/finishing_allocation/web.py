@@ -10,8 +10,8 @@ from essdee_yrp.finishing_allocation.allocation import (
 	get_allocation_view,
 	merge_lot_rows,
 )
-from essdee_yrp.finishing_allocation.sources import DONE_STATUSES, FINISHING_PLAN
-from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION
+from essdee_yrp.finishing_allocation.auto import get_open_unallocated_lots
+from essdee_yrp.time_and_action.create import LOT
 
 UNALLOCATED_LIMIT = 200
 
@@ -142,23 +142,7 @@ def freeze_dispatch_dates(name: str, modified: str) -> dict:
 @frappe.whitelist()
 def get_unallocated_lots(search: str | None = None) -> list[dict]:
 	"""Lots with an In Progress T&A or a Finishing Plan that is not Done, and on no allocation row."""
-	allocated = set(
-		frappe.get_all(ALLOCATION_ROW, filters={"parenttype": ALLOCATION}, pluck="lot", distinct=True)
-	)
-	in_progress = frappe.get_all(
-		TIME_AND_ACTION,
-		filters={"against": LOT, "status": "In Progress"},
-		fields=["against_id as lot", "name as time_and_action"],
-	)
-	open_plans = frappe.get_all(
-		FINISHING_PLAN,
-		filters={"fp_status": ["not in", DONE_STATUSES], "docstatus": ["<", 2]},
-		fields=["lot", "name as finishing_plan", "fp_status"],
-	)
-	candidates = {}
-	for row in [*in_progress, *open_plans]:
-		if row.lot and row.lot not in allocated:
-			candidates.setdefault(row.lot, frappe._dict(lot=row.lot)).update(row)
+	candidates = get_open_unallocated_lots()
 	lots = frappe.get_list(
 		LOT,
 		filters={"name": ["in", list(candidates) or [""]]},
