@@ -234,8 +234,10 @@ def make_process_cost(lot, process_name, supplier):
 		}
 	)
 	cost.insert(ignore_permissions=True)
-	cost = apply_workflow(cost, "Submit")
-	return apply_workflow(cost, "Approve")
+	for action, state in (("Submit", "Approval Pending"), ("Approve", "Approved")):
+		if cost.workflow_state not in (state, "Approved"):
+			cost = apply_workflow(cost, action)
+	return cost
 
 
 def receive_fabric_in_store(work_order, deliver_qty=None):
