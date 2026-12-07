@@ -88,6 +88,9 @@ def get_report_permissions():
 
 	can_view_reports = can_read_cutting or can_read_stock
 	reports.update({key.replace("_", "-"): value["can_read"] for key, value in department_report_capabilities("cutting", can_view_reports).items()})
+	from essdee_yrp.cutting.plan_editor import get_cutting_locations
+
+	reports["cutting_locations"] = get_cutting_locations()
 	return reports
 
 

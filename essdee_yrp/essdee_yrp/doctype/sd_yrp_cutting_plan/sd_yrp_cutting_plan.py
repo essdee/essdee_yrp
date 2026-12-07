@@ -28,7 +28,11 @@ from essdee_yrp.fabric_substitution import substitution_index
 from essdee_yrp.print_helpers import set_attribute_display_values
 
 DEFAULT_PIECE_WEIGHT_TOLERANCE = 0.003
-LAYSHEET_LOCKED_FIELDS = {"cutting_location": "Cutting Location", "is_manual_entry": "Is Manual Entry"}
+LAYSHEET_LOCKED_FIELDS = {
+	"cutting_location": "Cutting Location",
+	"is_manual_entry": "Is Manual Entry",
+	"is_simple_cutting": "Is Simple Cutting",
+}
 
 
 def _get_submitted_cutting_plan(name, permission="write"):
