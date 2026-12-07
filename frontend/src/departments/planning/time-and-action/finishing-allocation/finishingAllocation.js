@@ -33,8 +33,8 @@ export function arrangedAllocationColumns(layout) {
 	return [{ ...ALLOCATION_COLUMNS[0], frozen: arranged.some((column) => column.frozen), lastFrozen: false }, ...arranged]
 }
 
-/** Hidden behind Show completed: Done (dispatched) or its T&A's last action is done. */
-export const isFinishingCompleted = (row) => Boolean(row.is_done || row.is_completed)
+/** Hidden behind Show completed: Done (dispatched) or its T&A's last action is done, unless the Lot is still open. */
+export const isFinishingCompleted = (row) => Boolean((row.is_done || row.is_completed) && !row.is_open)
 
 /** The row whose Start is typed (the unit's first start date): the first open row. */
 export const startDateRow = (rows) => rows.find((row) => !row.is_done) || null

@@ -2,13 +2,14 @@ import frappe
 
 from essdee_yrp.finishing_allocation import web
 from essdee_yrp.finishing_allocation.auto import (
+	allocate_finishing_plan_lot,
 	allocate_open_lots,
 	allocate_time_and_action_lot,
 	allocate_work_order_lot,
 )
 from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocation, make_unit, planned_lot
 from essdee_yrp.time_and_action.create import create_time_and_action
-from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
+from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
 from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_master, use_company_holidays
 
 FINISHING_ACTION = STEPS[-1][0]
@@ -23,6 +24,21 @@ def make_packing_work_order(lot, supplier, includes_packing=1):
 			"lot": lot,
 			"supplier": supplier,
 			"includes_packing": includes_packing,
+		}
+	)
+	doc.db_insert()
+	return doc
+
+
+def make_finishing_plan(lot, work_order, fp_status="Ready to Pack"):
+	"""A bare Finishing Plan, written without validation; returns it for the hook."""
+	doc = frappe.get_doc(
+		{
+			"doctype": "SD YRP Finishing Plan",
+			"name": f"FP-FA-AUTO-{frappe.generate_hash(length=6)}",
+			"lot": lot,
+			"work_order": work_order,
+			"fp_status": fp_status,
 		}
 	)
 	doc.db_insert()
@@ -99,3 +115,33 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertEqual(allocate_open_lots().get(UNITS[0]), [self.lot])
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
 		self.assertIsNone(allocate_open_lots().get(UNITS[0]))
+
+	def test_open_lot_without_a_finishing_unit_is_listed_as_unassigned(self):
+		self.create(self.lot)
+		payload = web.get_allocations()
+		self.assertIn(self.lot, [row["lot"] for row in payload["unassigned"]])
+		self.assertNotIn(self.manual, [row["lot"] for row in payload["unassigned"]])
+
+	def test_saving_a_finishing_plan_allocates_its_lot(self):
+		work_order = make_packing_work_order(self.lot, UNITS[0])
+		allocate_finishing_plan_lot(make_finishing_plan(self.lot, work_order.name))
+		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
+
+	def test_partially_dispatched_lot_with_an_in_progress_time_and_action_stays_open(self):
+		self.create(self.lot, UNITS[0])
+		work_order = make_packing_work_order(self.lot, UNITS[0])
+		make_finishing_plan(self.lot, work_order.name, "Partially Dispatched")
+		row = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.lot)
+		self.assertTrue(row["is_done"])
+		self.assertTrue(row["is_open"])
+		manual = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.manual)
+		self.assertFalse(manual["is_open"])
+
+	def test_in_progress_time_and_action_with_every_action_done_is_not_open(self):
+		name = self.create(self.lot, UNITS[0])
+		work_order = make_packing_work_order(self.lot, UNITS[0])
+		make_finishing_plan(self.lot, work_order.name, "Dispatched")
+		save_actuals(name, {action: "2026-11-20" for action, _days in STEPS})
+		row = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.lot)
+		self.assertEqual(row["status"], "Completed")
+		self.assertFalse(row["is_open"])

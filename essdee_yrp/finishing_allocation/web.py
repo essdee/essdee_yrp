@@ -9,6 +9,7 @@ from essdee_yrp.finishing_allocation.allocation import (
 	EDITABLE_FIELDS,
 	get_allocation_view,
 	merge_lot_rows,
+	schedule_allocation,
 )
 from essdee_yrp.finishing_allocation.auto import get_open_unallocated_lots
 from essdee_yrp.time_and_action.create import LOT
@@ -18,12 +19,13 @@ UNALLOCATED_LIMIT = 200
 
 @frappe.whitelist()
 def get_allocations() -> dict:
-	"""Every unit's allocation with live-computed rows."""
+	"""Every unit's allocation with live-computed rows, and the open Lots on no unit yet."""
 	names = frappe.get_list(ALLOCATION, pluck="name", order_by="unit_name asc")
 	return {
 		"can_write": bool(frappe.has_permission(ALLOCATION, "write")),
 		"can_create": bool(frappe.has_permission(ALLOCATION, "create")),
 		"allocations": [get_allocation_view(frappe.get_doc(ALLOCATION, name)) for name in names],
+		"unassigned": get_unallocated_lots(),
 	}
 
 
@@ -131,10 +133,10 @@ def add_lots(name: str, modified: str, lots: list | str) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def freeze_dispatch_dates(name: str, modified: str) -> dict:
-	"""Baseline: copy every row's Revised Dispatch Date into Frozen Dispatch Date."""
+	"""Baseline: copy every row's Revised Dispatch Date (the T&A Dispatch date) into Frozen Dispatch Date."""
 	doc = get_latest(name, modified)
-	for row in doc.rows:
-		row.frozen_dispatch_date = row.revised_dispatch_date
+	for row, values in zip(doc.rows, schedule_allocation(doc), strict=True):
+		row.frozen_dispatch_date = values["revised_dispatch_date"]
 	doc.save()
 	return get_allocation_view(doc)
 

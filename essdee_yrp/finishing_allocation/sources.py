@@ -31,6 +31,7 @@ MRP_UPDATED = "Updated"
 MRP_NOT_UPDATED = "Not updated"
 MRP_NO_PPO = "No PPO"
 NO_TIME_AND_ACTION = "No T&A"
+FINAL_SHEET_STATUSES = ("Dispatched", "Completed")
 
 
 def is_done_status(fp_status) -> bool:
@@ -58,7 +59,15 @@ def get_lot_facts(lots) -> dict:
 		lot_facts.is_done = is_done_status(lot_facts.fp_status)
 		lot_facts.lot_qty = get_lot_qty(lot_facts)
 		lot_facts.status = stages.get(lot_facts.lot, NO_TIME_AND_ACTION)
+		lot_facts.is_open = is_open_lot(lot_facts)
 	return facts
+
+
+def is_open_lot(lot_facts) -> bool:
+	"""Still in finishing: an In Progress T&A whose sheet Status is not final, or a Finishing Plan that is not Done."""
+	if lot_facts.time_and_action and lot_facts.status not in FINAL_SHEET_STATUSES:
+		return True
+	return bool(lot_facts.finishing_plan and not lot_facts.is_done)
 
 
 def add_mrp_statuses(facts):

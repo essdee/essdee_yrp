@@ -498,6 +498,9 @@ doc_events = {
 	"SD YRP Time and Action": {
 		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_time_and_action_lot",
 	},
+	"SD YRP Finishing Plan": {
+		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_finishing_plan_lot",
+	},
 	"SD YRP Lot": {
 		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
 		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
