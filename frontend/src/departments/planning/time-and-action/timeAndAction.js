@@ -63,7 +63,7 @@ export function getRunningDelay(delay) {
 export function getImpact(data, hasChanges) {
 	const days = Number(data?.delivery_days_moved) || 0
 	if (!hasChanges || !days) {
-		return { tone: "none", text: hasChanges ? "No change to expected delivery" : "Enter actual dates to see the effect on delivery" }
+		return { tone: "none", text: hasChanges ? "No change to expected delivery" : "" }
 	}
 	const from = formatDisplayDate(data.delivery_date_before, "")
 	const to = formatDisplayDate(data.delivery_date_after, "")
@@ -93,8 +93,6 @@ export function getReviseMessage(data) {
 	return `Every action's Freeze Date is replaced by its current Rescheduled Date, and the old dates are logged with your reason. Revisions are limited per T&A. Dispatch date changes from ${formatDisplayDate(last.date, "")} to ${formatDisplayDate(last.rescheduled_date, "")}.`
 }
 
-export const REVISE_HELP = "Revise Dates makes the current Rescheduled Dates the new baseline: every action's Freeze Date is replaced by its Rescheduled Date, and the old dates are logged with your reason. Only the revised-date approver role can do it, a limited number of times per T&A."
-
 /** Desk label of a T&A's `against` DocType. */
 export function againstLabel(doctype) {
 	return doctype === "SD YRP Lot" ? "Lot" : doctype === "YRP Production Order" ? "Production Order" : doctype || ""
@@ -108,7 +106,7 @@ export function againstShortLabel(doctype) {
 /** Stepper state per row status; blocked reads as Locked until its dependencies are dated. */
 export const STEP_LABELS = { done: "Done", due: "Due", overdue: "Overdue", blocked: "Locked", error: "Check date" }
 
-/** The 12 columns of the Lot "Time and Action" report view, Desk labels and Desk value mapping. */
+/** The 11 columns of the Lot "Time and Action" report view, Desk labels and Desk value mapping. */
 export const REPORT_COLUMNS = [
 	{ key: "action", label: "Action" },
 	{ key: "department", label: "Department" },
@@ -118,7 +116,6 @@ export const REPORT_COLUMNS = [
 	{ key: "date", label: "Freeze Date", date: true },
 	{ key: "rescheduled_date", label: "Rescheduled Date", date: true },
 	{ key: "actual_date", label: "Actual Date", date: true },
-	{ key: "actual_delay", label: "Planned Delay", number: true, signed: true },
 	{ key: "date_diff", label: "Rescheduled Delay", number: true, signed: true },
 	{ key: "reason", label: "Reason" },
 	{ key: "performance", label: "Performance", number: true, suffix: "%" },
@@ -157,4 +154,10 @@ export function removeFromQueue(rows, name) {
 export function departmentLotLocation(routePath, lot, tab) {
 	const department = String(routePath || "").split("/")[1] === "merch" ? "merch" : "planning"
 	return { path: `/${department}/lots/${encodeURIComponent(lot)}`, query: tab ? { tab } : {} }
+}
+
+/** In-app path of the document that opened the Update page (`?back=`), else "". */
+export function getDocumentBack(back) {
+	const path = typeof back === "string" ? back : ""
+	return path.startsWith("/") && !path.startsWith("//") ? path : ""
 }

@@ -38,6 +38,7 @@
 			panel-class="erp-date-time-panel"
 			:pt="pickerPt"
 			@update:model-value="updateValue"
+			@input="onInput"
 			@blur="onBlur"
 			@keydown="onKeydown"
 		/>
@@ -148,8 +149,16 @@ function commitTypedDate(text) {
 	updateValue(typed)
 }
 
+/** Text as typed; a re-render while the picker panel closes (Tab, outside click) can wipe the input before blur. */
+let typedText = ""
+
+function onInput(event) {
+	typedText = event?.target?.value ?? ""
+}
+
 function onBlur(event) {
-	commitTypedDate(event?.value)
+	commitTypedDate(event?.value || typedText)
+	typedText = ""
 	emit("blur", event)
 }
 

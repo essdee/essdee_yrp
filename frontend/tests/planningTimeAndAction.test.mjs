@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 
 import {
 	REPORT_COLUMNS, STEP_LABELS, againstLabel, againstShortLabel, canEditRow, countStatuses, getBlockedBy, getDelay, getImpact, getPendingSummary,
-	getReviseMessage, getRowStatus, getRunningDelay, getSaveMessage, reportCell, reportTone,
+	getDocumentBack, getReviseMessage, getRowStatus, getRunningDelay, getSaveMessage, reportCell, reportTone,
 } from "../src/departments/planning/time-and-action/timeAndAction.js"
 import {
 	describeActionChanges, getDependsOn, getDependsOnOptions, getEditDependsOnOptions, getInsertSlots, getLastDatedIndex,
@@ -31,7 +31,7 @@ test("save bar impact line comes from preview_actual_dates in working days", () 
 	assert.deepEqual(getImpact(data, true), { tone: "late", from: "19-12-2026", to: "22-12-2026", text: "+2 working days" })
 	assert.deepEqual(getImpact({ ...data, delivery_days_moved: -1 }, true), { tone: "early", from: "19-12-2026", to: "22-12-2026", text: "1 working day earlier" })
 	assert.equal(getImpact({ ...data, delivery_days_moved: 0 }, true).text, "No change to expected delivery")
-	assert.equal(getImpact({}, false).text, "Enter actual dates to see the effect on delivery")
+	assert.equal(getImpact({}, false).text, "")
 	assert.equal(getSaveMessage(data), "Expected delivery moves 19-12-2026 to 22-12-2026, +2 working days.")
 	assert.equal(getSaveMessage({ delivery_date_before: "2026-12-19", delivery_days_moved: 0 }), "Expected delivery stays 19-12-2026.")
 })
@@ -70,14 +70,14 @@ test("rows are editable only on In Progress T&As by the row's department, Admini
 	assert.equal(canEditRow({ status: "Completed", departments: [], can_update_all_departments: true }, row), false)
 })
 
-test("report view has the 12 Desk columns in order with Desk value mapping", () => {
+test("report view has the 11 Desk columns in order with Desk value mapping; no Planned Delay", () => {
 	assert.deepEqual(REPORT_COLUMNS.map((column) => column.label), [
 		"Action", "Department", "Lead Time", "Work Station", "Planned Date", "Freeze Date", "Rescheduled Date",
-		"Actual Date", "Planned Delay", "Rescheduled Delay", "Reason", "Performance",
+		"Actual Date", "Rescheduled Delay", "Reason", "Performance",
 	])
 	const row = { actual_date: "2026-11-10", actual_delay: 2, date_diff: 1, performance: 80 }
 	const cell = (label) => reportCell(row, REPORT_COLUMNS.find((column) => column.label === label))
-	assert.deepEqual([cell("Actual Date"), cell("Planned Delay"), cell("Rescheduled Delay"), cell("Performance")], ["10-11-2026", "2", "1", "80%"])
+	assert.deepEqual([cell("Actual Date"), cell("Rescheduled Delay"), cell("Performance")], ["10-11-2026", "1", "80%"])
 })
 
 test("revise prompt names the dispatch date change", () => {
@@ -86,8 +86,8 @@ test("revise prompt names the dispatch date change", () => {
 })
 
 test("report view colours negative delays red and positive green", () => {
-	const column = REPORT_COLUMNS.find((item) => item.label === "Planned Delay")
-	assert.deepEqual([-2, 0, 1].map((value) => reportTone({ actual_delay: value }, column)), ["neg", "", "pos"])
+	const column = REPORT_COLUMNS.find((item) => item.label === "Rescheduled Delay")
+	assert.deepEqual([-2, 0, 1].map((value) => reportTone({ date_diff: value }, column)), ["neg", "", "pos"])
 	assert.equal(reportTone({ reason: "x" }, REPORT_COLUMNS.find((item) => item.label === "Reason")), "")
 })
 
@@ -102,8 +102,18 @@ test("update page is a split view: queue on the left, the ?ta= T&A in the cockpi
 	assert.match(panel, /Discard changes to \$\{selected\}\?/)
 	assert.doesNotMatch(panel, /useRoute|useRouter|ta-list__expand|toggle\(/)
 	const page = taSource("TimeAndActionUpdate.vue")
-	assert.match(page, /<TimeAndActionUpdatePanel :lot="route.query.lot \|\| ''" :item="route.query.item \|\| ''" :ta="route.query.ta \|\| ''" @navigate="router.replace\(\{ query: \$event \}\)" \/>/)
-	assert.match(taSource("LotTimeAndActionTab.vue"), /query: \{ lot: lot \|\| undefined, ta: data.name \}/)
+	assert.match(page, /<TimeAndActionUpdatePanel :lot="route.query.lot \|\| ''" :item="route.query.item \|\| ''" :ta="route.query.ta \|\| ''" @navigate="router.replace\(\{ query: \{ \.\.\.\$event, back: documentBack \|\| undefined \} \}\)" \/>/)
+	assert.match(taSource("LotTimeAndActionTab.vue"), /query: \{ lot: lot \|\| undefined, ta: data.name, back: route.fullPath \}/)
+})
+
+test("Update page has Back only when opened from a document", () => {
+	const page = taSource("TimeAndActionUpdate.vue")
+	assert.match(page, /:back-to="documentBack \|\| backTo"/)
+	assert.match(page, /:inline-navigation="!documentBack"/)
+	assert.equal(getDocumentBack("/merch/lots/F0826-37%2F1?tab=time-and-action"), "/merch/lots/F0826-37%2F1?tab=time-and-action")
+	assert.equal(getDocumentBack(undefined), "")
+	assert.equal(getDocumentBack("//evil.example"), "")
+	assert.equal(getDocumentBack("https://evil.example"), "")
 })
 
 test("queue cards show the T&A, running delay chip, item, Lot or PO and dated progress", () => {
@@ -176,6 +186,17 @@ test("header titles the T&A by its Lot or PO id and shows the T&A id small", () 
 	assert.match(header, /<h2><span class="ta-head__kind">\{\{ againstShortLabel\(data\.against\) \}\}<\/span> \{\{ data\.against_id \}\}<\/h2>/)
 	assert.match(header, /<span class="ta-head__name" title="T&A ID">\{\{ data\.name \}\}<\/span>/)
 	assert.doesNotMatch(header, /<h2>\{\{ data\.name \}\}/)
+	assert.match(header, /Master: <strong>\{\{ data\.master \}\}<\/strong>/)
+	assert.match(header, /Qty: <strong>\{\{ formatQty\(data\.qty\) \}\}<\/strong>/)
+	assert.match(header, /<span class="ta-head__counts"><b>\{\{ counts\.done \}\}<\/b> done · <b class="is-overdue">\{\{ counts\.overdue \}\}<\/b> overdue · <b>\{\{ counts\.due \}\}<\/b> due/)
+	assert.doesNotMatch(taSource("TimeAndActionEditor.vue"), /counts\.done/)
+})
+
+test("T&A Update has no helper texts", () => {
+	const header = taSource("TimeAndActionHeader.vue")
+	assert.doesNotMatch(header, /Complete unlocks|ta-head__hint|REVISE_HELP|pi-info-circle/)
+	assert.doesNotMatch(taSource("timeAndAction.js"), /Enter actual dates to see the effect on delivery|REVISE_HELP/)
+	assert.match(taSource("TimeAndActionEditor.vue"), /<span v-if="impact\.text" class="ta-impact"/)
 })
 
 test("Update Action summary lists every add and remove", () => {
