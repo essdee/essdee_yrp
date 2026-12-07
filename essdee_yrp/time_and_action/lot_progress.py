@@ -10,7 +10,7 @@ from essdee_yrp.finishing.status import get_set_item_parts_count
 from essdee_yrp.planning.dashboard import ladder
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics
 
-READY_FOR_IRONING = "Ready for Ironing"
+WAITING_FOR_IRONING = "Waiting for Ironing"
 WAITING_FOR_CUTTING = "Waiting for Cutting"
 IRONING_ACTION = "ironning and packing"
 CUTTING_ACTION = "cutting"
@@ -37,13 +37,13 @@ class LotProgress:
 
 	def get_status(self, lot: str, steps: dict, stage: str) -> str:
 		"""`stage` from the actual dates, unless a quantity status applies before its action is dated."""
-		if self.is_ready_for_ironing(lot) and is_pending_from(steps, IRONING_ACTION):
-			return READY_FOR_IRONING
+		if self.is_waiting_for_ironing(lot) and is_pending_from(steps, IRONING_ACTION):
+			return WAITING_FOR_IRONING
 		if self.is_waiting_for_cutting(lot) and is_pending_from(steps, CUTTING_ACTION):
 			return WAITING_FOR_CUTTING
 		return stage
 
-	def is_ready_for_ironing(self, lot: str) -> bool:
+	def is_waiting_for_ironing(self, lot: str) -> bool:
 		"""Sewing Work Orders received ≥ 90% of the cut (else planned) pieces and no DC against a packing Work Order yet."""
 		planned, cut = self.metrics.order_quantities.get(lot, (0.0, 0.0))
 		basis = ladder.get_basis(planned, cut)
@@ -58,8 +58,8 @@ class LotProgress:
 		return received / basis >= ladder.SEWN_SHARE
 
 	def is_waiting_for_cutting(self, lot: str) -> bool:
-		"""A Work Order and a Cutting Plan exist, but no Cutting Marker on any of the Lot's Cutting Plans."""
-		return bool(self.metrics.get_production_orders(lot)) and self.marker_counts.get(lot) == 0
+		"""A Work Order exists, but no live Cutting LaySheet or Cutting Marker on the Lot's Cutting Plans."""
+		return bool(self.metrics.get_production_orders(lot)) and lot not in self.laid_lots
 
 	@cached_property
 	def finishing_delivered_lots(self) -> set[str]:
@@ -78,18 +78,20 @@ class LotProgress:
 		return {packing[name] for name in work_orders}
 
 	@cached_property
-	def marker_counts(self) -> dict[str, int]:
-		"""{lot: live Cutting Markers} over the Lot's non-cancelled Cutting Plans; Lots without one are left out."""
+	def laid_lots(self) -> set[str]:
+		"""Lots with a live Cutting LaySheet or Cutting Marker on one of their non-cancelled Cutting Plans."""
 		if not self.lots:
-			return {}
+			return set()
 		rows = frappe.db.sql(
-			"""select cp.lot, count(marker.name) from `tabSD YRP Cutting Plan` cp
-			left join `tabSD YRP Cutting Marker` marker on marker.cutting_plan=cp.name and marker.docstatus<2
+			"""select cp.lot from `tabSD YRP Cutting Plan` cp
 			where cp.lot in %(lots)s and cp.docstatus<2 and ifnull(cp.cp_status, '')<>'Cancelled'
-			group by cp.lot""",
+				and (exists(select 1 from `tabSD YRP Cutting Marker` marker
+						where marker.cutting_plan=cp.name and marker.docstatus<2)
+					or exists(select 1 from `tabSD YRP Cutting LaySheet` laysheet
+						where laysheet.cutting_plan=cp.name and ifnull(laysheet.status, '')<>'Cancelled'))""",
 			{"lots": tuple(self.lots)},
 		)
-		return {lot: cint(count) for lot, count in rows}
+		return {lot for (lot,) in rows}
 
 	@cached_property
 	def finishing_plans(self) -> list:

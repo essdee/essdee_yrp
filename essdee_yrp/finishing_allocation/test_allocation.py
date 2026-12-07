@@ -198,13 +198,10 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		self.assertEqual(str(result["rows"][-1]["start_date"]), "2026-12-04")
 
 	def test_done_row_keeps_its_dates_and_frees_the_unit(self):
-		allocated = frappe.get_all("SD YRP Finishing Allocation Row", pluck="lot") or [""]
 		plan = frappe.get_all(
-			"SD YRP Finishing Plan",
-			filters={"fp_status": "Ready to Pack", "lot": ["not in", allocated]},
-			fields=["name", "lot"],
-			limit=1,
+			"SD YRP Finishing Plan", filters={"fp_status": "Ready to Pack"}, fields=["name", "lot"], limit=1
 		)[0]
+		frappe.db.delete("SD YRP Finishing Allocation Row", {"lot": plan.lot})
 		doc = make_allocation(
 			UNITS[0],
 			"2026-12-01",

@@ -4,8 +4,8 @@ from essdee_yrp.planning.dashboard.lot_metrics import get_sewing_processes
 from essdee_yrp.time_and_action import sheet
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.lot_progress import (
-	READY_FOR_IRONING,
 	WAITING_FOR_CUTTING,
+	WAITING_FOR_IRONING,
 	LotProgress,
 	is_pending_from,
 )
@@ -34,7 +34,7 @@ def insert(doctype, **values):
 
 
 class TestLotProgress(TimeAndActionTestCase):
-	"""Ready for Ironing, Waiting for Cutting and the Finishing Plan GRN / dispatched pieces of a Lot."""
+	"""Waiting for Ironing, Waiting for Cutting and the Finishing Plan GRN / dispatched pieces of a Lot."""
 
 	def setUp(self):
 		self.lot = make_lot()
@@ -67,29 +67,42 @@ class TestLotProgress(TimeAndActionTestCase):
 			self.skipTest("No sewing process on this site")
 		return self.add_work_order(processes[0], received=received)
 
-	def test_ready_for_ironing_needs_ninety_percent_of_cut_pieces_received_in_sewing(self):
+	def test_waiting_for_ironing_needs_ninety_percent_of_cut_pieces_received_in_sewing(self):
 		self.add_sewing(89)
-		self.assertFalse(self.progress().is_ready_for_ironing(self.lot))
+		self.assertFalse(self.progress().is_waiting_for_ironing(self.lot))
 		self.add_sewing(1)
-		self.assertTrue(self.progress().is_ready_for_ironing(self.lot))
+		self.assertTrue(self.progress().is_waiting_for_ironing(self.lot))
 
-	def test_a_delivery_challan_against_the_packing_work_order_ends_ready_for_ironing(self):
+	def test_a_delivery_challan_against_the_packing_work_order_ends_waiting_for_ironing(self):
 		self.add_sewing(95)
 		packing = self.add_work_order("Ironing and Packing", includes_packing=1)
-		self.assertTrue(self.progress().is_ready_for_ironing(self.lot))
+		self.assertTrue(self.progress().is_waiting_for_ironing(self.lot))
 		insert("YRP Delivery Challan", work_order=packing, docstatus=0)
-		self.assertTrue(self.progress().is_ready_for_ironing(self.lot))
+		self.assertTrue(self.progress().is_waiting_for_ironing(self.lot))
 		insert("YRP Delivery Challan", work_order=packing, docstatus=1)
-		self.assertFalse(self.progress().is_ready_for_ironing(self.lot))
+		self.assertFalse(self.progress().is_waiting_for_ironing(self.lot))
 
-	def test_waiting_for_cutting_needs_work_order_and_cutting_plan_without_marker(self):
+	def test_waiting_for_cutting_needs_a_work_order_without_a_cutting_plan(self):
 		self.assertFalse(self.progress().is_waiting_for_cutting(self.lot))
+		self.add_work_order("Knitting")
+		self.assertTrue(self.progress().is_waiting_for_cutting(self.lot))
+		add_cutting_plan(self.lot, "Planned")
+		self.assertTrue(self.progress().is_waiting_for_cutting(self.lot))
+
+	def test_a_live_marker_ends_waiting_for_cutting(self):
 		self.add_work_order("Cutting")
-		self.assertFalse(self.progress().is_waiting_for_cutting(self.lot))
 		plan = add_cutting_plan(self.lot, "Planned")
 		insert("SD YRP Cutting Marker", cutting_plan=plan, lot=self.lot, docstatus=2)
 		self.assertTrue(self.progress().is_waiting_for_cutting(self.lot))
 		insert("SD YRP Cutting Marker", cutting_plan=plan, lot=self.lot, docstatus=0)
+		self.assertFalse(self.progress().is_waiting_for_cutting(self.lot))
+
+	def test_a_live_laysheet_ends_waiting_for_cutting(self):
+		self.add_work_order("Cutting")
+		plan = add_cutting_plan(self.lot, "Planned")
+		insert("SD YRP Cutting LaySheet", cutting_plan=plan, lot=self.lot, status="Cancelled")
+		self.assertTrue(self.progress().is_waiting_for_cutting(self.lot))
+		insert("SD YRP Cutting LaySheet", cutting_plan=plan, lot=self.lot, status="Started")
 		self.assertFalse(self.progress().is_waiting_for_cutting(self.lot))
 
 	def test_waiting_for_cutting_ignores_a_cutting_plan_without_work_order(self):
@@ -98,13 +111,13 @@ class TestLotProgress(TimeAndActionTestCase):
 
 	def test_status_applies_only_until_its_action_or_a_later_one_is_dated(self):
 		progress = self.progress()
-		progress.is_ready_for_ironing = lambda lot: True
-		self.assertEqual(progress.get_status(self.lot, steps(FLOW[:3]), "In ironing"), READY_FOR_IRONING)
+		progress.is_waiting_for_ironing = lambda lot: True
+		self.assertEqual(progress.get_status(self.lot, steps(FLOW[:3]), "In ironing"), WAITING_FOR_IRONING)
 		self.assertEqual(
 			progress.get_status(self.lot, steps(FLOW[:4]), "Ready for dispatch"), "Ready for dispatch"
 		)
 		self.assertEqual(progress.get_status(self.lot, steps(("DISPATCH",)), "Dispatched"), "Dispatched")
-		progress.is_ready_for_ironing = lambda lot: False
+		progress.is_waiting_for_ironing = lambda lot: False
 		progress.is_waiting_for_cutting = lambda lot: True
 		self.assertEqual(progress.get_status(self.lot, steps(), "Fabric not received"), WAITING_FOR_CUTTING)
 		self.assertEqual(progress.get_status(self.lot, steps(FLOW[:2]), "In sewing"), "In sewing")
