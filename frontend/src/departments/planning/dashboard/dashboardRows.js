@@ -3,11 +3,16 @@ import { csvText, plural } from "./dashboardFormat.js"
 export const NO_WORK_ORDER = "No Work Order yet"
 export const PO_CREATED = "PO Created"
 export const LOT_NOT_LINKED = "Lot not linked"
+export const LOT_NOT_LINKED_PO_CREATED = "Lot not linked, PO created"
 export const LOTS_CLOSED = "Lots closed, PPO open"
 /** Statuses of an Open PPO shown without a lot row, with their status card caption. */
-export const PPO_ONLY_CAPTIONS = { [LOT_NOT_LINKED]: "open PPOs with no lot", [LOTS_CLOSED]: "open PPOs whose lots are all closed" }
+export const PPO_ONLY_CAPTIONS = {
+	[LOT_NOT_LINKED]: "open PPOs with no lot",
+	[LOT_NOT_LINKED_PO_CREATED]: "open PPOs with a PO but no lot",
+	[LOTS_CLOSED]: "open PPOs whose lots are all closed",
+}
 export const LADDER_TONE = {
-	[LOT_NOT_LINKED]: "red", [LOTS_CLOSED]: "red", [PO_CREATED]: "amber", "Yarn / Fabric Received": "blue",
+	[LOT_NOT_LINKED]: "red", [LOT_NOT_LINKED_PO_CREATED]: "red", [LOTS_CLOSED]: "red", [PO_CREATED]: "amber", "Yarn / Fabric Received": "blue",
 	"Fabric not received": "amber", "Waiting for cutting": "amber", "In cutting": "amber",
 	"Waiting for sewing": "blue", "In sewing": "blue", "Ready for packing": "blue",
 	"Packing in progress": "amber", Dispatched: "green",
@@ -165,6 +170,7 @@ export function groupDashboardRows(rows) {
 			is_set: lots.some((row) => row.is_set),
 			lot: lots.map((row) => row.lot).filter(Boolean).join(", "),
 			closed_lots: lots.map((row) => row.closed_lots).filter(Boolean).join(", ") || null,
+			purchase_orders: lots.flatMap((row) => row.purchase_orders || []),
 			lotCount: lots.filter((row) => row.lot).length,
 			item: items.length === 1 ? items[0] : `${items.length} items`,
 			product_category: categories.length > 1 ? `${categories.length} categories` : categories[0] || null,
@@ -202,10 +208,12 @@ export function sortDashboardRows(rows, sort, ppos = {}) {
 		|| compareValues(a.ppo, b.ppo) || compareValues(a.lot, b.lot))
 }
 
+export const purchaseOrderNames = (row) => (row.purchase_orders || []).map((order) => order.name).join(", ")
+
 export function dashboardCsv(rows, grouped, ppos = {}) {
 	const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative", "Balance"]
 	const lines = rows.map((row, index) => [
-		index + 1, row.ppo, row.lot || row.closed_lots || "", row.item, row.product_category || "", row.status, row.ppo_qty,
+		index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status, row.ppo_qty,
 		row.qty, row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0, row.balance,
 	])
 	return csvText([header, ...lines])
