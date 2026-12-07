@@ -127,7 +127,7 @@ class LotProgress:
 		dispatched = self.get_plan_sums(
 			"SD YRP Finishing Plan Dispatch Log",
 			"dispatch_pieces",
-			"and cancelled=0 and posting_date is not null",
+			"and cancelled=0 and actual_date is not null",
 		)
 		result = defaultdict(float)
 		for plan in self.finishing_plans:

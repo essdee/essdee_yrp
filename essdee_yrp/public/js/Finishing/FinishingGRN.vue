@@ -315,6 +315,12 @@ function make_dispatch(){
                 "reqd": 1
             },
             {
+                "fieldname": "actual_date",
+                "fieldtype": "Date",
+                "label": "Actual Date",
+                "reqd": 1
+            },
+            {
                 "fieldname": "dispatch_qty_html",
                 "fieldtype": "HTML"
             }
@@ -336,6 +342,7 @@ function make_dispatch(){
                     to_warehouse: values.to_warehouse,
                     goods_value: values.goods_value,
                     vehicle_no: values.vehicle_no,
+                    actual_date: values.actual_date,
 					colour_details: dispatchComponent.colour_details,
 					packing_batch_dispatches: dispatchComponent.batch_dispatches,
                 },

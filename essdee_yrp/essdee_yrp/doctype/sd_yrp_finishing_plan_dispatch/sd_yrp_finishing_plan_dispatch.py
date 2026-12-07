@@ -526,6 +526,7 @@ def create_stock_dispatch(
 			"against_id": doc_name,
 			**locations,
 			"customer": dispatch_doc.customer,
+			"actual_date": dispatch_doc.actual_date,
 			"vehicle_no": vehicle_no,
 			"additional_amount": goods_value,
 			"packing_batch_dispatch_json": (

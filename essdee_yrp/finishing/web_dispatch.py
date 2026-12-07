@@ -21,6 +21,7 @@ RECORD_FIELDS = (
 	"docstatus",
 	"naming_series",
 	"customer",
+	"actual_date",
 	"stock_entry",
 	"fp_total_dispatched",
 	"modified",
@@ -185,8 +186,9 @@ def get_dispatch_workspace(name: str | None = None) -> dict:
 	}
 
 
-def save_values(doc, items, submit, customer):
+def save_values(doc, items, submit, customer, actual_date):
 	doc.customer = customer or None
+	doc.actual_date = actual_date or None
 	doc.finishing_items = frappe.as_json(authoritative_items(items))
 	if doc.is_new():
 		doc.insert()
@@ -204,6 +206,7 @@ def save_dispatch(
 	submit=0,
 	expected_modified: str | None = None,
 	customer: str | None = None,
+	actual_date: str | None = None,
 ) -> dict:
 	"""Create or update a draft dispatch from server-rebuilt rows, optionally submitting it."""
 
@@ -218,7 +221,7 @@ def save_dispatch(
 			frappe.throw(_("Not permitted to create Finishing Plan Dispatch."), frappe.PermissionError)
 		doc = frappe.new_doc(DOCTYPE)
 		doc.naming_series = dispatch_service.get_current_fiscal_naming_series()
-	save_values(doc, items, submit, customer)
+	save_values(doc, items, submit, customer, actual_date)
 	return get_dispatch_workspace(doc.name)
 
 

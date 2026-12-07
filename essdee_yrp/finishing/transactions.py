@@ -593,6 +593,7 @@ def create_stock_entry(
 	to_warehouse,
 	goods_value,
 	vehicle_no,
+	actual_date,
 	colour_details=None,
 	packing_batch_dispatches=None,
 ):
@@ -600,6 +601,8 @@ def create_stock_entry(
 	finishing_doc.check_permission("read")
 	if finishing_doc.lot != lot or finishing_doc.item != item_name:
 		frappe.throw("Finishing Plan, Lot, and Item do not match")
+	if not actual_date:
+		frappe.throw("Actual Date is mandatory")
 	locations = get_dispatch_locations(from_supplier, from_warehouse, to_supplier, to_warehouse)
 	from essdee_yrp.finishing.packing import get_finishing_packing_summary
 
@@ -676,6 +679,7 @@ def create_stock_entry(
 			"against": "SD YRP Finishing Plan",
 			"against_id": doc_name,
 			**locations,
+			"actual_date": actual_date,
 			"vehicle_no": vehicle_no,
 			"additional_amount": goods_value,
 			"packing_batch_dispatch_json": (
