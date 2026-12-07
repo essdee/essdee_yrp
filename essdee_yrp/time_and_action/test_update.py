@@ -10,6 +10,7 @@ from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_windo
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
 	add_cut_rows,
+	dates,
 	make_lot,
 	make_master,
 	use_company_holidays,
@@ -22,6 +23,7 @@ from essdee_yrp.time_and_action.update import (
 	revert_time_and_action,
 	revise_dates,
 	update_actual_dates,
+	update_start_date,
 )
 
 TIME_AND_ACTION = "SD YRP Time and Action"
@@ -247,6 +249,66 @@ class TestUpdateActualDates(TimeAndActionTestCase):
 		frappe.set_user(make_user("T & A User", "T & A Admin"))
 		revert_time_and_action(self.name)
 		self.assertFalse(frappe.db.exists(TIME_AND_ACTION, self.name))
+
+
+class TestUpdateStartDate(TimeAndActionTestCase):
+	def setUp(self):
+		use_company_holidays([], "2025-01-01", "2028-12-31")
+		set_window(3650, 3650)
+		master = make_master(STEPS, DEPENDENCIES)
+		self.name = create_time_and_action("SD YRP Lot", make_lot(), master.name, "2026-11-02")
+
+	def modified(self):
+		return str(frappe.db.get_value(TIME_AND_ACTION, self.name, "modified"))
+
+	def test_new_start_date_replans_every_date_as_on_creation(self):
+		self.assertTrue(get_update_data(self.name)["can_update_start_date"])
+		update_start_date(self.name, "2026-11-10")
+		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
+		expected = dates("2026-11-12", "2026-11-13", "2026-11-15", "2026-11-16")
+		self.assertEqual(getdate(doc.start_date), getdate("2026-11-10"))
+		for field in ("date", "planned_start_date", "rescheduled_date", "rescheduled_start_date"):
+			self.assertEqual([getdate(row.get(field)) for row in doc.details], expected, field)
+		self.assertEqual(getdate(doc.end_date), getdate("2026-11-16"))
+		self.assertTrue(
+			frappe.db.exists("Comment", {"reference_name": self.name, "content": ["like", "%Start Date%"]})
+		)
+
+	def test_start_date_is_locked_after_the_first_actual_date(self):
+		update_actual_dates(self.name, [change("TA-TEST-YARN", "2026-11-04")], self.modified())
+		self.assertFalse(get_update_data(self.name)["can_update_start_date"])
+		with self.assertRaisesRegex(frappe.ValidationError, "before any actual date"):
+			update_start_date(self.name, "2026-11-10")
+
+	def test_desk_save_still_cannot_change_start_date(self):
+		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
+		doc.start_date = "2026-11-10"
+		with self.assertRaises(frappe.CannotChangeConstantError):
+			doc.save()
+
+
+class TestConsumedDays(TimeAndActionTestCase):
+	def setUp(self):
+		use_company_holidays(["2026-11-05"], "2025-01-01", "2028-12-31")
+		set_window(3650, 3650)
+		master = make_master(STEPS, DEPENDENCIES)
+		self.name = create_time_and_action("SD YRP Lot", make_lot(), master.name, "2026-11-02")
+
+	def test_consumed_days_count_working_days_from_the_action_start(self):
+		modified = str(frappe.db.get_value(TIME_AND_ACTION, self.name, "modified"))
+		update_actual_dates(self.name, [change("TA-TEST-YARN", "2026-11-07", "late")], modified)
+		modified = str(frappe.db.get_value(TIME_AND_ACTION, self.name, "modified"))
+		changes = [
+			change("TA-TEST-TRIMS", "2026-11-09", "late"),
+			change("TA-TEST-KNIT", "2026-11-11", "late"),
+		]
+		update_actual_dates(self.name, changes, modified)
+		rows = {row["action"]: row for row in get_update_data(self.name)["rows"]}
+		self.assertEqual(rows["TA-TEST-YARN"]["consumed_days"], 4)
+		self.assertEqual(rows["TA-TEST-YARN"]["consumed_days"], 2 - rows["TA-TEST-YARN"]["date_diff"])
+		self.assertEqual(rows["TA-TEST-TRIMS"]["consumed_days"], 2)
+		self.assertEqual(rows["TA-TEST-KNIT"]["consumed_days"], 4)
+		self.assertIsNone(rows["TA-TEST-CUT"]["consumed_days"])
 
 
 class TestReviseDatesLog(TimeAndActionTestCase):
