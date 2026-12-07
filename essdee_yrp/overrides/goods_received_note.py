@@ -246,8 +246,10 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 				)
 			else:
 				plan = _calculate_new_consumption_plan(self, plan_kind)
-			if not plan and any(
-				flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or []
+			if (
+				not plan
+				and any(flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or [])
+				and not _is_simple_cutting_without_fabric(self)
 			):
 				frappe.throw(_empty_consumption_plan_message(self, plan_kind))
 			from essdee_yrp.fabric_grn import load_submitted_consumption_plan, populate_grn_deliverables
@@ -648,6 +650,14 @@ def _set_dynamic_packing_piece_uom(grn):
 		row.conversion_factor = 1
 		row.stock_qty = flt(row.quantity)
 		row.amount = flt(row.stock_qty) * flt(row.rate)
+
+
+def _is_simple_cutting_without_fabric(grn):
+	"""A Simple Cutting entry may record cut panels without weighing the fabric it used."""
+	laysheet = grn.get("cutting_laysheet")
+	if not laysheet or not frappe.db.get_value("SD YRP Cutting LaySheet", laysheet, "is_simple_cutting"):
+		return False
+	return not frappe.db.get_value("SD YRP Cutting LaySheet", laysheet, "total_used_weight")
 
 
 def _new_consumption_plan_kind(grn):
