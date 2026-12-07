@@ -14,6 +14,10 @@ export function getFinishingPlanTab(name, tab) {
 	return callMethod(`${WORKSPACE_METHOD}.get_plan_tab`, { name, tab })
 }
 
+export function getFinishingEntryPrefills(name) {
+	return callMethod("essdee_yrp.finishing.drafts.get_entry_prefills", { name })
+}
+
 export function executeFinishingPlanCommand(name, command, payload = {}, expectedModified = "") {
 	return callMethod(`${WORKSPACE_METHOD}.execute_plan_command`, {
 		name,

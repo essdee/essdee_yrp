@@ -31,7 +31,7 @@
 				<Button label="Fill" icon="pi pi-download" severity="secondary" outlined :disabled="busy" @click="fill" />
 			</div>
 			<p v-if="sourceEntry" class="finishing-entry-dialog__source">Quantities from <strong>{{ sourceEntry }}</strong></p>
-			<FinishingPackingEntry v-if="definition.component === 'packing'" ref="custom" :sizes="source.primary_values || []" :config="source.packing_config || {}" :disabled="busy" />
+			<FinishingPackingEntry v-if="definition.component === 'packing'" ref="custom" :sizes="source.primary_values || []" :config="source.packing_config || {}" :draft="draft" :disabled="busy" />
 			<FinishingDispatchEntry v-else-if="definition.component === 'dispatch'" ref="custom" :label="name" :sizes="source.primary_values || []" :packed="source.packed || {}" :config="source.packing_config || {}" :disabled="busy" />
 			<FinishingEntryMatrix v-else :payload="matrixPayload" :model-value="entry" :references="references" :input-label="definition.inputLabel" :checkable="Boolean(definition.checkable)" :disabled="busy" :box-quantities="definition.boxEntry ? boxes.sizes : null" @box-change="setBoxQuantity" />
 		</form>
@@ -52,12 +52,11 @@ import Select from "primevue/select"
 import Skeleton from "primevue/skeleton"
 import { computed, reactive, ref, watch } from "vue"
 
-import { getFinishingPlanTab, searchUnconfiguredLots } from "../../api/finishing.js"
+import { getFinishingEntryPrefills, getFinishingPlanTab, searchUnconfiguredLots } from "../../api/finishing.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
-import { todayIso } from "../../components/reports/reportUtils.js"
 import FinishingDispatchEntry from "./components/FinishingDispatchEntry.vue"
 import FinishingEntryMatrix from "./components/FinishingEntryMatrix.vue"
 import FinishingPackingEntry from "./components/FinishingPackingEntry.vue"
@@ -95,6 +94,13 @@ const form = reactive({})
 const boxes = reactive({ piecesPerBox: null, sizes: {} })
 let requestId = ""
 let loadToken = 0
+const prefills = ref(null)
+const draft = computed(() => {
+	if (props.action === "create_grn") return prefills.value?.grn || null
+	if (props.action !== "create_delivery_challan") return null
+	return (prefills.value?.delivery_challans || []).find((row) => row.source_entry === (props.sourceEntry || "")) || null
+})
+const hasDraft = (action) => ["create_grn", "create_delivery_challan"].includes(action)
 const matrixPayload = computed(() => ({ ...source.value, data: source.value?.data || {} }))
 const references = computed(() => (definition.value?.typeSelect ? [{ key: form.selected_type, label: typeLabels[form.selected_type] }] : definition.value?.references || []))
 const visibleFields = computed(() => (definition.value?.fields || []).filter((field) => {
@@ -109,7 +115,7 @@ function resetForm() {
 	Object.assign(form, {
 		from_location: options.value.delivery_location || "",
 		delivery_location: options.value.delivery_location || "",
-		actual_date: todayIso(),
+		actual_date: "",
 		selected_type: "balance",
 		lot_source: "New Lot",
 		lot_name: record.lot || "",
@@ -130,11 +136,16 @@ async function load() {
 	loadError.value = ""
 	source.value = null
 	try {
-		const data = await getFinishingPlanTab(props.name, definition.value.source)
+		const [data, drafts] = await Promise.all([
+			getFinishingPlanTab(props.name, definition.value.source),
+			hasDraft(props.action) ? getFinishingEntryPrefills(props.name) : null,
+		])
 		if (token !== loadToken) return
+		prefills.value = drafts
 		source.value = data || {}
 		resetQuantities()
 		resetBoxes()
+		applyDraft()
 	} catch (reason) {
 		if (token === loadToken) loadError.value = reason?.message || "Unable to load this entry."
 	} finally {
@@ -155,6 +166,14 @@ function setAlternativeItem(item) {
 
 function resetQuantities() {
 	entry.value = props.prefill ? prefilledEntry(source.value, props.prefill) : initialEntry(source.value)
+}
+
+function applyDraft() {
+	if (!draft.value) return
+	for (const field of ["from_location", "delivery_location", "actual_date", "selected_type"]) {
+		if (draft.value[field]) form[field] = draft.value[field]
+	}
+	if (props.action === "create_delivery_challan") entry.value = prefilledEntry(source.value, draft.value.quantities)
 }
 
 function resetBoxes() {

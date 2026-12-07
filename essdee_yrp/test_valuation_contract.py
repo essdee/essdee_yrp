@@ -2508,7 +2508,9 @@ class TestEssdeeValuationContract(UnitTestCase):
 				"essdee_yrp.finishing.packing_grn._allocate_to_work_order_deliverables",
 				return_value=mapped_accessories,
 			) as allocate_accessories,
-			patch("essdee_yrp.finishing.packing_grn.validate_supplier_input_stock") as validate_stock,
+			patch(
+				"essdee_yrp.finishing.packing_grn.get_supplier_input_shortages", return_value=[]
+			) as validate_stock,
 		):
 			plan = _calculate_packing_inputs(grn, work_order, ipd)
 
