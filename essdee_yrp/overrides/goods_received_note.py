@@ -683,10 +683,13 @@ def _new_consumption_plan_kind(grn):
 	from essdee_yrp.garment_grn import (
 		_is_identity_garment_grn,
 		_is_stitching_garment_grn,
+		_is_stitching_packing_grn,
 	)
 
 	if _is_stitching_garment_grn(grn):
 		return "stitching"
+	if _is_stitching_packing_grn(grn):
+		return "stitching_packing"
 
 	if _is_identity_garment_grn(grn):
 		return "identity"
@@ -749,6 +752,10 @@ def _calculate_new_consumption_plan(grn, plan_kind):
 		from essdee_yrp.garment_grn import calculate_stitching_consumption_plan
 
 		return calculate_stitching_consumption_plan(grn)
+	if plan_kind == "stitching_packing":
+		from essdee_yrp.garment_grn import calculate_stitching_packing_consumption_plan
+
+		return calculate_stitching_packing_consumption_plan(grn)
 	from essdee_yrp.fabric_grn import calculate_consumption_plan
 
 	return calculate_consumption_plan(grn)
@@ -805,6 +812,11 @@ def _empty_consumption_plan_message(grn, plan_kind: str) -> str:
 			"one exact Work Order receivable plus its stitching input rows for each received garment",
 			"the received garments could not be matched uniquely to their receivable references and stitching inputs",
 			"correct the Work Order receivable references and stitching input mapping, then click Calculate again",
+		),
+		"stitching packing": (
+			"Work Order garment rows for each received size plus their stitching and packing input rows",
+			"the received boxes could not be matched to delivered garment rows and their panel or accessory inputs",
+			"correct the Work Order calculated items and deliverables for this lot, then click Calculate again",
 		),
 		"fabric": (
 			f"a process input mapping for {process} in Item Production Detail {production_detail}",
