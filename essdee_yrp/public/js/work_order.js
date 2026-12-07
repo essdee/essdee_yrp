@@ -44,6 +44,7 @@ frappe.ui.form.on("YRP Work Order", {
 			if (!frm.doc.process_name) frm.set_value("lot", "");
 		}
 		frm.trigger("apply_lot_process_selection");
+		apply_process_delivery_location(frm);
 	},
 	item(frm) {
 		apply_selected_work_order_item(frm);
@@ -822,6 +823,18 @@ function show_calculated(frm, result) {
 		indicator: "green",
 	});
 	frm.reload_doc();
+}
+
+async function apply_process_delivery_location(frm) {
+	const process_name = frm.doc.process_name;
+	if (frm.doc.docstatus !== 0 || !process_name || frm.doc.delivery_location) return;
+	const location = await frappe.xcall(
+		"essdee_yrp.work_order_delivery_location.get_process_delivery_location",
+		{ process_name },
+	);
+	if (location && frm.doc.process_name === process_name && !frm.doc.delivery_location) {
+		await frm.set_value("delivery_location", location.delivery_location);
+	}
 }
 
 function sync_expected_delivery_date(frm) {

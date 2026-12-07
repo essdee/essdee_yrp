@@ -3,7 +3,7 @@ import fs from "node:fs"
 import test from "node:test"
 
 import { isAutofilled } from "../src/composables/useSingleOptionAutofill.js"
-import { changeWorkOrderParty } from "../src/departments/fabric-store/workOrderAddresses.js"
+import { changeWorkOrderParty, prefillProcessDeliveryLocation } from "../src/departments/fabric-store/workOrderAddresses.js"
 
 const editor = fs.readFileSync(new URL("../src/departments/fabric-store/WorkOrderEditor.vue", import.meta.url), "utf8")
 const optionsBySupplier = {
@@ -74,4 +74,28 @@ test("Work Order editor routes both parties through the shared autofill", () => 
 	assert.match(editor, /changeWorkOrderParty\(form, partyField, value\)/)
 	assert.match(editor, /forgetAutofill\(form\)\n\tObject\.assign\(form, editor\.value\.values/)
 	assert.doesNotMatch(editor, /fillSupplierDefaults/)
+})
+
+const processLocation = async (processName) => (processName === "Stitching" ? { delivery_location: "Unit A", delivery_location_name: "Unit A Name" } : null)
+
+test("finishing inward process prefills the delivery location and its address", async () => {
+	const form = { process_name: "Stitching", delivery_location: "", delivery_address: "" }
+	await prefillProcessDeliveryLocation(form, "Stitching", (value) => changeWorkOrderParty(form, "delivery_location", value, { fetchOptions }), processLocation)
+	assert.equal(form.delivery_location, "Unit A")
+	assert.equal(form.delivery_location_name, "Unit A Name")
+	assert.equal(form.delivery_address, "Addr A")
+})
+
+test("other processes and chosen locations are left alone", async () => {
+	const changes = []
+	const other = { process_name: "Cutting", delivery_location: "" }
+	await prefillProcessDeliveryLocation(other, "Cutting", (value) => changes.push(value), processLocation)
+	const chosen = { process_name: "Stitching", delivery_location: "Unit B" }
+	await prefillProcessDeliveryLocation(chosen, "Stitching", (value) => changes.push(value), processLocation)
+	assert.deepEqual(changes, [])
+	assert.equal(chosen.delivery_location, "Unit B")
+})
+
+test("Work Order editor prefills the delivery location after a process change", () => {
+	assert.match(editor, /if \(fieldname === "process_name"\) await prefillProcessDeliveryLocation\(form, value, changeDeliveryLocation\)/)
 })
