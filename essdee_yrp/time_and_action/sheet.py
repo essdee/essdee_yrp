@@ -82,7 +82,7 @@ def add_lot_progress(row: dict, progress: LotProgress, cut_quantities: dict) -> 
 	row["cutting_qty"] = cut_quantities.get(lot, 0)
 	row["finishing_grn_qty"] = progress.packed_pieces.get(lot, 0)
 	row["dispatched_qty"] = progress.dispatched_pieces.get(lot, 0)
-	row["stage"] = progress.get_status(lot, row["steps"], row["stage"])
+	row["stage"] = progress.get_status(lot, row["stage"])
 
 
 def get_sheet_query(masters=None, status=None, search=None, season=None):
@@ -185,7 +185,7 @@ def get_lot_stages(lots) -> dict[str, str]:
 	progress = LotProgress(owner.lot for owner in owners)
 	for owner in sorted(owners, key=lambda owner: owner.status != "In Progress"):
 		if owner.lot not in stages:
-			stages[owner.lot] = progress.get_status(owner.lot, owner.steps, get_stage(owner.steps))
+			stages[owner.lot] = progress.get_status(owner.lot, get_stage(owner.steps))
 	return stages
 
 
