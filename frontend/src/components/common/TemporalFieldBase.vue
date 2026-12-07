@@ -38,7 +38,8 @@
 			panel-class="erp-date-time-panel"
 			:pt="pickerPt"
 			@update:model-value="updateValue"
-			@blur="emit('blur', $event)"
+			@blur="onBlur"
+			@keydown="onKeydown"
 		/>
 		<small v-if="helpText" :id="helpId" class="erp-date-time-field__help">{{ helpText }}</small>
 		<small v-if="error" :id="errorId" class="erp-date-time-field__error" role="alert">{{ error }}</small>
@@ -48,6 +49,8 @@
 <script setup>
 import DatePicker from "primevue/datepicker"
 import { computed, useId } from "vue"
+
+import { parseTypedDate } from "../../utils/dateFormat.js"
 
 const props = defineProps({
 	modelValue: { type: [String, Date, Array], default: "" },
@@ -135,6 +138,23 @@ function updateValue(value) {
 	const nextValue = props.valueType === "date" ? value : mapValue(value, serialiseValue)
 	emit("update:modelValue", nextValue ?? "")
 	emit("change", nextValue ?? "")
+}
+
+/** Typed DD/MM/YYYY, DD.MM.YYYY or 2-digit-year dates that the picker's own dd-mm-yy parser rejects. */
+function commitTypedDate(text) {
+	if (!allowsManualInput.value || props.selectionMode !== "single") return
+	const typed = parseTypedDate(text)
+	if (!typed || pickerValue.value?.getTime() === typed.getTime()) return
+	updateValue(typed)
+}
+
+function onBlur(event) {
+	commitTypedDate(event?.value)
+	emit("blur", event)
+}
+
+function onKeydown(event) {
+	if (event.key === "Enter") commitTypedDate(event.target?.value)
 }
 
 function mapValue(value, transform) {

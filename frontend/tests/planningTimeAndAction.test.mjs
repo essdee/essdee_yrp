@@ -228,3 +228,15 @@ test("Lot T&A tab asks for an Assigned Person when that blocks creating", () => 
 	assert.match(page, /<LotTimeAndActionTab v-bind="timeAndAction\.tabProps"/)
 	assert.match(taSource("useLotTimeAndActionTab.js"), /createBlockedReason: context\.value\?\.create_blocked_reason \|\| ""/)
 })
+
+test("T&A Update shows Consumed Days after Delay and Update Start Date until the first actual date", () => {
+	const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8")
+	const table = read("../src/departments/planning/time-and-action/TimeAndActionTable.vue")
+	assert.match(table, /<th class="ta-acts__right">Delay<\/th><th class="ta-acts__right">Consumed Days<\/th>/)
+	assert.match(table, /row\.consumed_days != null/)
+	const header = read("../src/departments/planning/time-and-action/TimeAndActionHeader.vue")
+	assert.match(header, /<UpdateStartDateButton v-if="data\.can_update_start_date && !datedCount"/)
+	const desk = read("../../essdee_yrp/public/js/TimeAndAction/TandAUpdate.vue")
+	assert.match(desk, /v-if="data && data\.can_update_start_date && !is_edited"[^>]*>Update Start Date</)
+	assert.match(desk, /<td class="sticky-col">Delay<\/td>[\s\S]*?<td class="sticky-col">Consumed Days<\/td>/)
+})
