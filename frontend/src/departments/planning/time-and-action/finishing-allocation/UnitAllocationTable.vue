@@ -15,7 +15,6 @@
 				<span v-if="unit.saving" class="fa-unit__saving"><i class="pi pi-spin pi-spinner" aria-hidden="true" />Saving…</span>
 			</div>
 			<div class="fa-unit__controls">
-				<Button v-if="canWrite" label="Add lots" icon="pi pi-plus" size="small" severity="secondary" @click="emit('add-lots')" />
 				<Button v-if="canWrite" label="Freeze dispatch dates" icon="pi pi-lock" size="small" severity="secondary" outlined @click="emit('freeze')" />
 			</div>
 		</header>
@@ -85,7 +84,7 @@ const props = defineProps({
 	drag: { type: Object, required: true },
 	layout: { type: Object, required: true },
 })
-const emit = defineEmits(["edited", "merge", "reorder", "move", "start-date", "add-lots", "freeze", "reload", "filters", "sorts", "resize"])
+const emit = defineEmits(["edited", "merge", "reorder", "move", "start-date", "freeze", "reload", "filters", "sorts", "resize"])
 const CELL_CLASSES = {
 	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", planned_qty: "is-number", duration: "is-number", handle: "fa-handle",
 	start_date: "fa-date", end_date: "fa-date", revised_dispatch_date: "fa-date fa-date--strong", frozen_dispatch_date: "fa-date",
@@ -118,7 +117,7 @@ const stickyStyle = (column) => (column.frozen ? { left: `${offsets.value[column
 const frozenClass = (column, extra) => [extra, { "is-frozen": column.frozen, "is-last-frozen": column.lastFrozen }]
 const emptyText = computed(() => {
 	if (isViewActive.value && baseRows.value.length) return "No row matches the column filters."
-	return props.unit.rows.length ? "Every row is completed. Tick Show completed to see them." : "No lots yet. Use Add lots."
+	return props.unit.rows.length ? "Every row is completed. Tick Show completed to see them." : "No lots yet."
 })
 const isDropUnit = computed(() => props.drag.row && props.drag.from !== props.unit.allocation.name && props.drag.over === props.unit.allocation.name)
 const warning = (row) => workOrderUnitWarning(row, props.unit.allocation.unit)

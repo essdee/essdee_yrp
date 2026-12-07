@@ -15,6 +15,7 @@
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
 		<div v-else-if="loading && !units.length" class="fa-tab__empty"><i class="pi pi-spin pi-spinner" aria-hidden="true" />Loading Finishing Allocation…</div>
 		<div v-else-if="!units.length" class="fa-tab__empty"><i class="pi pi-sitemap" aria-hidden="true" />No unit has a Finishing Allocation yet.</div>
+		<UnassignedLotsTable v-if="unassigned.lots.length" :lots="unassigned.lots" :units="unitOptions" :can-write="canWrite" :busy="unassigned.busy" :error="unassigned.error" @assign="assign" />
 		<UnitAllocationTable
 			v-for="unit in units"
 			:key="unit.allocation.name"
@@ -30,17 +31,8 @@
 			@reorder="(row, beforeRow) => reorder(unit, row, beforeRow)"
 			@move="(target) => move(unit, target)"
 			@start-date="(value) => setStartDate(unit, value)"
-			@add-lots="openAddLots(unit)"
 			@freeze="freeze(unit)"
 			@reload="load"
-		/>
-		<AddLotsDialog
-			v-model:visible="adding.visible"
-			:unit-name="adding.unit?.allocation.unit_name || ''"
-			:default-target="adding.defaultTarget"
-			:busy="adding.busy"
-			:error="adding.error"
-			@add="addLots"
 		/>
 	</section>
 </template>
@@ -60,9 +52,9 @@ import SheetColumnsPanel from "../sheet/SheetColumnsPanel.vue"
 import { completedCount, filterCount } from "../sheet/sheetFilters.js"
 import { moveColumn, setFrozen, setVisible, setWidth } from "../sheet/sheetLayout.js"
 import { useSheetLayout } from "../sheet/useSheetLayout.js"
-import AddLotsDialog from "./AddLotsDialog.vue"
 import { createAllocationSaves } from "./allocationSaves.js"
 import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow } from "./finishingAllocation.js"
+import UnassignedLotsTable from "./UnassignedLotsTable.vue"
 import UnitAllocationTable from "./UnitAllocationTable.vue"
 
 /** Finishing Allocation tab: one card per unit; edits save after a short pause and the server returns recomputed dates. Column layout, filters, sorts and Show completed are saved per user. */
@@ -82,7 +74,8 @@ const viewLabel = computed(() => {
 	const sorts = layout.value.sorts.length
 	return [count && `${count} filter${count === 1 ? "" : "s"}`, sorts && `${sorts} sort level${sorts === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
 })
-const adding = reactive({ visible: false, unit: null, defaultTarget: 12000, busy: false, error: "" })
+const unassigned = reactive({ lots: [], busy: "", error: "" })
+const unitOptions = computed(() => units.value.map((unit) => ({ label: unit.allocation.unit_name || unit.allocation.unit, value: unit.allocation.name })))
 
 const toUnit = (allocation) => reactive({ allocation, rows: allocation.rows.map((row) => ({ ...row })), saving: false, merging: false, version: 0, extra: {}, timer: null, inflight: null, error: "" })
 
@@ -94,6 +87,7 @@ async function load() {
 		canWrite.value = Boolean(payload?.can_write)
 		canCreate.value = Boolean(payload?.can_create)
 		units.value = (payload?.allocations || []).map(toUnit)
+		unassigned.lots = payload?.unassigned || []
 	} catch (reason) {
 		loadError.value = reason?.message || "Unable to load Finishing Allocation."
 	} finally {
@@ -136,23 +130,21 @@ async function move(target, { row, from, beforeRow }) {
 	}
 }
 
-function openAddLots(unit) {
-	const last = [...unit.rows].reverse().find((row) => Number(row.target) > 0)
-	Object.assign(adding, { visible: true, unit, defaultTarget: Number(last?.target) || 12000, error: "" })
-}
+const lastTarget = (unit) => Number([...unit.rows].reverse().find((row) => Number(row.target) > 0)?.target) || 12000
 
-async function addLots(rows) {
-	const unit = adding.unit
-	adding.busy = true
-	adding.error = ""
+async function assign(lot, name) {
+	const unit = units.value.find((item) => item.allocation.name === name)
+	if (!unit) return
+	unassigned.busy = lot
+	unassigned.error = ""
 	try {
 		await settle(unit)
-		applyResult(unit, await addAllocationLots(unit.allocation, rows), unit.version)
-		adding.visible = false
+		applyResult(unit, await addAllocationLots(unit.allocation, [{ lot, target: lastTarget(unit) }]), unit.version)
+		unassigned.lots = unassigned.lots.filter((item) => item.lot !== lot)
 	} catch (reason) {
-		adding.error = reason?.message || "Could not add the lots."
+		unassigned.error = reason?.message || `Could not add ${lot}.`
 	} finally {
-		adding.busy = false
+		unassigned.busy = ""
 	}
 }
 

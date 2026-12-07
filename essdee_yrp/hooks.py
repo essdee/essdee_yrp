@@ -407,6 +407,7 @@ jinja = {
 		"essdee_yrp.sewing.read_models.get_sewing_consumption_print_data",
 		"essdee_yrp.sewing.read_models.get_monthly_summary_print_data",
 		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_items",
+		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_print_series",
 	],
 }
 
@@ -497,6 +498,9 @@ doc_events = {
 	},
 	"SD YRP Time and Action": {
 		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_time_and_action_lot",
+	},
+	"SD YRP Finishing Plan": {
+		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_finishing_plan_lot",
 	},
 	"SD YRP Lot": {
 		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",

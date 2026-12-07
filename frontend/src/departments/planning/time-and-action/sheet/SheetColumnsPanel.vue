@@ -2,7 +2,6 @@
 	<Button label="Columns" icon="pi pi-sliders-h" size="small" severity="secondary" outlined aria-haspopup="dialog" @click="popover.toggle($event)" />
 	<Popover ref="popover" class="ta-columns-popover">
 		<div class="ta-columns" role="dialog" aria-label="Sheet columns">
-			<p class="ta-columns__hint">Tick to show, lock to freeze on the left, drag to reorder. Drag a header's right edge to resize.</p>
 			<InputText v-model="query" size="small" placeholder="Find a column" aria-label="Find a column" />
 			<ol class="ta-columns__list">
 				<li
@@ -70,7 +69,6 @@ function drop(targetKey) {
 
 <style>
 .ta-columns { display: grid; gap: 8px; width: min(400px, 86vw); }
-.ta-columns__hint { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-table); }
 .ta-columns__list { display: grid; gap: 1px; max-height: 55vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .ta-columns__list li { display: grid; grid-template-columns: 16px 20px 1fr auto; align-items: center; gap: 8px; padding: 2px 4px; border-radius: var(--erp-radius-md); font-size: var(--erp-font-size-body); cursor: grab; }
 .ta-columns__list li:hover { background: var(--erp-surface-hover); }

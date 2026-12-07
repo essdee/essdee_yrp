@@ -229,6 +229,12 @@ def get_rework_items(
 	return data
 
 
+def get_rework_print_series(data) -> list:
+	"""Series a GRN rework print shows: the one asked for in `?rework=`, else every series of the GRN."""
+	chosen = frappe.form_dict.get("rework")
+	return [chosen] if chosen in data["report_detail"] else list(data["report_detail"])
+
+
 def get_rework_filters(lot, item, grn_number, from_date, to_date):
 	"""Rework Item filters; None when the GRN date range matches no GRN."""
 	filters = [

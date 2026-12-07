@@ -22,15 +22,21 @@ test("cutting is split into Machine and Manual sheets like the Excel; a T&A with
 	assert.deepEqual(cuttingTabCounts(rows), { machine: 4, manual: 1 })
 })
 
-test("Manual leaves out fully dispatched T&As; Machine keeps them", () => {
+test("Machine and Manual both leave out fully dispatched T&As", () => {
 	const dispatchRows = [
 		{ name: "Open", cutting_type: "Manual", dispatched_qty: 20, pending_qty: 84 },
 		{ name: "Done", cutting_type: "Manual", dispatched_qty: 104, pending_qty: 0 },
 		{ name: "New", cutting_type: "Manual", dispatched_qty: 0, pending_qty: 0 },
+		{ name: "Machine open", cutting_type: "Machine", dispatched_qty: 20, pending_qty: 84 },
 		{ name: "Machine done", cutting_type: "Machine", dispatched_qty: 50, pending_qty: 0 },
+		{ name: "Untyped done", cutting_type: "", dispatched_qty: 50, pending_qty: 0 },
 	]
 	assert.deepEqual(rowsOfTab(dispatchRows, tab("manual")).map((row) => row.name), ["Open", "New"])
-	assert.deepEqual(rowsOfTab(dispatchRows, tab("machine")).map((row) => row.name), ["Machine done"])
+	assert.deepEqual(rowsOfTab(dispatchRows, tab("machine")).map((row) => row.name), ["Machine open"])
+})
+
+test("Machine and Manual both show the qty as Pending Qty", () => {
+	assert.ok(CUTTING_SHEET_TABS.every((sheetTab) => sheetTab.pendingQty))
 })
 
 test("?tab= routes to a cutting sheet, Finishing or Leave Allocation; the old Sheet and Unassigned tabs open Machine", () => {

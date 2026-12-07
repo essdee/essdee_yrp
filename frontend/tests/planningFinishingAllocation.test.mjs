@@ -209,3 +209,29 @@ test("a merge result drops the rows the server removed even while the user has n
 	saves.applyResult(unit, { name: "A", modified: "m1", rows: [{ name: "A-1", lot: "LA", quantity: null }] }, 1)
 	assert.deepEqual(unit.rows.map((row) => row.name), ["A-1", ""])
 })
+
+test("an open lot is never hidden as completed: In Progress T&A or open Finishing Plan keeps it shown", async () => {
+	const { isFinishingCompleted } = await import("../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js")
+	assert.equal(isFinishingCompleted({ is_done: true, is_open: true }), false)
+	assert.equal(isFinishingCompleted({ is_completed: true, is_open: true }), false)
+	assert.equal(isFinishingCompleted({ is_done: true, is_open: false }), true)
+})
+
+test("open lots on no unit show in an Unassigned card where a unit is picked", () => {
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	const card = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnassignedLotsTable.vue", import.meta.url), "utf8")
+	assert.ok(tab.includes("<UnassignedLotsTable"))
+	assert.ok(tab.includes("payload?.unassigned"))
+	assert.ok(card.includes("Unassigned"))
+	assert.ok(card.includes("<Select"))
+})
+
+test("lots come in on their own: no Add lots button or dialog, and the Columns menu has no helper text", () => {
+	const folder = new URL("../src/departments/planning/time-and-action/", import.meta.url)
+	const unit = readFileSync(new URL("finishing-allocation/UnitAllocationTable.vue", folder), "utf8")
+	const tab = readFileSync(new URL("finishing-allocation/FinishingAllocationTab.vue", folder), "utf8")
+	const columns = readFileSync(new URL("sheet/SheetColumnsPanel.vue", folder), "utf8")
+	assert.doesNotMatch(unit, /Add lots/)
+	assert.doesNotMatch(tab, /AddLotsDialog/)
+	assert.doesNotMatch(columns, /Tick to show/)
+})

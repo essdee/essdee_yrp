@@ -8,6 +8,7 @@ from frappe.utils import flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
 from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_lot_facts
+from essdee_yrp.finishing_allocation.time_and_action_dates import get_dispatch_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
 from essdee_yrp.time_and_action.sheet import get_completed_lots
@@ -76,18 +77,38 @@ def get_fact(facts, lot, field) -> float:
 	return flt((facts.get(lot) or {}).get(field))
 
 
-def get_split_changed_rows(doc) -> list:
-	"""Rows whose Split Quantity was typed or changed in this save."""
+def get_previous_quantities(doc) -> dict:
 	before = doc.get_doc_before_save()
-	previous = {row.name: flt(row.quantity) for row in before.rows} if before else {}
+	return {row.name: flt(row.quantity) for row in before.rows} if before else {}
+
+
+def get_split_changed_rows(doc, previous) -> list:
+	"""Rows whose Split Quantity was typed or changed in this save."""
 	return [row for row in doc.rows if flt(row.quantity) and previous.get(row.name) != flt(row.quantity)]
+
+
+def split_off_new_rows(doc, facts, previous):
+	"""A Split Qty typed on a Lot's full or balance row splits that qty off into a new row right after it, carrying the
+	row's typed fields; the typed row keeps the rest (2018, split 1000 → 1018 + new 1000)."""
+	lot_rows = get_lot_rows(doc)
+	for row in get_split_changed_rows(doc, previous):
+		if row.name not in previous or previous[row.name]:
+			continue
+		others = sum(flt(item.quantity) for item in lot_rows[row.lot] if item is not row)
+		if flt(row.quantity) >= get_fact(facts, row.lot, "lot_qty") - others:
+			continue
+		values = {field: row.get(field) for field in EDITABLE_FIELDS}
+		row.quantity = 0
+		doc.append("rows", values, position=doc.rows.index(row) + 1)
 
 
 def balance_split_rows(doc, facts):
 	"""After a Split Quantity edit the Lot's rows keep adding up to its qty: a blank-quantity balance row,
 	added right after the edited row, takes the rest and is removed once nothing is left; a lone row typed with the
 	full qty becomes a plain unsplit row. The Lot is never changed."""
-	edited = {row.lot: row for row in get_split_changed_rows(doc)}
+	previous = get_previous_quantities(doc)
+	split_off_new_rows(doc, facts, previous)
+	edited = {row.lot: row for row in get_split_changed_rows(doc, previous)}
 	lot_rows = get_lot_rows(doc)
 	for lot, edited_row in edited.items():
 		balance = get_fact(facts, lot, "lot_qty") - sum(flt(row.quantity) for row in lot_rows[lot])
@@ -118,7 +139,7 @@ def merge_lot_rows(doc, lot, keep_first=True):
 
 
 def schedule_allocation(doc, facts=None) -> list[dict]:
-	"""Every row's planned qty and dates from live Lot facts; the single owner of Finishing Allocation dates."""
+	"""Every row's planned qty and dates from live Lot facts; Rev Dispatch is the Lot's T&A Dispatch date."""
 	facts = get_lot_facts([row.lot for row in doc.rows]) if facts is None else facts
 	quantities, excess = get_planned_quantities(doc, facts)
 	calendar = get_calendar(doc)
@@ -129,23 +150,26 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 			bool(facts.get(row.lot, {}).get("is_done")),
 			getdate(row.start_date) if row.start_date else None,
 			getdate(row.end_date) if row.end_date else None,
-			getdate(row.revised_dispatch_date) if row.revised_dispatch_date else None,
 		)
 		for row, quantity in zip(doc.rows, quantities, strict=True)
 	]
 	results = schedule_rows(inputs, doc.start_date, calendar)
-	return [
-		{
-			"planned_qty": quantity,
-			"duration": result.duration,
-			"start_date": result.start_date,
-			"end_date": result.end_date,
-			"revised_dispatch_date": result.revised_dispatch_date,
-			"slip": get_slip(result.revised_dispatch_date, row.frozen_dispatch_date, calendar),
-			"split_excess": row.lot in excess,
-		}
-		for row, quantity, result in zip(doc.rows, quantities, results, strict=True)
-	]
+	dispatch_dates = get_dispatch_dates({row.lot for row in doc.rows})
+	scheduled = []
+	for row, quantity, result, values in zip(doc.rows, quantities, results, inputs, strict=True):
+		revised = dispatch_dates.get(row.lot) or (row.revised_dispatch_date if values.is_done else None)
+		scheduled.append(
+			{
+				"planned_qty": quantity,
+				"duration": result.duration,
+				"start_date": result.start_date,
+				"end_date": result.end_date,
+				"revised_dispatch_date": revised,
+				"slip": get_slip(revised, row.frozen_dispatch_date, calendar),
+				"split_excess": row.lot in excess,
+			}
+		)
+	return scheduled
 
 
 def apply_schedule(doc):
@@ -180,6 +204,7 @@ def get_allocation_view(doc) -> dict:
 				"is_done": bool(lot_facts.is_done),
 				"is_cutting_completed": bool(lot_facts.is_cutting_completed),
 				"is_completed": row.lot in completed,
+				"is_open": bool(lot_facts.is_open),
 				"status": lot_facts.status,
 				"fp_status": lot_facts.fp_status,
 				"finishing_plan": lot_facts.finishing_plan,

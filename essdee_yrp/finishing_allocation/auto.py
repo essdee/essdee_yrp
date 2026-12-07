@@ -130,6 +130,11 @@ def allocate_work_order_lot(doc, method=None):
 		allocate_lot(doc.lot)
 
 
+def allocate_finishing_plan_lot(doc, method=None):
+	"""Finishing Plan on_update."""
+	allocate_lot(doc.lot)
+
+
 def add_lots(unit, lots):
 	"""Append `lots` at the bottom with the unit's last target, as Add lots does."""
 	allocation = frappe.get_doc(ALLOCATION, unit)

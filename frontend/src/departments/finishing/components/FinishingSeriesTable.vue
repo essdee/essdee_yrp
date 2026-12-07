@@ -24,7 +24,7 @@
 							</button>
 						</td>
 						<td v-if="printable && !expandAll" class="series-table__toggle series-table__sticky series-table__sticky--print">
-							<button type="button" class="series-table__expand" :aria-label="`Print ${row.detail.grn_number}`" :title="`Print ${row.detail.grn_number}`" @click="emit('print', row.detail.grn_number)"><i class="pi pi-print" aria-hidden="true" /></button>
+							<button type="button" class="series-table__expand" :aria-label="`Print ${row.series}`" :title="`Print ${row.series}`" @click="emit('print', row.detail.grn_number, row.series)"><i class="pi pi-print" aria-hidden="true" /></button>
 						</td>
 						<td class="series-table__sticky" :class="seriesStickyClass"><strong>{{ row.series }}</strong></td>
 						<td class="report-cell--date">{{ formatDate(row.detail.date) }}</td>
