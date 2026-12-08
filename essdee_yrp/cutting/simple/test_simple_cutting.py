@@ -2,8 +2,9 @@ import json
 from unittest.mock import patch
 
 import frappe
+from frappe.model.workflow import apply_workflow
 from frappe.tests import IntegrationTestCase
-from frappe.utils import flt, nowdate
+from frappe.utils import add_days, flt, nowdate
 
 from essdee_yrp.bulk_work_order import new_work_order
 from essdee_yrp.cutting.simple import add_lot, close, entry, lot_transfer, lot_workspace
@@ -12,14 +13,16 @@ from essdee_yrp.cutting.simple.test_fixtures import (
 	ensure_cutting_units,
 	ensure_simple_cutting_user,
 	make_lot,
-	make_process_cost,
 	make_simple_cutting_fixture,
 )
+from essdee_yrp.process_cost import LOT_OPTIONAL_FIELD
+from essdee_yrp.wo_assignment.process_cost import create_lot_process_cost
 
 KUNNATHUR = "Cutting Unit Kunnathur"
 CHENGAPALLI = "Cutting Unit Chengapalli"
 USER = "simplecut.test.kunnathur@essdee.test"
 ALL_PANELS = ["Front", "Back", "Sleeve"]
+ADD_LOT_SAVEPOINT = "simple_cutting_add_lot"
 
 
 class TestSimpleCutting(IntegrationTestCase):
@@ -348,24 +351,55 @@ class TestSimpleCutting(IntegrationTestCase):
 class TestSimpleCuttingAddLot(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
+		frappe.db.savepoint(ADD_LOT_SAVEPOINT)
 		ensure_cutting_units()
 		ensure_simple_cutting_user(USER)
 		self.lot = make_lot()
-		process = frappe.get_cached_value(
+		self.process = frappe.get_cached_value(
 			"YRP Item Production Detail", self.lot.production_detail, "cutting_process"
 		)
-		make_process_cost(self.lot, process, KUNNATHUR)
 		frappe.set_user(USER)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		frappe.db.rollback(save_point=ADD_LOT_SAVEPOINT)
+		frappe.clear_document_cache("YRP Item Production Detail", self.lot.production_detail)
 
 	def addable(self):
 		return [row["name"] for row in add_lot.search_addable_lots(self.lot.name)]
 
+	def create(self, supplier=KUNNATHUR, rate=1.5):
+		return add_lot.create_lot_work_order(self.lot.name, supplier, rate)
+
+	def make_cost(self, rate, lot=True, from_date=None):
+		"""Approved flat cost at Kunnathur, from yesterday unless `from_date` is given."""
+		frappe.set_user("Administrator")
+		scope = frappe._dict(
+			process_name=self.process,
+			supplier=KUNNATHUR,
+			item=self.lot.item,
+			lot=self.lot.name if lot else None,
+			wo_date=from_date or add_days(nowdate(), -1),
+		)
+		name = create_lot_process_cost(scope, rate)
+		for action in ("Submit", "Approve"):
+			apply_workflow(frappe.get_doc("YRP Process Cost", name), action)
+		frappe.set_user(USER)
+		return name
+
+	def allow_lotless_cost(self):
+		frappe.db.set_value("YRP Process", self.process, LOT_OPTIONAL_FIELD, 1)
+
+	def unsaved_work_order(self):
+		header = frappe._dict(process_name=self.process, supplier=KUNNATHUR, wo_date=nowdate())
+		row = frappe._dict(
+			lot=self.lot.name, item=self.lot.item, production_detail=self.lot.production_detail
+		)
+		return new_work_order(header, row)
+
 	def test_create_lot_work_order_submits_full_quantity_and_lists_lot(self):
 		self.assertEqual(self.addable(), [self.lot.name])
-		result = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)
+		result = self.create()
 		work_order = frappe.get_doc("YRP Work Order", result["work_order"])
 		self.assertEqual(
 			(work_order.docstatus, work_order.supplier, work_order.lot), (1, KUNNATHUR, self.lot.name)
@@ -379,20 +413,96 @@ class TestSimpleCuttingAddLot(IntegrationTestCase):
 		)
 		self.assertEqual(self.addable(), [])
 
+	def test_create_with_rate_adds_approved_lot_cost(self):
+		result = self.create(rate=2.25)
+		cost = frappe.get_doc("YRP Process Cost", result["process_cost"])
+		self.assertEqual(
+			(cost.docstatus, cost.workflow_state, cost.lot, cost.supplier, cost.item, cost.process_name),
+			(1, "Approved", self.lot.name, KUNNATHUR, self.lot.item, self.process),
+		)
+		self.assertEqual([flt(row.price) for row in cost.process_cost_values], [2.25])
+		self.assertEqual(cost.owner, USER)
+		self.assertIsNone(result["expired_process_cost"])
+		work_order = frappe.get_doc("YRP Work Order", result["work_order"])
+		self.assertEqual((work_order.docstatus, work_order.process_cost), (1, cost.name))
+
+	def test_rate_required(self):
+		for rate in (None, 0, -1):
+			with self.assertRaisesRegex(frappe.ValidationError, "Enter a Rate greater than 0"):
+				self.create(rate=rate)
+
+	def test_same_rate_reuses_lot_cost(self):
+		existing = self.make_cost(2)
+		result = self.create(rate=2)
+		self.assertEqual((result["process_cost"], result["expired_process_cost"]), (existing, None))
+		self.assertIsNone(frappe.db.get_value("YRP Process Cost", existing, "to_date"))
+		self.assertEqual(frappe.db.count("YRP Process Cost", {"lot": self.lot.name}), 1)
+
+	def test_other_rate_ends_lot_cost_and_adds_new(self):
+		existing = self.make_cost(2)
+		result = self.create(rate=3)
+		self.assertEqual(result["expired_process_cost"], existing)
+		self.assertEqual(
+			str(frappe.db.get_value("YRP Process Cost", existing, "to_date")), add_days(nowdate(), -1)
+		)
+		work_order = frappe.get_doc("YRP Work Order", result["work_order"])
+		self.assertEqual(work_order.process_cost, result["process_cost"])
+		self.assertNotEqual(result["process_cost"], existing)
+
+	def test_other_rate_on_same_day_expires_lot_cost_through_workflow(self):
+		existing = self.make_cost(2, from_date=nowdate())
+		result = self.create(rate=3)
+		self.assertEqual(result["expired_process_cost"], existing)
+		self.assertEqual(
+			frappe.db.get_value("YRP Process Cost", existing, ["docstatus", "workflow_state", "is_expired"]),
+			(2, "Expired", 1),
+		)
+
+	def test_other_rate_ends_lotless_cost(self):
+		self.allow_lotless_cost()
+		lotless = self.make_cost(2, lot=False)
+		self.assertEqual(self.unsaved_work_order().get_receivable_process_cost(), lotless)
+		result = self.create(rate=3)
+		self.assertEqual(result["expired_process_cost"], lotless)
+		self.assertEqual(
+			str(frappe.db.get_value("YRP Process Cost", lotless, "to_date")), add_days(nowdate(), -1)
+		)
+		self.assertEqual(
+			frappe.db.get_value("YRP Process Cost", result["process_cost"], "lot"), self.lot.name
+		)
+
+	def test_lot_cost_wins_over_lotless_cost(self):
+		self.allow_lotless_cost()
+		lot_cost = self.make_cost(3, from_date=add_days(nowdate(), -2))
+		lotless = self.make_cost(2, lot=False)
+		self.assertEqual(self.unsaved_work_order().get_receivable_process_cost(), lot_cost)
+		result = self.create(rate=3)
+		self.assertEqual((result["process_cost"], result["expired_process_cost"]), (lot_cost, None))
+		work_order = frappe.get_doc("YRP Work Order", result["work_order"])
+		self.assertEqual(work_order.process_cost, lot_cost)
+		self.assertIsNone(frappe.db.get_value("YRP Process Cost", lotless, "to_date"))
+
+	def test_unapproved_ipd_still_blocks_and_is_flagged_in_search(self):
+		frappe.db.set_value(
+			"YRP Item Production Detail", self.lot.production_detail, "approval_status", "Not Approved"
+		)
+		[row] = add_lot.search_addable_lots(self.lot.name)
+		self.assertEqual(row["ipd_status"], "Not Approved")
+		message = f"Item Production Detail {self.lot.production_detail} is not Approved"
+		with self.assertRaisesRegex(frappe.ValidationError, message):
+			self.create()
+
 	def test_second_create_blocked_at_any_unit(self):
-		work_order = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)["work_order"]
+		work_order = self.create()["work_order"]
 		message = f"Lot {self.lot.name} already has cutting Work Order {work_order} at {KUNNATHUR}."
 		for supplier in (KUNNATHUR, CHENGAPALLI):
 			with self.assertRaisesRegex(frappe.ValidationError, message):
-				add_lot.create_lot_work_order(self.lot.name, supplier)
+				self.create(supplier)
 		self.assertEqual(frappe.db.count("YRP Work Order", {"lot": self.lot.name, "docstatus": ["<", 2]}), 1)
 
 	def test_work_order_form_blocks_second_cutting_work_order_at_simple_unit(self):
-		work_order = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)["work_order"]
-		process = frappe.get_cached_value(
-			"YRP Item Production Detail", self.lot.production_detail, "cutting_process"
-		)
-		header = frappe._dict(process_name=process, supplier=CHENGAPALLI, source_location=CHENGAPALLI)
+		work_order = self.create()["work_order"]
+		header = frappe._dict(process_name=self.process, supplier=CHENGAPALLI, source_location=CHENGAPALLI)
 		row = frappe._dict(
 			lot=self.lot.name, item=self.lot.item, production_detail=self.lot.production_detail
 		)
@@ -401,7 +511,7 @@ class TestSimpleCuttingAddLot(IntegrationTestCase):
 
 	def test_create_rejects_non_simple_unit(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "is not a Simple Cutting unit"):
-			add_lot.create_lot_work_order(self.lot.name, "Mahavin Exports")
+			self.create("Mahavin Exports")
 
 
 class TestSimpleCuttingBypassesKeepTiruppur(IntegrationTestCase):

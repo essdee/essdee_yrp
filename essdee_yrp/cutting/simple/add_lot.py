@@ -1,9 +1,16 @@
 import frappe
 from frappe import _
-from frappe.utils import flt, nowdate
+from frappe.model.workflow import apply_workflow
+from frappe.utils import add_days, flt, getdate, nowdate
+from yrp.yrp.doctype.yrp_process_cost.yrp_process_cost import (
+	_cancel_process_cost_via_workflow,
+	is_flat_process_cost,
+)
+from yrp.yrp.doctype.yrp_work_order.yrp_work_order import get_process_cost_rate
 
 from essdee_yrp.bulk_work_order import new_work_order
 from essdee_yrp.cutting.simple.config import (
+	as_system_user,
 	check_simple_user,
 	get_cutting_process,
 	get_simple_suppliers,
@@ -11,6 +18,7 @@ from essdee_yrp.cutting.simple.config import (
 	is_cutting_work_order,
 )
 from essdee_yrp.garment_work_order import calculate_garment_work_order
+from essdee_yrp.wo_assignment.process_cost import PROCESS_COST, create_lot_process_cost
 
 PAGE_LENGTH = 20
 
@@ -22,7 +30,7 @@ def search_addable_lots(search=None):
 	taken = get_lots_with_simple_work_order()
 	rows = frappe.db.sql(
 		"""
-		SELECT lot.name, lot.item
+		SELECT lot.name, lot.item, lot.production_detail, ipd.approval_status
 		FROM `tabSD YRP Lot` lot
 		JOIN `tabYRP Item Production Detail` ipd ON ipd.name = lot.production_detail
 		WHERE IFNULL(ipd.cutting_process, '') != ''
@@ -34,7 +42,15 @@ def search_addable_lots(search=None):
 		{"search": f"%{search or ''}%", "taken": taken or [""], "limit": PAGE_LENGTH},
 		as_dict=True,
 	)
-	return [{"name": row.name, "description": row.item} for row in rows]
+	return [
+		{
+			"name": row.name,
+			"description": row.item,
+			"production_detail": row.production_detail,
+			"ipd_status": row.approval_status or "Not Approved",
+		}
+		for row in rows
+	]
 
 
 def get_lots_with_simple_work_order():
@@ -59,11 +75,13 @@ def get_simple_cutting_work_orders(lot=None):
 
 
 @frappe.whitelist()
-def create_lot_work_order(lot, supplier):
+def create_lot_work_order(lot, supplier, rate=None):
 	"""Create and submit the lot's cutting Work Order at a Simple Cutting unit for the full lot quantity."""
 	check_simple_user()
 	if supplier not in get_user_simple_suppliers():
 		frappe.throw(_("{0} is not a Simple Cutting unit.").format(supplier))
+	if flt(rate) <= 0:
+		frappe.throw(_("Enter a Rate greater than 0."))
 	lot_doc = get_lot(lot)
 	header = frappe._dict(
 		process_name=get_cutting_process(lot_doc.production_detail),
@@ -76,6 +94,7 @@ def create_lot_work_order(lot, supplier):
 	)
 	row = frappe._dict(lot=lot, item=lot_doc.item, production_detail=lot_doc.production_detail)
 	work_order = new_work_order(header, row)
+	cost = ensure_process_cost(work_order, flt(rate))
 	work_order.insert()
 	quantities = [
 		{"source_row": row.name, "qty": row.quantity}
@@ -85,7 +104,40 @@ def create_lot_work_order(lot, supplier):
 	calculate_garment_work_order(work_order.name, quantities)
 	work_order = frappe.get_doc("YRP Work Order", work_order.name)
 	work_order.submit()
-	return {"lot": lot, "work_order": work_order.name}
+	return {"lot": lot, "work_order": work_order.name, **cost}
+
+
+def ensure_process_cost(work_order, rate):
+	"""The approved cost the Work Order fetches at `rate`; another rate expires it and adds a Lot cost."""
+	current = work_order.get_receivable_process_cost()
+	if current and get_flat_rate(work_order.item, current) == flt(rate, 3):
+		return {"process_cost": current, "expired_process_cost": None}
+	with as_system_user() as user:
+		if current:
+			expire_process_cost(current, work_order.wo_date)
+		name = create_lot_process_cost(work_order, rate, current)
+		for action in ("Submit", "Approve"):
+			apply_workflow(frappe.get_doc(PROCESS_COST, name), action)
+	frappe.db.set_value(PROCESS_COST, name, "owner", user, update_modified=False)
+	return {"process_cost": name, "expired_process_cost": current}
+
+
+def get_flat_rate(item, process_cost_name):
+	"""Rate of a flat Process Cost; None when it is priced per attribute value."""
+	process_cost = frappe.get_doc(PROCESS_COST, process_cost_name)
+	if not is_flat_process_cost(process_cost):
+		return None
+	return flt(get_process_cost_rate(item, 0, process_cost), 3)
+
+
+def expire_process_cost(name, on_date):
+	"""End the cost the day before `on_date`; a cost starting that day goes to Expired through its workflow."""
+	process_cost = frappe.get_doc(PROCESS_COST, name)
+	if getdate(process_cost.from_date) < getdate(on_date):
+		process_cost.to_date = add_days(on_date, -1)
+		process_cost.save()
+		return
+	_cancel_process_cost_via_workflow(process_cost)
 
 
 def get_lot(lot):

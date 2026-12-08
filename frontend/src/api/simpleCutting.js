@@ -10,8 +10,8 @@ export function searchAddableLots(search = "") {
 	return callRead(`${SIMPLE}.add_lot.search_addable_lots`, { search })
 }
 
-export function createLotWorkOrder(lot, supplier) {
-	return callMethod(`${SIMPLE}.add_lot.create_lot_work_order`, { lot, supplier })
+export function createLotWorkOrder(lot, supplier, rate) {
+	return callMethod(`${SIMPLE}.add_lot.create_lot_work_order`, { lot, supplier, rate })
 }
 
 export function getSimpleWorkOrders(search = "") {

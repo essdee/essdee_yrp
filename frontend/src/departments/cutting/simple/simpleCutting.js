@@ -118,3 +118,25 @@ export function defaultEntryWorkOrder(workOrders) {
 	const open = (workOrders || []).filter((row) => (row.open_status || "Open") === "Open")
 	return (open.find((row) => row.has_fabric_delivered) || open[0])?.name || ""
 }
+
+/** Add Lot needs a lot, a unit and a rate above 0. */
+export function canCreateLotWorkOrder(lot, supplier, rate) {
+	return Boolean(lot && supplier && Number(rate) > 0)
+}
+
+/** Warning for a picked Add Lot row whose Item Production Detail is not Approved, else "". */
+export function ipdWarning(row) {
+	if (!row || row.ipd_status === "Approved") return ""
+	return `Item Production Detail ${row.production_detail} is not Approved (status: ${row.ipd_status}). The Work Order cannot be created until it is approved.`
+}
+
+/** Picker rows for Add Lot: the item, flagged when its Item Production Detail is not Approved. */
+export function addableLotOptions(rows) {
+	return (rows || []).map((row) => ({ ...row, description: ipdWarning(row) ? `${row.description} · IPD ${row.ipd_status}` : row.description }))
+}
+
+/** Toast detail after Add Lot: the Work Order, its Process Cost and any cost it replaced. */
+export function createdLotDetail(result) {
+	const expired = result.expired_process_cost ? `, replaced ${result.expired_process_cost}` : ""
+	return `${result.work_order} · Process Cost ${result.process_cost}${expired}`
+}
