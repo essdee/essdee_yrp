@@ -8,7 +8,7 @@
 					v-for="column in shownColumns"
 					:key="column.key"
 					:data-column="column.key"
-					draggable="true"
+					:draggable="!column.locked"
 					:class="{ 'is-drop-target': dropTarget === column.key && dragKey !== column.key }"
 					@dragstart="dragKey = column.key"
 					@dragover.prevent="dropTarget = column.key"
@@ -16,11 +16,12 @@
 					@dragend="dragKey = dropTarget = ''"
 				>
 					<i class="pi pi-bars ta-columns__handle" aria-hidden="true" />
-					<Checkbox :model-value="isColumnVisible(column, layout)" binary :input-id="`ta-column-${column.key}`" @update:model-value="emit('visible', column.key, $event)" />
+					<Checkbox :model-value="isColumnVisible(column, layout)" binary :disabled="column.locked" :input-id="`ta-column-${column.key}`" @update:model-value="emit('visible', column.key, $event)" />
 					<label :for="`ta-column-${column.key}`">{{ columnTitle(column) }}</label>
 					<Button
 						:icon="isFrozen(column) ? 'pi pi-lock' : 'pi pi-lock-open'"
 						text rounded size="small"
+						:disabled="column.locked"
 						:severity="isFrozen(column) ? 'primary' : 'secondary'"
 						:aria-label="`${isFrozen(column) ? 'Unfreeze' : 'Freeze'} ${columnTitle(column)}`"
 						:aria-pressed="isFrozen(column)"
@@ -39,9 +40,9 @@ import InputText from "primevue/inputtext"
 import Popover from "primevue/popover"
 import { computed, ref } from "vue"
 
-import { isColumnVisible, orderedColumns } from "./sheetLayout.js"
+import { isColumnFrozen, isColumnVisible, orderedColumns } from "./sheetLayout.js"
 
-/** Column chooser: show or hide, freeze, and drag to reorder every sheet column. */
+/** Column chooser: show or hide, freeze, and drag to reorder every sheet column except the locked ones. */
 const props = defineProps({
 	columns: { type: Array, required: true },
 	layout: { type: Object, required: true },
@@ -53,7 +54,7 @@ const dragKey = ref("")
 const dropTarget = ref("")
 
 const columnTitle = (column) => (column.group ? `${column.group} · ${column.label}` : column.label)
-const isFrozen = (column) => props.layout.frozen.includes(column.key)
+const isFrozen = (column) => isColumnFrozen(column, props.layout)
 const shownColumns = computed(() => {
 	const text = query.value.trim().toLowerCase()
 	const all = orderedColumns(props.columns, props.layout)

@@ -14,16 +14,16 @@
 		<div v-if="!collapsed" class="fa-unit__scroll" role="region" tabindex="0" aria-label="Rows of Unassigned">
 			<table class="fa-table">
 				<thead>
-					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Planned Qty</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
+					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Pending Qty</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
 				</thead>
 				<tbody>
-					<tr v-for="lot in lots" :key="lot.lot">
-						<td><DocumentLink doctype="SD YRP Lot" :name="lot.lot" /></td>
+					<tr v-for="lot in lots" :key="lot.lot || lot.time_and_action">
+						<td><DocumentLink v-if="lot.lot" doctype="SD YRP Lot" :name="lot.lot" /><DocumentLink v-else doctype="YRP Production Order" :name="lot.ppo" /></td>
 						<td class="fa-ellipsis">{{ lot.style }}</td>
-						<td class="is-number">{{ formatQty(lot.planned_qty) }}</td>
+						<td class="is-number">{{ formatQty(lot.pending_qty) }}</td>
 						<td>{{ lot.fp_status || (lot.time_and_action ? "T&A In Progress" : "") }}</td>
 						<td class="fa-unassigned__unit">
-							<Select v-if="canWrite" :model-value="null" :options="units" option-label="label" option-value="value" placeholder="Select unit" size="small" :loading="busy === lot.lot" :disabled="Boolean(busy)" :aria-label="`Unit of ${lot.lot}`" fluid @update:model-value="emit('assign', lot.lot, $event)" />
+							<Select v-if="canWrite && lot.lot" :model-value="null" :options="units" option-label="label" option-value="value" placeholder="Select unit" size="small" :loading="busy === lot.lot" :disabled="Boolean(busy)" :aria-label="`Unit of ${lot.lot}`" fluid @update:model-value="emit('assign', lot.lot, $event)" />
 						</td>
 					</tr>
 				</tbody>
@@ -39,7 +39,7 @@ import { computed, ref } from "vue"
 import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { formatQty } from "./finishingAllocation.js"
 
-/** Open Lots on no unit (no planned finishing supplier or packing Work Order unit); picking a unit appends the Lot there. */
+/** Open Lots on no unit (no planned finishing supplier or packing Work Order unit) and Production Order T&As with no Lot yet; picking a unit appends the Lot there. */
 const props = defineProps({
 	lots: { type: Array, required: true },
 	units: { type: Array, required: true },
@@ -49,7 +49,7 @@ const props = defineProps({
 })
 const emit = defineEmits(["assign"])
 const collapsed = ref(false)
-const pieces = computed(() => props.lots.reduce((total, lot) => total + (Number(lot.planned_qty) || 0), 0))
+const pieces = computed(() => props.lots.reduce((total, lot) => total + (Number(lot.pending_qty) || 0), 0))
 </script>
 
 <style scoped>

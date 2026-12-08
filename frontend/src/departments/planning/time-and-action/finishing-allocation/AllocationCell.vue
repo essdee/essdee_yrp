@@ -11,7 +11,7 @@
 	</span>
 	<span v-else-if="column.key === 'mrp_status'" class="fa-chip" :class="`fa-chip--${mrpTone(row.mrp_status)}`">{{ row.mrp_status }}</span>
 	<template v-else-if="column.key === 'work_order'"><DocumentLink v-if="row.work_order" doctype="YRP Work Order" :name="row.work_order" /><span v-else class="fa-muted">Not raised</span></template>
-	<span v-else-if="column.key === 'planned_qty'" :class="{ 'is-excess': row.split_excess }">{{ formatQty(row.planned_qty) }}</span>
+	<span v-else-if="column.key === 'pending_qty'" :class="{ 'is-excess': row.split_excess }">{{ formatQty(row.pending_qty) }}</span>
 	<DateField v-else-if="column.key === 'start_date' && isStartRow && canWrite" class="fa-start" :model-value="row.start_date || ''" :aria-label="`First start date (Start of ${row.lot})`" :show-button-bar="false" @update:model-value="typedStart" />
 	<input
 		v-else-if="column.editable"
