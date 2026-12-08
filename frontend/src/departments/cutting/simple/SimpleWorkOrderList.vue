@@ -5,7 +5,7 @@
 				<div>
 					<p class="simple-head__eyebrow">Cutting</p>
 					<h1>Work Order</h1>
-					<p>Limited to your units<template v-if="unitNames"> ({{ unitNames }})</template>.</p>
+					<p>Simple Cutting units<template v-if="unitNames"> ({{ unitNames }})</template>.</p>
 				</div>
 				<Button label="New Work Order" icon="pi pi-plus" size="small" @click="newWorkOrder" />
 			</header>
@@ -15,7 +15,7 @@
 			</label>
 			<ListPageSkeleton v-if="loading && !workOrders.length" />
 			<WorkspaceLoadError v-else-if="error" :message="error" :loading="loading" @retry="load" />
-			<div v-else-if="!workOrders.length" class="erp-empty-state"><i class="pi pi-briefcase" aria-hidden="true" /><strong>No work orders</strong><span>No cutting Work Order is open for your unit.</span></div>
+			<div v-else-if="!workOrders.length" class="erp-empty-state"><i class="pi pi-briefcase" aria-hidden="true" /><strong>No work orders</strong><span>No cutting Work Order is open for a Simple Cutting unit.</span></div>
 			<div v-else class="erp-table-wrap">
 				<table class="erp-data-table simple-table">
 					<thead>

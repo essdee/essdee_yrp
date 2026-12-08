@@ -19,7 +19,7 @@ from essdee_yrp.ipd_attribute_links import major_stitching_value
 
 
 def get_unit_work_orders(filters=None):
-	"""Cutting Work Orders of the user's simple units; submitted unless `filters` set docstatus."""
+	"""Cutting Work Orders of the Simple Cutting units; submitted unless `filters` set docstatus."""
 	suppliers = get_user_simple_suppliers()
 	if not suppliers:
 		return []
@@ -48,7 +48,7 @@ def get_lot_work_orders(lot):
 	rows = get_unit_work_orders({"lot": lot})
 	if not rows:
 		frappe.throw(
-			_("Lot {0} has no Simple Cutting Work Order for your unit.").format(lot), frappe.PermissionError
+			_("Lot {0} has no Simple Cutting Work Order.").format(lot), frappe.PermissionError
 		)
 	for row in rows:
 		row.cutting_location = get_unit_location(row.supplier)
