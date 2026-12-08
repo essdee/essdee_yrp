@@ -189,6 +189,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 			"SD YRP Finishing Plan", filters={"fp_status": "Ready to Pack"}, fields=["name", "lot"], limit=1
 		)[0]
 		frappe.db.delete("SD YRP Finishing Allocation Row", {"lot": plan.lot})
+		frappe.db.set_value("SD YRP Time and Action", {"against_id": plan.lot}, "status", "Completed")
 		doc = make_allocation(
 			UNITS[0],
 			"2026-12-01",

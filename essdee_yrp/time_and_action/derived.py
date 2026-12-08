@@ -2,7 +2,6 @@
 
 from frappe.utils import getdate
 
-from essdee_yrp.finishing_allocation.time_and_action_dates import get_fixed_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendars
 from essdee_yrp.time_and_action.holidays import HolidayCalendar, get_company_holidays
 from essdee_yrp.time_and_action.schedule import (
@@ -21,17 +20,15 @@ def get_dependencies(doc) -> dict[str, list[str]]:
 
 
 def apply_schedule(doc) -> None:
-	"""Each action skips its Work Station's leave days, else the Company holidays; packing actions end on the Finishing Allocation End."""
+	"""Each action skips its Work Station's leave days, else the Company holidays."""
 	holidays = get_company_holidays()
 	calendars = get_work_station_calendars(row.work_station for row in doc.details)
-	fixed_dates = get_fixed_dates(doc)
 	rows = [
 		ScheduleRow(
 			row.action,
 			row.lead_time,
 			row.actual_date or None,
 			calendars.get(row.work_station),
-			fixed_dates.get(row.action),
 		)
 		for row in doc.details
 	]
