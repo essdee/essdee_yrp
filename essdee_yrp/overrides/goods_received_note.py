@@ -32,6 +32,11 @@ from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 
 from essdee_yrp.cloth_execution import qualifies_cloth_transaction
 from essdee_yrp.finishing.loose_piece import get_loose_piece_stock_variant
+from essdee_yrp.identical_receivables import (
+	merge_grn_receivable_rows,
+	merge_work_order_receivable_rows,
+	split_identical_receivable_rows,
+)
 from essdee_yrp.sewing.plan import is_sewing_work_order
 
 QTY_TOLERANCE = 0.0001
@@ -101,6 +106,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 				aggregate_packing_grn_rows_for_ui(display_rows),
 				"YRP Goods Received Note",
 			)
+		display_rows = merge_grn_receivable_rows(self, display_rows)
 		if not (self.get("cutting_laysheet") or self.get("allow_non_bundle") or self.get("additional_grn")):
 			if display_rows is not self.get("items"):
 				from yrp.stock.save_stock_items import group_items_for_ui
@@ -118,6 +124,11 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 			normalize_cutting_grn_row_indexes(display_rows),
 			"YRP Goods Received Note",
 		)
+
+	def sync_vue_item_details(self):
+		super().sync_vue_item_details()
+		if getattr(self, "_action", None) in ("save", "submit"):
+			split_identical_receivable_rows(self)
 
 	def submit(self):
 		_lock_versioned_cloth_lot(self)
@@ -989,6 +1000,7 @@ def get_work_order_defaults(work_order, delivery_challan=None):
 	defaults = get_base_work_order_defaults(work_order, delivery_challan)
 	items = _only_default_received_type(defaults.get("items") or [])
 	items = normalize_cutting_grn_row_indexes(items)
+	items = merge_work_order_receivable_rows(work_order, items)
 	defaults["items"] = items
 	defaults["item_details"] = group_items_for_ui(items, "YRP Goods Received Note")
 	return defaults
@@ -1052,6 +1064,7 @@ def get_draft_source_rows(grn):
 		)
 		rows = _pending_receivable_rows(source, existing_rows=[], delivery_challan=delivery_challan)
 		rows = normalize_cutting_grn_row_indexes(_only_default_received_type(rows))
+		rows = merge_grn_receivable_rows(grn, rows)
 	_apply_dimension_values_to_rows(rows, _get_production_group_dimensions(source))
 	apply_dimension_defaults(rows)
 	return rows
