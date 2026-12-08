@@ -101,8 +101,8 @@ def ensure_simple_cutting_role():
 	return SIMPLE_CUTTING_ROLE
 
 
-def ensure_simple_cutting_user(email, supplier, password=None):
-	"""Enabled System User with the Simple Cutting User role, bound to the supplier's users."""
+def ensure_simple_cutting_user(email, password=None):
+	"""Enabled System User with the Simple Cutting User role; the role alone opens every unit."""
 	ensure_simple_cutting_role()
 	if not frappe.db.exists("User", email):
 		frappe.get_doc(
@@ -123,16 +123,7 @@ def ensure_simple_cutting_user(email, supplier, password=None):
 		from frappe.utils.password import update_password
 
 		update_password(email, password)
-	bind_user_to_supplier(email, supplier)
 	return email
-
-
-def bind_user_to_supplier(user, supplier):
-	if frappe.db.exists("SD YRP Supplier User", {"parent": supplier, "user": user}):
-		return
-	doc = frappe.get_doc("Supplier", supplier)
-	doc.append("supplier_users", {"user": user})
-	doc.save(ignore_permissions=True)
 
 
 def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, deliver_qty=None, deliver=True):
@@ -143,7 +134,7 @@ def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, de
 	"""
 	ensure_cutting_units()
 	if user:
-		ensure_simple_cutting_user(user, supplier)
+		ensure_simple_cutting_user(user)
 	lot = make_lot()
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", lot.production_detail)
 	work_order = make_work_order(lot, ipd.cutting_process, supplier, supplier)

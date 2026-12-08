@@ -22,24 +22,16 @@ def get_simple_suppliers():
 
 
 def get_user_simple_suppliers(user=None):
-	"""Simple cutting units the user may record for; System Manager sees every unit."""
-	user = user or frappe.session.user
-	roles = set(frappe.get_roles(user))
-	if "System Manager" in roles:
+	"""Every Simple Cutting unit for a Simple Cutting User or System Manager; none otherwise."""
+	roles = set(frappe.get_roles(user or frappe.session.user))
+	if roles & {ROLE, "System Manager"}:
 		return get_simple_suppliers()
-	if ROLE not in roles:
-		return []
-	bound = frappe.get_all(
-		"SD YRP Supplier User",
-		filters={"user": user, "parenttype": "Supplier"},
-		pluck="parent",
-	)
-	return sorted(set(bound) & set(get_simple_suppliers()))
+	return []
 
 
 def check_simple_user():
 	if not get_user_simple_suppliers():
-		frappe.throw(_("You are not bound to a Simple Cutting unit."), frappe.PermissionError)
+		frappe.throw(_("Simple Cutting needs the Simple Cutting User role."), frappe.PermissionError)
 
 
 def get_cutting_process(production_detail):
@@ -52,7 +44,7 @@ def is_cutting_work_order(work_order_doc):
 
 
 def get_simple_work_order(lot, work_order):
-	"""The submitted simple cutting Work Order of the lot, checked against the user's units."""
+	"""The submitted simple cutting Work Order of the lot; callers check Simple Cutting access first."""
 	if not frappe.db.exists("YRP Work Order", work_order):
 		frappe.throw(_("Work Order {0} does not exist.").format(work_order))
 	doc = frappe.get_doc("YRP Work Order", work_order)
@@ -62,11 +54,6 @@ def get_simple_work_order(lot, work_order):
 		frappe.throw(_("Work Order {0} is not a submitted Cutting Work Order.").format(work_order))
 	if not get_unit_location(doc.supplier):
 		frappe.throw(_("Work Order {0} is not with a Simple Cutting unit.").format(work_order))
-	if doc.supplier not in get_user_simple_suppliers():
-		frappe.throw(
-			_("You are not bound to {0}, the unit of Work Order {1}.").format(doc.supplier, work_order),
-			frappe.PermissionError,
-		)
 	return doc
 
 

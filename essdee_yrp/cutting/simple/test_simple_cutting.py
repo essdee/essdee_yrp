@@ -313,14 +313,24 @@ class TestSimpleCutting(IntegrationTestCase):
 		self.assertTrue(report["report_data"])
 		self.assertTrue(all(row["total_planned_sum"] > 0 for row in report["report_data"]))
 
-	def test_user_not_bound_to_supplier_rejected(self):
+	def test_user_without_role_rejected(self):
 		frappe.set_user("Administrator")
-		other = ensure_simple_cutting_user("simplecut.test.chengapalli@essdee.test", CHENGAPALLI)
-		frappe.set_user(other)
+		frappe.get_doc("User", USER).remove_roles("Simple Cutting User")
+		frappe.set_user(USER)
 		with self.assertRaises(frappe.PermissionError):
 			self.make_entry()
 		with self.assertRaises(frappe.PermissionError):
 			lot_workspace.get_simple_lot(self.lot)
+
+	def test_role_opens_every_unit_without_supplier_binding(self):
+		frappe.set_user("Administrator")
+		other = ensure_simple_cutting_user("simplecut.test.chengapalli@essdee.test")
+		frappe.db.delete("SD YRP Supplier User", {"user": other})
+		frappe.set_user(other)
+		self.make_entry()
+		self.assertTrue(lot_workspace.get_simple_lot(self.lot)["work_orders"])
+		units = [row["name"] for row in lot_workspace.get_simple_work_orders()["suppliers"]]
+		self.assertTrue({KUNNATHUR, CHENGAPALLI} <= set(units))
 
 	def stock_of(self, item):
 		rows = lot_workspace.get_lot_stock(self.lot, self.fixture.warehouse)
