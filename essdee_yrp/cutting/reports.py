@@ -1041,7 +1041,7 @@ def _lots_in_category(rows, category):
 
 
 @frappe.whitelist()
-def get_multiccr(open_status=None, lot_list=None, item_list=None, category=None):
+def get_multiccr(open_status=None, lot_list=None, item_list=None, category=None, location=None):
 	require_cutting_report_access()
 	from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import (
 		_get_recut_print_panel_details,
@@ -1070,12 +1070,12 @@ def get_multiccr(open_status=None, lot_list=None, item_list=None, category=None)
 	output_items = []
 	for lot in lot_rows:
 		lot = lot["name"]
+		cp_filters = {"lot": lot, "docstatus": 1}
+		if location:
+			cp_filters["cutting_location"] = location
 		cp_list = frappe.get_list(
 			"SD YRP Cutting Plan",
-			filters={
-				"lot": lot,
-				"docstatus": 1,
-			},
+			filters=cp_filters,
 			pluck="name",
 			limit_page_length=0,
 		)

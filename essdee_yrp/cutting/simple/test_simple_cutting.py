@@ -101,6 +101,15 @@ class TestSimpleCutting(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "99 Dia"):
 			self.make_entry(fabric=fabric)
 
+	def test_entry_blocked_without_fabric_delivery_challan(self):
+		frappe.set_user("Administrator")
+		fixture = make_simple_cutting_fixture(KUNNATHUR, user=USER, deliver=False)
+		self.lot, self.work_order = fixture.lot, fixture.work_order
+		frappe.set_user(USER)
+		with self.assertRaisesRegex(frappe.ValidationError, "No fabric has been delivered"):
+			self.make_entry()
+		self.assertFalse(frappe.db.exists("SD YRP Cutting Plan", {"lot": fixture.lot}))
+
 	def test_major_colour_fixed_when_major_panel_ticked(self):
 		fields = lot_workspace.get_entry_fields(self.lot, self.work_order, json.dumps(ALL_PANELS), "Black")
 		self.assertEqual(fields["major_colour"], {"fixed": "Black"})
@@ -279,6 +288,30 @@ class TestSimpleCutting(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		self.assertIn(self.lot, frappe.as_json(get_cut_sheet_report(nowdate(), "Kunnathur Cutting")))
 		self.assertNotIn(self.lot, frappe.as_json(get_cut_sheet_report(nowdate(), "Chengapalli Cutting")))
+
+	def test_multiccr_location_filter_separates_units(self):
+		from essdee_yrp.cutting.reports import get_multiccr
+
+		self.make_entry()
+		frappe.set_user("Administrator")
+		lots = json.dumps([self.lot])
+		self.assertEqual(get_multiccr(lot_list=lots, location="Kunnathur Cutting")["output_lots"], [self.lot])
+		self.assertEqual(get_multiccr(lot_list=lots, location="Chengapalli Cutting")["output_lots"], [])
+		self.assertEqual(get_multiccr(lot_list=lots)["output_lots"], [self.lot])
+
+	def test_daily_production_shows_planned_to_unit_user(self):
+		from essdee_yrp.cutting.reports import build_daily_production_report
+		from essdee_yrp.mrp_role_permissions import ensure_mrp_role_permissions
+
+		frappe.set_user("Administrator")
+		ensure_mrp_role_permissions()
+		frappe.set_user(USER)
+		self.make_entry()
+		report = build_daily_production_report(
+			{"date": nowdate(), "location": "Kunnathur Cutting", "lots": [self.lot]}
+		)
+		self.assertTrue(report["report_data"])
+		self.assertTrue(all(row["total_planned_sum"] > 0 for row in report["report_data"]))
 
 	def test_user_not_bound_to_supplier_rejected(self):
 		frappe.set_user("Administrator")
