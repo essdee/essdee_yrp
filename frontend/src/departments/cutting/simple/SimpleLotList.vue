@@ -7,6 +7,7 @@
 					<h1>Lot</h1>
 					<p>Lots with a submitted cutting Work Order at a Simple Cutting unit.</p>
 				</div>
+				<Button label="Add Lot" icon="pi pi-plus" size="small" @click="addLotVisible = true" />
 			</header>
 			<label class="simple-search">
 				<i class="pi pi-search" aria-hidden="true" />
@@ -34,10 +35,12 @@
 				</table>
 			</div>
 		</section>
+		<SimpleAddLotDialog v-model:visible="addLotVisible" :units="units" @created="open" />
 	</DepartmentPage>
 </template>
 
 <script setup>
+import Button from "primevue/button"
 import InputText from "primevue/inputtext"
 import { onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
@@ -48,11 +51,14 @@ import ListPageSkeleton from "../../../components/common/ListPageSkeleton.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import DocumentStatusBadge from "../../../components/documents/DocumentStatusBadge.vue"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
+import SimpleAddLotDialog from "./SimpleAddLotDialog.vue"
 import { formatNumber, lotStatusTone } from "./simpleCutting.js"
 import "./simple.css"
 
 const router = useRouter()
 const lots = ref([])
+const units = ref([])
+const addLotVisible = ref(false)
 const search = ref("")
 const loading = ref(true)
 const error = ref("")
@@ -65,7 +71,9 @@ async function load() {
 	loading.value = true
 	error.value = ""
 	try {
-		lots.value = (await getSimpleLots(search.value.trim()))?.lots || []
+		const result = await getSimpleLots(search.value.trim())
+		lots.value = result?.lots || []
+		units.value = result?.suppliers || []
 	} catch (reason) {
 		error.value = reason?.message || "Unable to load lots."
 	} finally {

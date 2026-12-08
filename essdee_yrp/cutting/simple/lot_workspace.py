@@ -63,7 +63,16 @@ def get_simple_lots(search=None):
 	lots = {}
 	for row in get_unit_work_orders(filters):
 		lots.setdefault(row.lot, []).append(row)
-	return {"lots": [get_lot_card(lot, rows) for lot, rows in lots.items()]}
+	return {"lots": [get_lot_card(lot, rows) for lot, rows in lots.items()], "suppliers": get_user_units()}
+
+
+def get_user_units():
+	return frappe.get_all(
+		"Supplier",
+		filters={"name": ["in", get_user_simple_suppliers()]},
+		fields=["name", "supplier_name"],
+		order_by="name",
+	)
 
 
 def get_lot_card(lot, work_orders):
@@ -105,12 +114,7 @@ def get_simple_work_orders(search=None):
 			{**{field: row.get(field) for field in fields}, "posting_date": row.creation.date()}
 			for row in drafts + rows
 		],
-		"suppliers": frappe.get_all(
-			"Supplier",
-			filters={"name": ["in", get_user_simple_suppliers()]},
-			fields=["name", "supplier_name"],
-			order_by="name",
-		),
+		"suppliers": get_user_units(),
 	}
 
 
@@ -182,7 +186,13 @@ def build_lot(lot, work_orders):
 
 def get_work_order_row(row):
 	fields = ("name", "supplier", "supplier_name", "cutting_location", "open_status", "warehouse")
-	return {field: row.get(field) for field in fields}
+	return {**{field: row.get(field) for field in fields}, "has_fabric_delivered": has_fabric_delivered(row)}
+
+
+def has_fabric_delivered(work_order):
+	"""True once a submitted Delivery Challan sent any fabric deliverable of the Work Order."""
+	delivered = summary.get_delivered(work_order.name)
+	return any(flt(delivered.get(row["item_variant"])) > 0 for row in get_fabric_options(work_order))
 
 
 def get_permissions(work_orders):

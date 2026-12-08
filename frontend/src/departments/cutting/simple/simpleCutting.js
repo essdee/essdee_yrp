@@ -112,3 +112,9 @@ export function formatNumber(value, digits = null) {
 export function newWorkOrderDefaults(units) {
 	return units?.length === 1 ? { supplier: units[0].name } : {}
 }
+
+/** New Entry Work Order: the newest open one with fabric delivered, else the newest open one. */
+export function defaultEntryWorkOrder(workOrders) {
+	const open = (workOrders || []).filter((row) => (row.open_status || "Open") === "Open")
+	return (open.find((row) => row.has_fabric_delivered) || open[0])?.name || ""
+}

@@ -5,10 +5,14 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, nowdate
 
-from essdee_yrp.cutting.simple import close, entry, lot_transfer, lot_workspace
+from essdee_yrp.bulk_work_order import new_work_order
+from essdee_yrp.cutting.simple import add_lot, close, entry, lot_transfer, lot_workspace
 from essdee_yrp.cutting.simple.config import add_cut_bundle_cancelled_lot, get_cancelled_lots
 from essdee_yrp.cutting.simple.test_fixtures import (
+	ensure_cutting_units,
 	ensure_simple_cutting_user,
+	make_lot,
+	make_process_cost,
 	make_simple_cutting_fixture,
 )
 
@@ -100,6 +104,10 @@ class TestSimpleCutting(IntegrationTestCase):
 		fabric = [{"cloth_type": "Main fabric", "colour": "Black", "dia": "99 Dia", "used_weight": 1}]
 		with self.assertRaisesRegex(frappe.ValidationError, "99 Dia"):
 			self.make_entry(fabric=fabric)
+
+	def test_lot_marks_work_order_with_fabric_delivered(self):
+		rows = lot_workspace.get_simple_lot(self.lot)["work_orders"]
+		self.assertEqual([row["has_fabric_delivered"] for row in rows], [True])
 
 	def test_entry_blocked_without_fabric_delivery_challan(self):
 		frappe.set_user("Administrator")
@@ -335,6 +343,65 @@ class TestSimpleCutting(IntegrationTestCase):
 	def stock_of(self, item):
 		rows = lot_workspace.get_lot_stock(self.lot, self.fixture.warehouse)
 		return sum(row.qty for row in rows if row.item == item)
+
+
+class TestSimpleCuttingAddLot(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		ensure_cutting_units()
+		ensure_simple_cutting_user(USER)
+		self.lot = make_lot()
+		process = frappe.get_cached_value(
+			"YRP Item Production Detail", self.lot.production_detail, "cutting_process"
+		)
+		make_process_cost(self.lot, process, KUNNATHUR)
+		frappe.set_user(USER)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def addable(self):
+		return [row["name"] for row in add_lot.search_addable_lots(self.lot.name)]
+
+	def test_create_lot_work_order_submits_full_quantity_and_lists_lot(self):
+		self.assertEqual(self.addable(), [self.lot.name])
+		result = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)
+		work_order = frappe.get_doc("YRP Work Order", result["work_order"])
+		self.assertEqual(
+			(work_order.docstatus, work_order.supplier, work_order.lot), (1, KUNNATHUR, self.lot.name)
+		)
+		self.assertEqual(work_order.delivery_location, KUNNATHUR)
+		ordered = sum(flt(row.quantity) for row in self.lot.lot_order_details)
+		self.assertEqual(flt(work_order.planned_quantity), ordered)
+		self.assertTrue(work_order.deliverables and work_order.receivables)
+		self.assertIn(
+			self.lot.name, [row["lot"] for row in lot_workspace.get_simple_lots(self.lot.name)["lots"]]
+		)
+		self.assertEqual(self.addable(), [])
+
+	def test_second_create_blocked_at_any_unit(self):
+		work_order = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)["work_order"]
+		message = f"Lot {self.lot.name} already has cutting Work Order {work_order} at {KUNNATHUR}."
+		for supplier in (KUNNATHUR, CHENGAPALLI):
+			with self.assertRaisesRegex(frappe.ValidationError, message):
+				add_lot.create_lot_work_order(self.lot.name, supplier)
+		self.assertEqual(frappe.db.count("YRP Work Order", {"lot": self.lot.name, "docstatus": ["<", 2]}), 1)
+
+	def test_work_order_form_blocks_second_cutting_work_order_at_simple_unit(self):
+		work_order = add_lot.create_lot_work_order(self.lot.name, KUNNATHUR)["work_order"]
+		process = frappe.get_cached_value(
+			"YRP Item Production Detail", self.lot.production_detail, "cutting_process"
+		)
+		header = frappe._dict(process_name=process, supplier=CHENGAPALLI, source_location=CHENGAPALLI)
+		row = frappe._dict(
+			lot=self.lot.name, item=self.lot.item, production_detail=self.lot.production_detail
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, f"already has cutting Work Order {work_order}"):
+			new_work_order(header, row).insert()
+
+	def test_create_rejects_non_simple_unit(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "is not a Simple Cutting unit"):
+			add_lot.create_lot_work_order(self.lot.name, "Mahavin Exports")
 
 
 class TestSimpleCuttingBypassesKeepTiruppur(IntegrationTestCase):

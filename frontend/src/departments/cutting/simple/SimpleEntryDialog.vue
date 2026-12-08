@@ -68,7 +68,7 @@ import { computed, reactive, ref, watch } from "vue"
 import { createSimpleEntry, getEntryFields } from "../../../api/simpleCutting.js"
 import SimpleColourField from "./SimpleColourField.vue"
 import SimpleFabricRows from "./SimpleFabricRows.vue"
-import { ENTRY_UOMS, balanceToCut, defaultPanels, entrySizes, entryTotals, formatNumber, toPieces } from "./simpleCutting.js"
+import { ENTRY_UOMS, balanceToCut, defaultEntryWorkOrder, defaultPanels, entrySizes, entryTotals, formatNumber, toPieces } from "./simpleCutting.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -96,7 +96,7 @@ const totals = computed(() => entryTotals(quantities, uom.value, props.lot.panel
 const fabricOptions = computed(() => props.lot.fabric_options?.[workOrder.value] || [])
 
 function reset() {
-	workOrder.value = openWorkOrders.value[0]?.name || ""
+	workOrder.value = defaultEntryWorkOrder(props.lot.work_orders)
 	cutter.value = ""
 	colour.value = props.lot.colours?.[0] || ""
 	uom.value = "Piece"

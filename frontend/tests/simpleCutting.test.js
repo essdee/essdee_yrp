@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { canCancelEntry, defaultPanels, entryTotals, lotTransferPayload, lotTransferRows, newWorkOrderDefaults, toPieces } from "../src/departments/cutting/simple/simpleCutting.js"
+import { canCancelEntry, defaultEntryWorkOrder, defaultPanels, entryTotals, lotTransferPayload, lotTransferRows, newWorkOrderDefaults, toPieces } from "../src/departments/cutting/simple/simpleCutting.js"
 
 const PANELS = [{ panel: "Front", quantity: 1, is_major: 1 }, { panel: "Back", quantity: 1, is_major: 0 }, { panel: "Sleeve", quantity: 2, is_major: 0 }]
 
@@ -46,4 +46,12 @@ test("a new Work Order defaults the supplier only when the user has one unit", (
 	assert.deepEqual(newWorkOrderDefaults([{ name: "A" }, { name: "B" }]), {})
 	assert.deepEqual(newWorkOrderDefaults([]), {})
 	assert.deepEqual(newWorkOrderDefaults(undefined), {})
+})
+
+test("New Entry defaults to the open Work Order with fabric delivered, else the newest open one", () => {
+	const rows = [{ name: "WO-3", open_status: "Open" }, { name: "WO-2", open_status: "Open", has_fabric_delivered: true }, { name: "WO-1", open_status: "Close", has_fabric_delivered: true }]
+	assert.equal(defaultEntryWorkOrder(rows), "WO-2")
+	assert.equal(defaultEntryWorkOrder([rows[0], rows[2]]), "WO-3")
+	assert.equal(defaultEntryWorkOrder([rows[2]]), "")
+	assert.equal(defaultEntryWorkOrder(undefined), "")
 })

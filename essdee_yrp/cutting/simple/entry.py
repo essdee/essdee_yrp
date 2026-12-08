@@ -39,11 +39,9 @@ def create_simple_entry(
 
 def check_fabric_delivered(wo):
 	"""A lay needs fabric sent to the unit by a submitted Delivery Challan on this Work Order."""
-	from essdee_yrp.cutting.simple.lot_workspace import get_fabric_options
-	from essdee_yrp.cutting.simple.summary import get_delivered
+	from essdee_yrp.cutting.simple.lot_workspace import has_fabric_delivered
 
-	delivered = get_delivered(wo.name)
-	if not any(flt(delivered.get(row["item_variant"])) > 0 for row in get_fabric_options(wo)):
+	if not has_fabric_delivered(wo):
 		frappe.throw(
 			_(
 				"No fabric has been delivered to {0} for Lot {1} on Work Order {2}. Submit a fabric Delivery Challan before making an entry."
