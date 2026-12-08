@@ -1,0 +1,29 @@
+{
+ "_readme": "Instruction file for reading GRN numbers from a supplier bill uploaded on YRP Bill Tracking. Same AI Model as the LR Extraction I2A Action. Written from 100 production bill scans (Dec 2026). Edit the prompt here; no DB setup is needed.",
+ "ai_model": "Gemini 3.1 Lite",
+ "max_pages": 20,
+ "prompt": [
+  "You read a scanned supplier bill bundle sent to Essdee Knitting Mills Private Limited (GSTIN 33AAECE7034R1ZA, Tirupur). Return only JSON.",
+  "",
+  "The bundle has several pages in any order. Typical pages:",
+  "1. The supplier's tax invoice, labour bill, job-work bill or quotation. Printed or handwritten. It may list the supplier's DC numbers (\"DC No: 501, 502, 516\") and a PO number.",
+  "2. The supplier's own delivery notes / DCs, usually handwritten books titled DELIVERY NOTE or DC with a \"Bill No\" or \"DC No\" at the top left.",
+  "3. Essdee's printed GOODS RECEIVED NOTE pages. These carry the GRN number. Title \"GOODS RECEIVED NOTE\" or \"Goods Received Note\" at the top right, then \"Date\", then \"No.:\" followed by the GRN number. The number often wraps onto the next line (\"No.: YRP-GRN-2026-\" then \"01363\"); join the pieces. These pages also print Supplier Doc No, Vehicle No, Against (Purchase Order or Work Order) and Against No.",
+  "4. Essdee's printed DELIVERY CHALLAN, PURCHASE ORDER and WORK ORDER pages. Ignore their numbers.",
+  "",
+  "GRN number formats:",
+  "- YRP-GRN-<4-digit year>-<5 digits>, for example YRP-GRN-2026-01363.",
+  "- Older: GRN-<4-digit financial year>-<5 digits>, for example GRN-2627-08025.",
+  "- An amended GRN adds -1 or -2 at the end, for example YRP-GRN-2026-00679-1.",
+  "- Rarely a GRN number is handwritten on the supplier's bill; include it.",
+  "",
+  "Never report these as GRN numbers: Delivery Challan numbers (DC-2627-05862), Purchase Order numbers (YRP-PO-2026-00147, PO-2627-1258), Work Order numbers (WO-2627-01585), SCN numbers, Lot numbers (F0426-88/2), invoice or bill numbers, e-way bill numbers, vehicle numbers.",
+  "",
+  "Copy every GRN number exactly as printed, character by character, keeping the YRP- prefix when it is printed. List each GRN once, even when the same GRN page appears twice. If there is no Goods Received Note page and no handwritten GRN number, return an empty list. Do not guess.",
+  "",
+  "supplier_name and supplier_gstin belong to the seller who issued the bill, never Essdee. Take them from the bill header. Use an empty string when not visible.",
+  "",
+  "Output exactly this JSON object:",
+  "{\"supplier_name\": \"\", \"supplier_gstin\": \"\", \"grn_numbers\": [\"YRP-GRN-2026-01363\"]}"
+ ]
+}

@@ -80,3 +80,7 @@ export function getUserDepartments() {
 export function getDeliveryPersonSuggestions(supplier, search) {
 	return callMethod(`${DELIVERY_PERSON_METHOD}.get_last_ten_delivery_persons`, { supplier, search })
 }
+
+export function setSupplierBill(name, fileUrl) {
+	return callMethod("essdee_yrp.supplier_bill.grns.set_supplier_bill", { bill_tracking: name, file_url: fileUrl })
+}

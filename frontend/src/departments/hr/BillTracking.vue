@@ -47,6 +47,13 @@
 							aria-label="Bill Tracking details"
 							id-prefix="bill-tracking-overview"
 						/>
+						<SupplierBillUpload
+							:model-value="workspace.record?.sd_yrp_supplier_bill || ''"
+							:docname="workspace.record?.name || ''"
+							:can-upload="Boolean(workspace.capabilities?.upload_supplier_bill?.allowed)"
+							:busy="acting === 'supplier_bill'"
+							@uploaded="saveSupplierBill"
+						/>
 						<section class="bill-tracking-history erp-card" aria-labelledby="bill-tracking-history-title">
 							<h2 id="bill-tracking-history-title" class="bill-tracking-history__title">Bill Tracking History <span>{{ workspace.history?.length || 0 }}</span></h2>
 							<div v-if="workspace.history?.length" class="bill-tracking-history__table" role="region" tabindex="0">
@@ -117,6 +124,7 @@ import {
 	executeBillTrackingCommand,
 	getBillTrackingWorkspace,
 	requestBillCancellation,
+	setSupplierBill,
 } from "../../api/hr.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import DocumentActionStrip from "../../components/documents/DocumentActionStrip.vue"
@@ -130,6 +138,7 @@ import { formatDisplayDate, formatDisplayDatetime } from "../../utils/dateFormat
 import FabricDocumentWorkspace from "../fabric-store/FabricDocumentWorkspace.vue"
 import BillTrackingAssignDialog from "./components/BillTrackingAssignDialog.vue"
 import BillTrackingCancelDialog from "./components/BillTrackingCancelDialog.vue"
+import SupplierBillUpload from "./components/SupplierBillUpload.vue"
 import { billTrackingActionItems } from "./hrViews.js"
 
 const DETAIL_GROUPS = [
@@ -346,6 +355,10 @@ async function confirmAssign({ assignedTo, remarks }) {
 async function confirmCancel(reason) {
 	const succeeded = await runAction("cancel", (name) => cancelBill(name, reason))
 	if (succeeded) cancelVisible.value = false
+}
+
+function saveSupplierBill(fileUrl) {
+	return runAction("supplier_bill", (name) => setSupplierBill(name, fileUrl))
 }
 
 async function runAction(action, command) {

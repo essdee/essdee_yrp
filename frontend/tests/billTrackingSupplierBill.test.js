@@ -1,0 +1,46 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import test from "node:test"
+import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
+
+const hrViews = await import("../src/departments/hr/hrViews.js")
+const duplicate = await import("../src/composables/useDuplicateAction.js")
+const tick = async () => { for (let index = 0; index < 4; index += 1) { await new Promise((done) => setImmediate(done)); await Vue.nextTick() } }
+const stub = (tag) => (props, { slots }) => Vue.h(tag, props, slots?.default?.())
+const helpers = new Proxy({}, { get: () => () => ({}) })
+const workspaceStub = (props, { slots }) => Vue.h("workspace", props, props.loading ? [] : [slots.fields?.()])
+
+async function mountBill(capabilities, api = {}) {
+	const filename = resolve("frontend/src/departments/hr/BillTracking.vue")
+	const specifiers = [...readFileSync(filename, "utf8").matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1])
+	const modules = Object.fromEntries(specifiers.map((specifier) => [specifier, specifier.endsWith(".vue") || specifier.startsWith("primevue/") ? stub(specifier.split("/").pop().replace(".vue", "").toLowerCase()) : helpers]))
+	const route = Vue.reactive({ params: { billTrackingId: "BT-1" }, query: {}, fullPath: "/view" })
+	const workspace = { record: { name: "BT-1", sd_yrp_supplier_bill: "/private/files/old.pdf" }, permissions: {}, capabilities }
+	const component = loadComponent(filename, {
+		...modules,
+		vue: Vue,
+		"../fabric-store/FabricDocumentWorkspace.vue": workspaceStub,
+		"../../composables/useDuplicateAction.js": duplicate,
+		"./hrViews.js": hrViews,
+		"../../api/hr.js": { getBillTrackingWorkspace: async () => workspace, ...api },
+		"vue-router": { useRoute: () => route, useRouter: () => ({ push: async () => {}, replace: async () => {} }) },
+	})
+	const root = mountComponent(component, { billTrackingId: "BT-1" })
+	await tick()
+	return findNodes(root, (node) => node.type === "supplierbillupload")[0]
+}
+
+test("the supplier bill card shows the uploaded bill and saves a new upload on the bill", async () => {
+	const saved = []
+	const upload = await mountBill({ upload_supplier_bill: { allowed: true } }, { setSupplierBill: async (...args) => { saved.push(args) } })
+	assert.equal(upload.props["model-value"], "/private/files/old.pdf")
+	assert.equal(upload.props["can-upload"], true)
+	await upload.props.onUploaded("/private/files/new.pdf")
+	assert.deepEqual(saved, [["BT-1", "/private/files/new.pdf"]])
+})
+
+test("the supplier bill card is read-only without upload permission", async () => {
+	const upload = await mountBill({ upload_supplier_bill: { allowed: false } })
+	assert.equal(upload.props["can-upload"], false)
+})
