@@ -97,6 +97,7 @@ SIMPLE_CUTTING_GRANTS = {
 			"YRP Item Production Detail",
 			"SD YRP Cutting Plan",
 			"SD YRP Cutting LaySheet",
+			"SD YRP Recut and Print Panel",
 			"SD YRP Lot Transfer",
 			"SD YRP Product Category",
 			"Item",
@@ -114,6 +115,8 @@ for doctype, permission_types in SIMPLE_CUTTING_GRANTS.items():
 PERMLEVEL_ROLE_GRANTS = {
 	# Accounts User sets Do Not Submit Invoice, the only permlevel 1 field.
 	"YRP Purchase Invoice": {1: {"Accounts User": ("read", "write")}},
+	# Cutting reports read the plan's Work Order for Planned and Received.
+	"SD YRP Cutting Plan": {1: {"Simple Cutting User": READ}},
 }
 # YRP grants these roles access production never gave them.
 MRP_ROLE_REVOKES = {
