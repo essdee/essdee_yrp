@@ -534,10 +534,19 @@ def get_items(lot):
 
 @frappe.whitelist()
 def get_cloth1(cutting_plan):
+	from essdee_yrp.cutting.plan_lot_refresh import refresh_items_from_lot
+
 	cutting_plan_doc = _get_submitted_cutting_plan(cutting_plan)
+	kept_colours = refresh_items_from_lot(cutting_plan_doc)
 	counts = _generate_cloth_requirements(cutting_plan_doc)
+	counts["kept_colours"] = kept_colours
 	text = f"Cloth Generated on {datetime.now().strftime('%d-%m-%Y %H:%M')} by {frappe.session.user}"
 	cutting_plan_doc.add_comment("Comment", text=text)
+	if kept_colours:
+		cutting_plan_doc.add_comment(
+			"Comment",
+			text=f"Kept {', '.join(kept_colours)}: no longer in the Lot but already on LaySheets.",
+		)
 	if counts["substituted_rows"] > 0:
 		n = counts["substituted_rows"]
 		cutting_plan_doc.add_comment(
