@@ -8,7 +8,7 @@ from frappe.utils import flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
 from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_lot_facts
-from essdee_yrp.finishing_allocation.time_and_action_dates import get_dispatch_dates
+from essdee_yrp.finishing_allocation.time_and_action_dates import get_time_and_action_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
 from essdee_yrp.time_and_action.sheet import get_completed_lots
@@ -139,7 +139,7 @@ def merge_lot_rows(doc, lot, keep_first=True):
 
 
 def schedule_allocation(doc, facts=None) -> list[dict]:
-	"""Every row's planned qty and dates from live Lot facts; Rev Dispatch is the Lot's T&A Dispatch date."""
+	"""Every row's planned qty and dates from live Lot facts; End and Rev Dispatch are the Lot's T&A packing and Dispatch dates."""
 	facts = get_lot_facts([row.lot for row in doc.rows]) if facts is None else facts
 	quantities, excess = get_planned_quantities(doc, facts)
 	calendar = get_calendar(doc)
@@ -154,16 +154,19 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 		for row, quantity in zip(doc.rows, quantities, strict=True)
 	]
 	results = schedule_rows(inputs, doc.start_date, calendar)
-	dispatch_dates = get_dispatch_dates({row.lot for row in doc.rows})
+	time_and_action_dates = get_time_and_action_dates({row.lot for row in doc.rows})
 	scheduled = []
 	for row, quantity, result, values in zip(doc.rows, quantities, results, inputs, strict=True):
-		revised = dispatch_dates.get(row.lot) or (row.revised_dispatch_date if values.is_done else None)
+		dates = time_and_action_dates.get(row.lot, {})
+		revised = dates.get("revised_dispatch_date") or (
+			row.revised_dispatch_date if values.is_done else None
+		)
 		scheduled.append(
 			{
 				"planned_qty": quantity,
 				"duration": result.duration,
 				"start_date": result.start_date,
-				"end_date": result.end_date,
+				"end_date": dates.get("end_date") or result.end_date,
 				"revised_dispatch_date": revised,
 				"slip": get_slip(revised, row.frozen_dispatch_date, calendar),
 				"split_excess": row.lot in excess,

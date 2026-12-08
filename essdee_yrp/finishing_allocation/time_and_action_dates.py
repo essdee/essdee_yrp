@@ -1,4 +1,4 @@
-"""One set of finishing dates: the allocation's End is the T&A packing date, and the T&A Dispatch date is the allocation's Rev Dispatch."""
+"""The Lot's open T&A owns the finishing dates: the allocation End shows its packing date and Rev Dispatch its Dispatch date."""
 
 import frappe
 from frappe.utils import getdate
@@ -8,18 +8,8 @@ ALLOCATION_ROW = "SD YRP Finishing Allocation Row"
 TIME_AND_ACTION = "SD YRP Time and Action"
 TIME_AND_ACTION_DETAIL = "SD YRP Time and Action Detail"
 LOT = "SD YRP Lot"
-DISPATCH_ACTION = "DISPATCH"
+DISPATCH_FIELDS = {"DISPATCH": "revised_dispatch_date"}
 OPEN_STATUS = "In Progress"
-
-
-def get_finishing_end_date(lot):
-	"""The Lot's last allocation End (a split Lot finishes with its last row)."""
-	dates = frappe.get_all(
-		ALLOCATION_ROW,
-		filters={"parenttype": ALLOCATION, "lot": lot, "end_date": ["is", "set"]},
-		pluck="end_date",
-	)
-	return getdate(max(dates)) if dates else None
 
 
 def get_packing_actions(actions) -> set:
@@ -36,16 +26,6 @@ def get_packing_actions(actions) -> set:
 	)
 
 
-def get_fixed_dates(doc) -> dict:
-	"""{action: date} a Lot's T&A takes from the Finishing Allocation: its packing actions end on the allocation End."""
-	if doc.against != LOT or not doc.against_id:
-		return {}
-	end_date = get_finishing_end_date(doc.against_id)
-	if not end_date:
-		return {}
-	return dict.fromkeys(get_packing_actions({row.action for row in doc.details}), end_date)
-
-
 def get_open_time_and_actions(lots) -> list:
 	if not lots:
 		return []
@@ -57,64 +37,35 @@ def get_open_time_and_actions(lots) -> list:
 	)
 
 
-def get_dispatch_dates(lots) -> dict:
-	"""{lot: its open T&A's Dispatch date}."""
+def get_time_and_action_dates(lots) -> dict:
+	"""{lot: {"end_date": packing date, "revised_dispatch_date": Dispatch date}} of its open T&A (actual, else rescheduled)."""
 	owners = {row.name: row.against_id for row in get_open_time_and_actions(set(lots))}
 	if not owners:
 		return {}
 	rows = frappe.get_all(
 		TIME_AND_ACTION_DETAIL,
-		filters={"parenttype": TIME_AND_ACTION, "parent": ["in", list(owners)], "action": DISPATCH_ACTION},
-		fields=["parent", "rescheduled_date"],
+		filters={"parenttype": TIME_AND_ACTION, "parent": ["in", list(owners)]},
+		fields=["parent", "action", "actual_date", "rescheduled_date"],
+		order_by="idx asc",
 	)
-	return {owners[row.parent]: getdate(row.rescheduled_date) for row in rows if row.rescheduled_date}
-
-
-def sync_time_and_actions(lots) -> None:
-	"""Recompute the open T&As of `lots` from the allocation End; `modified` stays, so an open T&A editor keeps working."""
-	from essdee_yrp.time_and_action.derived import apply_schedule
-
-	for row in get_open_time_and_actions(set(lots)):
-		doc = frappe.get_doc(TIME_AND_ACTION, row.name)
-		apply_schedule(doc)
-		for child in [*doc.details, *doc.dependent_details]:
-			child.db_update()
-		doc.db_update()
-
-
-def get_lot_end_dates(rows) -> dict:
-	ends = {}
+	packing = get_packing_actions({row.action for row in rows})
+	dates = {}
 	for row in rows:
-		end_date = getdate(row.end_date) if row.end_date else None
-		ends[row.lot] = max(filter(None, (ends.get(row.lot), end_date)), default=None)
-	return ends
+		field = "end_date" if row.action in packing else DISPATCH_FIELDS.get(row.action)
+		value = row.actual_date or row.rescheduled_date
+		if field and value:
+			dates.setdefault(owners[row.parent], {})[field] = getdate(value)
+	return dates
 
 
-def sync_allocation(doc) -> None:
-	"""Allocation on_update: the T&As of Lots whose End changed follow it; the rows store the T&A Dispatch dates."""
-	before = doc.get_doc_before_save()
-	previous = get_lot_end_dates(before.rows if before else [])
-	current = get_lot_end_dates(doc.rows)
-	changed = {lot for lot in {*previous, *current} if previous.get(lot) != current.get(lot)}
-	sync_time_and_actions(changed)
-	store_dispatch_dates(doc)
-
-
-def store_dispatch_dates(doc) -> None:
-	dispatch_dates = get_dispatch_dates({row.lot for row in doc.rows})
-	for row in doc.rows:
-		value = dispatch_dates.get(row.lot) or row.revised_dispatch_date
-		if value != (getdate(row.revised_dispatch_date) if row.revised_dispatch_date else None):
-			row.db_set("revised_dispatch_date", value, update_modified=False)
-
-
-def sync_all() -> int:
-	"""Backfill: every allocation recomputes, its Lots' T&As follow its End, and its rows store their T&A Dispatch dates."""
-	names = frappe.get_all(ALLOCATION, pluck="name")
-	for name in names:
-		doc = frappe.get_doc(ALLOCATION, name)
-		doc.flags.ignore_permissions = True
-		doc.save()
-		sync_time_and_actions({row.lot for row in doc.rows})
-		store_dispatch_dates(doc)
-	return len(names)
+def refresh_allocation_dates(doc, method=None) -> None:
+	"""T&A on_update: the Lot's allocation rows show its packing and Dispatch dates."""
+	if doc.against != LOT or not doc.against_id:
+		return
+	dates = get_time_and_action_dates({doc.against_id}).get(doc.against_id)
+	if not dates:
+		return
+	for name in frappe.get_all(
+		ALLOCATION_ROW, filters={"parenttype": ALLOCATION, "lot": doc.against_id}, pluck="name"
+	):
+		frappe.db.set_value(ALLOCATION_ROW, name, dates, update_modified=False)
