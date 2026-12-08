@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 
 import {
-	ALLOCATION_COLUMNS, clearedSplitRow, isEditingInput, isFinishingCompleted, isSplitRow, mergeBackCard, mrpTone, moveRow, pendingCountsText, reorderBlockedText, rowCard, rowPayload, slipText, slipTone, statusTone, unitTotals, workOrderUnitWarning,
+	ALLOCATION_COLUMNS, clearedSplitRow, isEditingInput, isFinishingCompleted, isSplitRow, mergeBackCard, mrpTone, moveRow, pendingCountsText, pendingTotal, reorderBlockedText, rowCard, rowPayload, slipText, slipTone, statusTone, unitTotals, workOrderUnitWarning,
 } from "../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js"
 
 const rows = [
@@ -48,6 +48,15 @@ test("the page shows the Machine and Manual tab counts and their total", () => {
 	assert.equal(pendingCountsText(null), "")
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	assert.ok(tab.includes("payload?.pending_counts") && tab.includes("pendingCountsText("))
+})
+
+test("the Finishing Allocation tab shows the page Total as a badge like Machine and Manual, without opening it", () => {
+	assert.equal(pendingTotal({ Machine: 85, Manual: 36 }), 121)
+	assert.equal(pendingTotal(null), 0)
+	const page = readFileSync(new URL("../src/departments/planning/time-and-action/sheet/TimeAndActionSheet.vue", import.meta.url), "utf8")
+	assert.ok(page.includes('<Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">{{ finishingPending }}</span></Tab>'))
+	assert.ok(page.includes("pendingTotal(await getPendingTabCounts())"))
+	assert.ok(page.includes('<Tab value="leave-allocation">Leave Allocation</Tab>'))
 })
 
 test("dragging a row before another reorders the full list, hidden rows included", () => {

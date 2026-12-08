@@ -1,7 +1,7 @@
 <template>
 	<DepartmentPage title="Time and Action" back-to="/planning" back-label="Planning" flat full-width inline-navigation>
 		<Tabs :value="tab" class="ta-page-tabs erp-tabs" @update:value="setTab">
-			<TabList><Tab v-for="item in CUTTING_SHEET_TABS" :key="item.value" :value="item.value">{{ item.label }} <span class="ta-page-tabs__count">{{ counts[item.value] }}</span></Tab><Tab value="finishing-allocation">Finishing Allocation</Tab><Tab value="leave-allocation">Leave Allocation</Tab></TabList>
+			<TabList><Tab v-for="item in CUTTING_SHEET_TABS" :key="item.value" :value="item.value">{{ item.label }} <span class="ta-page-tabs__count">{{ counts[item.value] }}</span></Tab><Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">{{ finishingPending }}</span></Tab><Tab value="leave-allocation">Leave Allocation</Tab></TabList>
 		</Tabs>
 		<KeepAlive>
 			<FinishingAllocationTab v-if="tab === 'finishing-allocation'" ref="activeTab" />
@@ -44,9 +44,11 @@ import { computed, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
 import FinishingAllocationTab from "../finishing-allocation/FinishingAllocationTab.vue"
+import { pendingTotal } from "../finishing-allocation/finishingAllocation.js"
 import LeaveAllocationTab from "../leave-allocation/LeaveAllocationTab.vue"
 
 import { saveCuttingAllocation } from "../../../../api/cuttingAllocation.js"
+import { getPendingTabCounts } from "../../../../api/finishingAllocation.js"
 import { getTimeAndActionSheet } from "../../../../api/timeAndAction.js"
 import DepartmentPage from "../../../../components/DepartmentPage.vue"
 import LinkField from "../../../../components/common/LinkField.vue"
@@ -96,6 +98,7 @@ const sheetTab = computed(() => findSheetTab(tab.value))
 const tabRows = computed(() => (sheetTab.value ? rowsOfTab(rows.value, sheetTab.value) : []))
 const counts = computed(() => cuttingTabCounts(rows.value))
 const activeTab = ref(null)
+const finishingPending = ref(null)
 
 /** Saves the open tab's pending edits first, so the next tab reloads with them (leave days move the cutting and Finishing dates). */
 async function setTab(value) {
@@ -105,7 +108,13 @@ async function setTab(value) {
 let sequence = 0
 let searchTimer = null
 
+/** The Finishing Allocation page's Total, shown on its tab without opening it. */
+async function loadFinishingPending() {
+	finishingPending.value = pendingTotal(await getPendingTabCounts())
+}
+
 async function load() {
+	loadFinishingPending()
 	const current = ++sequence
 	loading.value = true
 	loadError.value = ""

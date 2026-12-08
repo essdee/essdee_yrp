@@ -68,7 +68,7 @@ const source = (file) => readFileSync(new URL(`../src/departments/planning/time-
 test("the page shows Machine and Manual tabs with counts, then Finishing and Leave Allocation", () => {
 	const page = source("sheet/TimeAndActionSheet.vue")
 	assert.match(page, /<Tab v-for="item in CUTTING_SHEET_TABS" :key="item.value" :value="item.value">\{\{ item.label \}\} <span class="ta-page-tabs__count">\{\{ counts\[item.value\] \}\}<\/span><\/Tab>/)
-	assert.match(page, /<Tab value="finishing-allocation">Finishing Allocation<\/Tab><Tab value="leave-allocation">Leave Allocation<\/Tab>/)
+	assert.match(page, /<Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">\{\{ finishingPending \}\}<\/span><\/Tab><Tab value="leave-allocation">Leave Allocation<\/Tab>/)
 	assert.match(page, /<CuttingSheetView v-if="sheetTab" :key="tab" ref="activeView" :tab="sheetTab"/)
 	const view = source("sheet/CuttingSheetView.vue")
 	assert.match(view, /useSheetLayout\(sheetLayoutKey\(props\.tab\), \{ fallback: layoutFromLegacy \}\)/)

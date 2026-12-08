@@ -36,12 +36,14 @@ export function arrangedAllocationColumns(layout) {
 /** Hidden behind Show completed: anything not pending (not fully dispatched) on the T&A Machine or Manual tab. */
 export const isFinishingCompleted = (row) => !row.is_pending
 
+/** Machine + Manual pending T&As, the Finishing Allocation tab badge. */
+export const pendingTotal = (counts) => Object.values(counts || {}).reduce((sum, count) => sum + count, 0)
+
 /** "Machine 85 · Manual 36 · Total 121" from the T&A tab counts. */
 export function pendingCountsText(counts) {
 	if (!counts) return ""
 	const parts = Object.entries(counts).map(([tab, count]) => `${tab} ${count}`)
-	const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
-	return [...parts, `Total ${total}`].join(" · ")
+	return [...parts, `Total ${pendingTotal(counts)}`].join(" · ")
 }
 
 /** The row whose Start is typed (the unit's first start date): the first open row. */

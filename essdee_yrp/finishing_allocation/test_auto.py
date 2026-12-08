@@ -178,6 +178,7 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.create(self.lot)
 		payload = web.get_allocations()
 		self.assertEqual(payload["pending_counts"], get_pending_counts(get_sheet_tab_rows()))
+		self.assertEqual(web.get_pending_tab_counts(), payload["pending_counts"])
 		unassigned = {row["time_and_action"]: row for row in payload["unassigned"]}
 		self.assertEqual((unassigned[ppo_name]["lot"], unassigned[ppo_name]["ppo"]), (None, order))
 		self.assertTrue(unassigned[ppo_name]["is_pending"])
