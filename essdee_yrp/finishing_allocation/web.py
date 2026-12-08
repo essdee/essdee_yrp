@@ -13,20 +13,50 @@ from essdee_yrp.finishing_allocation.allocation import (
 )
 from essdee_yrp.finishing_allocation.auto import get_open_unallocated_lots
 from essdee_yrp.time_and_action.create import LOT
+from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
 
 UNALLOCATED_LIMIT = 200
 
 
 @frappe.whitelist()
 def get_allocations() -> dict:
-	"""Every unit's allocation with live-computed rows, and the open Lots on no unit yet."""
+	"""Every unit's allocation with live-computed rows, the open Lots and Production Order T&As on no unit yet, and the
+	Machine and Manual tab counts of T&As not fully dispatched."""
 	names = frappe.get_list(ALLOCATION, pluck="name", order_by="unit_name asc")
+	tab_rows = get_sheet_tab_rows()
 	return {
 		"can_write": bool(frappe.has_permission(ALLOCATION, "write")),
 		"can_create": bool(frappe.has_permission(ALLOCATION, "create")),
 		"allocations": [get_allocation_view(frappe.get_doc(ALLOCATION, name)) for name in names],
-		"unassigned": get_unallocated_lots(),
+		"unassigned": get_unassigned(tab_rows),
+		"pending_counts": get_pending_counts(tab_rows),
 	}
+
+
+def get_unassigned(tab_rows) -> list[dict]:
+	"""Open Lots on no unit with their pending qty, then the pending Production Order T&As (no Lot yet)."""
+	pending = {row.lot: row for row in tab_rows if row.lot}
+	lots = [
+		{
+			**lot,
+			"pending_qty": pending[lot["lot"]].pending_qty if lot["lot"] in pending else lot["planned_qty"],
+			"is_pending": lot["lot"] in pending and pending[lot["lot"]].is_pending,
+		}
+		for lot in get_unallocated_lots()
+	]
+	orders = [
+		{
+			"lot": None,
+			"ppo": row.ppo,
+			"time_and_action": row.name,
+			"style": row.item,
+			"pending_qty": row.pending_qty,
+			"is_pending": True,
+		}
+		for row in tab_rows
+		if row.ppo and row.is_pending
+	]
+	return lots + orders
 
 
 @frappe.whitelist()

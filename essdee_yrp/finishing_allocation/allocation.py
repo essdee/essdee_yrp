@@ -11,7 +11,8 @@ from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_lot_fa
 from essdee_yrp.finishing_allocation.time_and_action_dates import get_time_and_action_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
-from essdee_yrp.time_and_action.sheet import get_completed_lots
+from essdee_yrp.time_and_action.lot_progress import LotProgress
+from essdee_yrp.time_and_action.sheet import get_completed_lots, get_sheet_tab_rows
 
 ALLOCATION = "SD YRP Finishing Allocation"
 ALLOCATION_ROW = "SD YRP Finishing Allocation Row"
@@ -185,15 +186,48 @@ def apply_schedule(doc):
 		row.update({field: values[field] for field in SNAPSHOT_FIELDS})
 
 
+def spread_pending(planned: list[float], pending: float) -> list[float]:
+	"""A Lot's pending qty over its rows: the first rows are dispatched first and the last row takes any excess, so the rows add up to `pending`."""
+	dispatched = max(sum(planned) - pending, 0)
+	spread = []
+	for quantity in planned:
+		taken = min(quantity, dispatched)
+		dispatched -= taken
+		spread.append(quantity - taken)
+	spread[-1] += max(pending - sum(planned), 0)
+	return spread
+
+
+def get_pending_quantities(doc, scheduled) -> tuple[list, set]:
+	"""Pending qty per row and the Lots pending on the Machine or Manual tab. A Lot's pending qty is its In Progress T&As'
+	pending qty, else its rows' qty less the dispatched pieces; split rows share it (spread_pending)."""
+	lots = {row.lot for row in doc.rows}
+	pending, pending_lots = {}, set()
+	for tab_row in get_sheet_tab_rows(lots):
+		pending[tab_row.lot] = pending.get(tab_row.lot, 0) + tab_row.pending_qty
+		if tab_row.is_pending:
+			pending_lots.add(tab_row.lot)
+	planned = defaultdict(list)
+	for row, values in zip(doc.rows, scheduled, strict=True):
+		planned[row.lot].append(flt(values["planned_qty"]))
+	dispatched = LotProgress(lots - set(pending)).dispatched_pieces
+	spread = {
+		lot: iter(spread_pending(rows, pending.get(lot, max(sum(rows) - dispatched.get(lot, 0), 0))))
+		for lot, rows in planned.items()
+	}
+	return [next(spread[row.lot]) for row in doc.rows], pending_lots
+
+
 def get_allocation_view(doc) -> dict:
-	"""The allocation with live-computed rows, as the /web tab shows it."""
+	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots pending on the Machine or Manual tab."""
 	facts = get_lot_facts([row.lot for row in doc.rows])
 	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))
 	scheduled = schedule_allocation(doc, facts) if doc.rows else []
+	pending_quantities, pending_lots = get_pending_quantities(doc, scheduled)
 	split_lots = {row.lot for row in doc.rows if row.quantity}
 	rows = []
-	for row, values in zip(doc.rows, scheduled, strict=True):
+	for row, values, pending_qty in zip(doc.rows, scheduled, pending_quantities, strict=True):
 		lot_facts = facts.get(row.lot) or frappe._dict()
 		rows.append(
 			{
@@ -202,6 +236,8 @@ def get_allocation_view(doc) -> dict:
 				"quantity": row.quantity or None,
 				"is_balance": not row.quantity and row.lot in split_lots,
 				**values,
+				"pending_qty": pending_qty,
+				"is_pending": row.lot in pending_lots,
 				"frozen_dispatch_date": row.frozen_dispatch_date,
 				"style": lot_facts.item,
 				"is_done": bool(lot_facts.is_done),

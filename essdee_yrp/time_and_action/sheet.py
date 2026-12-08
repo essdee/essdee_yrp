@@ -33,6 +33,8 @@ ROW_FIELDS = (
 	*CUTTING_FIELDS,
 )
 STEP_FIELDS = ("lead_time", "planned", "rescheduled", "actual", "diff", "reason")
+SHEET_TABS = ("Machine", "Manual")
+OPEN_STATUS = "In Progress"
 STAGE_LABELS = {
 	"fabric receiving": "Fabric not received",
 	"fabric receipt including collar": "Fabric not received",
@@ -236,3 +238,46 @@ def merge_step_order(sequences) -> list[str]:
 				order.insert(order.index(previous) + 1 if previous else len(order), action)
 			previous = action
 	return order
+
+
+def get_sheet_tab_rows(lots=None) -> list:
+	"""In Progress T&As as the Machine and Manual tabs take them (Machine also takes a T&A with no Cutting Type), with their
+	pending qty; `is_pending` is False once fully dispatched. `lots` narrows to those Lots' T&As."""
+	filters = {"status": OPEN_STATUS}
+	if lots is not None:
+		filters.update(against=LOT, against_id=["in", list(lots) or [""]])
+	rows = frappe.get_all(
+		TIME_AND_ACTION,
+		filters=filters,
+		fields=["name", "against", "against_id", "item", "qty", "cutting_type"],
+		order_by="name asc",
+	)
+	dispatched = LotProgress(row.against_id for row in rows if row.against == LOT).dispatched_pieces
+	tab_rows = []
+	for row in rows:
+		tab = row.cutting_type or SHEET_TABS[0]
+		if tab not in SHEET_TABS:
+			continue
+		is_lot = row.against == LOT
+		dispatched_qty = dispatched.get(row.against_id, 0) if is_lot else 0
+		pending_qty = get_pending_qty(row.qty, dispatched_qty)
+		tab_rows.append(
+			frappe._dict(
+				name=row.name,
+				tab=tab,
+				lot=row.against_id if is_lot else None,
+				ppo=None if is_lot else row.against_id,
+				item=row.item,
+				pending_qty=pending_qty,
+				is_pending=not (dispatched_qty > 0 and pending_qty <= 0),
+			)
+		)
+	return tab_rows
+
+
+def get_pending_counts(tab_rows) -> dict[str, int]:
+	"""{tab: T&As not fully dispatched}, the Machine and Manual tab counts."""
+	counts = dict.fromkeys(SHEET_TABS, 0)
+	for row in tab_rows:
+		counts[row.tab] += row.is_pending
+	return counts

@@ -7,6 +7,7 @@
 			</div>
 			<div class="fa-tab__actions">
 				<label class="fa-tab__toggle"><Checkbox :model-value="layout.showCompleted" binary input-id="fa-show-completed" @update:model-value="updateLayout({ ...layout, showCompleted: $event })" /><span>Show completed ({{ completedTotal }})</span></label>
+				<span v-if="countsLabel" class="fa-tab__count" aria-live="polite">{{ countsLabel }}</span>
 				<span v-if="viewLabel" class="fa-tab__view-chip"><i class="pi pi-filter-fill" aria-hidden="true" />{{ viewLabel }}<button type="button" @click="updateLayout({ ...layout, filters: {}, sorts: [] })">Clear all</button></span>
 				<SheetColumnsPanel :columns="CHOOSABLE_COLUMNS" :layout="layout" @visible="(key, visible) => updateLayout(setVisible(layout, key, visible))" @frozen="(key, frozen) => updateLayout(setFrozen(layout, key, frozen))" @move="(key, target) => updateLayout(moveColumn(CHOOSABLE_COLUMNS, layout, key, target))" />
 				<Button label="Reset layout" icon="pi pi-refresh" size="small" severity="secondary" text :disabled="!isCustomized" @click="reset" />
@@ -15,7 +16,7 @@
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
 		<div v-else-if="loading && !units.length" class="fa-tab__empty"><i class="pi pi-spin pi-spinner" aria-hidden="true" />Loading Finishing Allocation…</div>
 		<div v-else-if="!units.length" class="fa-tab__empty"><i class="pi pi-sitemap" aria-hidden="true" />No unit has a Finishing Allocation yet.</div>
-		<UnassignedLotsTable v-if="unassigned.lots.length" :lots="unassigned.lots" :units="unitOptions" :can-write="canWrite" :busy="unassigned.busy" :error="unassigned.error" @assign="assign" />
+		<UnassignedLotsTable v-if="shownUnassigned.length" :lots="shownUnassigned" :units="unitOptions" :can-write="canWrite" :busy="unassigned.busy" :error="unassigned.error" @assign="assign" />
 		<UnitAllocationTable
 			v-for="unit in units"
 			:key="unit.allocation.name"
@@ -49,15 +50,15 @@ import {
 import LinkField from "../../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../../components/common/WorkspaceLoadError.vue"
 import SheetColumnsPanel from "../sheet/SheetColumnsPanel.vue"
-import { completedCount, filterCount } from "../sheet/sheetFilters.js"
+import { completedCount, filterCount, hideCompleted } from "../sheet/sheetFilters.js"
 import { moveColumn, setFrozen, setVisible, setWidth } from "../sheet/sheetLayout.js"
 import { useSheetLayout } from "../sheet/useSheetLayout.js"
 import { createAllocationSaves } from "./allocationSaves.js"
-import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow } from "./finishingAllocation.js"
+import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow, pendingCountsText } from "./finishingAllocation.js"
 import UnassignedLotsTable from "./UnassignedLotsTable.vue"
 import UnitAllocationTable from "./UnitAllocationTable.vue"
 
-/** Finishing Allocation tab: one card per unit; edits save after a short pause and the server returns recomputed dates. Column layout, filters, sorts and Show completed are saved per user. */
+/** Finishing Allocation tab: one card per unit, showing the Lots pending on the T&A Machine and Manual tabs (the rest behind Show completed) with those tab counts; edits save after a short pause and the server returns recomputed dates. Column layout, filters, sorts and Show completed are saved per user. */
 const SAVE_DELAY_MS = 600
 const confirm = useConfirm()
 const units = ref([])
@@ -68,13 +69,16 @@ const loadError = ref("")
 const drag = reactive({ row: "", from: "", over: "" })
 const newUnit = reactive({ unit: "", busy: false })
 const { layout, isCustomized, update: updateLayout, reset } = useSheetLayout(FINISHING_LAYOUT_KEY)
-const completedTotal = computed(() => units.value.reduce((total, unit) => total + completedCount(unit.rows, isFinishingCompleted), 0))
+const completedTotal = computed(() => units.value.reduce((total, unit) => total + completedCount(unit.rows, isFinishingCompleted), completedCount(unassigned.lots, isFinishingCompleted)))
 const viewLabel = computed(() => {
 	const count = filterCount(layout.value.filters)
 	const sorts = layout.value.sorts.length
 	return [count && `${count} filter${count === 1 ? "" : "s"}`, sorts && `${sorts} sort level${sorts === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
 })
 const unassigned = reactive({ lots: [], busy: "", error: "" })
+const shownUnassigned = computed(() => hideCompleted(unassigned.lots, layout.value.showCompleted, isFinishingCompleted))
+const pendingCounts = ref(null)
+const countsLabel = computed(() => pendingCountsText(pendingCounts.value))
 const unitOptions = computed(() => units.value.map((unit) => ({ label: unit.allocation.unit_name || unit.allocation.unit, value: unit.allocation.name })))
 
 const toUnit = (allocation) => reactive({ allocation, rows: allocation.rows.map((row) => ({ ...row })), saving: false, merging: false, version: 0, extra: {}, timer: null, inflight: null, error: "" })
@@ -88,6 +92,7 @@ async function load() {
 		canCreate.value = Boolean(payload?.can_create)
 		units.value = (payload?.allocations || []).map(toUnit)
 		unassigned.lots = payload?.unassigned || []
+		pendingCounts.value = payload?.pending_counts || null
 	} catch (reason) {
 		loadError.value = reason?.message || "Unable to load Finishing Allocation."
 	} finally {
@@ -191,6 +196,7 @@ defineExpose({ settle: () => Promise.all(units.value.map(settle)) })
 .fa-tab__unit-field { width: 240px; }
 .fa-tab__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--erp-space-2); margin-left: auto; }
 .fa-tab__toggle { display: inline-flex; align-items: center; gap: 6px; font-size: calc(var(--erp-font-size-table) * 1.1); color: var(--erp-text-secondary); cursor: pointer; }
+.fa-tab__count { white-space: nowrap; color: var(--erp-text-muted); font-size: calc(var(--erp-font-size-table) * 1.1); font-variant-numeric: tabular-nums; }
 .fa-tab__view-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--erp-accent); border-radius: var(--erp-pill-radius); background: var(--erp-accent-soft); color: var(--erp-accent-ink); font-size: calc(var(--erp-font-size-table) * 1.1); font-weight: 600; }
 .fa-tab__view-chip .pi { font-size: 10px; }
 .fa-tab__view-chip button { padding: 1px 8px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

@@ -3,16 +3,16 @@ import { arrangeColumns } from "../sheet/sheetLayout.js"
 
 export const FINISHING_LAYOUT_KEY = "WebFinishingAllocation"
 
-/** Finishing Allocation columns in the "Winter Finishing plan" sheet order; `editable` cells save inline. */
+/** Finishing Allocation columns in the "Winter Finishing plan" sheet order, # / Lot No / Style locked like the T&A sheet; `editable` cells save inline. */
 export const ALLOCATION_COLUMNS = [
 	{ key: "handle", label: "", width: 30 },
-	{ key: "idx", label: "#", width: 44, numeric: true },
-	{ key: "style", label: "Style", width: 140 },
-	{ key: "lot", label: "Lot No", width: 230 },
+	{ key: "idx", label: "#", width: 44, numeric: true, locked: true },
+	{ key: "lot", label: "Lot No", width: 230, locked: true },
+	{ key: "style", label: "Style", width: 140, locked: true },
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },
-	{ key: "planned_qty", label: "Quantity", width: 100, numeric: true },
+	{ key: "pending_qty", label: "Pending Qty", width: 100, numeric: true },
 	{ key: "quantity", label: "Split Qty", width: 90, editable: true, type: "number" },
 	{ key: "remarks", label: "Update IH", width: 140, editable: true, type: "text" },
 	{ key: "target", label: "Target", width: 90, editable: true, type: "number" },
@@ -33,8 +33,16 @@ export function arrangedAllocationColumns(layout) {
 	return [{ ...ALLOCATION_COLUMNS[0], frozen: arranged.some((column) => column.frozen), lastFrozen: false }, ...arranged]
 }
 
-/** Hidden behind Show completed: Done (dispatched) or its T&A's last action is done, unless the Lot is still open. */
-export const isFinishingCompleted = (row) => Boolean((row.is_done || row.is_completed) && !row.is_open)
+/** Hidden behind Show completed: anything not pending (not fully dispatched) on the T&A Machine or Manual tab. */
+export const isFinishingCompleted = (row) => !row.is_pending
+
+/** "Machine 85 · Manual 36 · Total 121" from the T&A tab counts. */
+export function pendingCountsText(counts) {
+	if (!counts) return ""
+	const parts = Object.entries(counts).map(([tab, count]) => `${tab} ${count}`)
+	const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
+	return [...parts, `Total ${total}`].join(" · ")
+}
 
 /** The row whose Start is typed (the unit's first start date): the first open row. */
 export const startDateRow = (rows) => rows.find((row) => !row.is_done) || null
@@ -47,8 +55,6 @@ export const finishingAccessor = {
 }
 
 const MRP_TONES = { Updated: "success", "Not updated": "danger" }
-
-export const visibleRows = (rows, showDone) => (showDone ? rows : rows.filter((row) => !row.is_done))
 
 /** The full row list with `dragName` placed before `targetName` (or last when null). */
 export function moveRow(rows, dragName, targetName) {
@@ -91,12 +97,12 @@ export const mergeBackCard = (row) => ({
 })
 
 export function unitTotals(rows) {
-	const open = rows.filter((row) => !row.is_done)
+	const open = rows.filter((row) => row.is_pending)
 	const lastEnd = open.reduce((latest, row) => (row.end_date && row.end_date > latest ? row.end_date : latest), "")
 	return {
 		open: open.length,
 		done: rows.length - open.length,
-		pieces: open.reduce((total, row) => total + (Number(row.planned_qty) || 0), 0),
+		pieces: open.reduce((total, row) => total + (Number(row.pending_qty) || 0), 0),
 		lastEnd: lastEnd ? formatDisplayDate(lastEnd) : "",
 	}
 }

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 
 from essdee_yrp.finishing_allocation import web
@@ -9,6 +11,9 @@ from essdee_yrp.finishing_allocation.auto import (
 )
 from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocation, make_unit, planned_lot
 from essdee_yrp.time_and_action.create import create_time_and_action
+from essdee_yrp.time_and_action.lot_progress import LotProgress
+from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
+from essdee_yrp.time_and_action.test_create import submitted_production_order
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
 from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_master, use_company_holidays
 
@@ -145,3 +150,40 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		row = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.lot)
 		self.assertEqual(row["status"], "Completed")
 		self.assertFalse(row["is_open"])
+
+	def row_of(self, unit, lot):
+		return next(row for row in web.get_allocation(unit)["rows"] if row["lot"] == lot)
+
+	def test_lot_pending_on_the_sheet_is_shown_with_its_pending_qty(self):
+		name = self.create(self.lot, UNITS[0])
+		frappe.db.set_value("SD YRP Time and Action", name, "qty", 6000)
+		work_order = make_packing_work_order(self.lot, UNITS[0])
+		make_finishing_plan(self.lot, work_order.name, "Partially Dispatched")
+		with patch.object(LotProgress, "dispatched_pieces", {self.lot: 3500}):
+			row = self.row_of(UNITS[0], self.lot)
+		self.assertEqual((row["is_pending"], row["pending_qty"]), (True, 2500))
+
+	def test_fully_dispatched_lot_and_lot_without_time_and_action_are_not_pending(self):
+		name = self.create(self.lot, UNITS[0])
+		frappe.db.set_value("SD YRP Time and Action", name, "qty", 6000)
+		with patch.object(LotProgress, "dispatched_pieces", {self.lot: 6000}):
+			row = self.row_of(UNITS[0], self.lot)
+			manual = self.row_of(UNITS[0], self.manual)
+		self.assertEqual((row["is_pending"], row["pending_qty"]), (False, 0))
+		self.assertEqual((manual["is_pending"], manual["pending_qty"]), (False, 1200))
+
+	def test_page_counts_and_unassigned_follow_the_sheet_tabs(self):
+		order = submitted_production_order()
+		ppo_name = create_time_and_action("YRP Production Order", order, self.master, "2026-11-02")
+		self.create(self.lot)
+		payload = web.get_allocations()
+		self.assertEqual(payload["pending_counts"], get_pending_counts(get_sheet_tab_rows()))
+		unassigned = {row["time_and_action"]: row for row in payload["unassigned"]}
+		self.assertEqual((unassigned[ppo_name]["lot"], unassigned[ppo_name]["ppo"]), (None, order))
+		self.assertTrue(unassigned[ppo_name]["is_pending"])
+		lot_row = next(row for row in payload["unassigned"] if row["lot"] == self.lot)
+		self.assertTrue(lot_row["is_pending"])
+		self.assertEqual(
+			lot_row["pending_qty"],
+			frappe.db.get_value("SD YRP Time and Action", {"against_id": self.lot}, "qty"),
+		)
