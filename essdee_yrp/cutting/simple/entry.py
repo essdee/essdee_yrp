@@ -26,6 +26,7 @@ def create_simple_entry(
 	wo = get_simple_work_order(lot, work_order)
 	frappe.db.sql("SELECT name FROM `tabYRP Work Order` WHERE name = %s FOR UPDATE", (wo.name,))
 	with as_system_user() as user:
+		check_fabric_delivered(wo)
 		values = get_entry_values(wo, cutter, colour, sizes, uom, panels, major_colour, set_colour, fabric)
 		plan = get_or_create_plan(wo, user)
 		marker = make_marker(plan, values)
@@ -34,6 +35,21 @@ def create_simple_entry(
 	from essdee_yrp.cutting.simple.lot_workspace import get_simple_lot
 
 	return get_simple_lot(lot)
+
+
+def check_fabric_delivered(wo):
+	"""A lay needs fabric sent to the unit by a submitted Delivery Challan on this Work Order."""
+	from essdee_yrp.cutting.simple.lot_workspace import get_fabric_options
+	from essdee_yrp.cutting.simple.summary import get_delivered
+
+	delivered = get_delivered(wo.name)
+	if not any(flt(delivered.get(row["item_variant"])) > 0 for row in get_fabric_options(wo)):
+		frappe.throw(
+			_(
+				"No fabric has been delivered to {0} for Lot {1} on Work Order {2}. Submit a fabric Delivery Challan before making an entry."
+			).format(wo.supplier_name or wo.supplier, wo.lot, wo.name),
+			title=_("Fabric not delivered"),
+		)
 
 
 def get_entry_values(wo, cutter, colour, sizes, uom, panels, major_colour, set_colour, fabric):

@@ -135,10 +135,11 @@ def bind_user_to_supplier(user, supplier):
 	doc.save(ignore_permissions=True)
 
 
-def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, deliver_qty=None):
+def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, deliver_qty=None, deliver=True):
 	"""New lot + submitted cutting WO at the unit with fabric delivered by a real DC.
 
 	deliver_qty: kg per fabric deliverable row, capped at its pending quantity; None delivers it all.
+	deliver: False leaves the fabric undelivered (no DC).
 	"""
 	ensure_cutting_units()
 	if user:
@@ -146,8 +147,10 @@ def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, de
 	lot = make_lot()
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", lot.production_detail)
 	work_order = make_work_order(lot, ipd.cutting_process, supplier, supplier)
-	receive_fabric_in_store(work_order, deliver_qty)
-	delivery_challan = deliver_fabric(work_order, deliver_qty)
+	delivery_challan = None
+	if deliver:
+		receive_fabric_in_store(work_order, deliver_qty)
+		delivery_challan = deliver_fabric(work_order, deliver_qty).name
 	stitching = make_work_order(lot, ipd.stiching_process, STITCHING_SUPPLIER, supplier)
 	work_order.reload()
 	return frappe._dict(
@@ -156,7 +159,7 @@ def make_simple_cutting_fixture(supplier="Cutting Unit Kunnathur", user=None, de
 		supplier=supplier,
 		warehouse=_get_warehouse_for_supplier(supplier),
 		work_order=work_order.name,
-		delivery_challan=delivery_challan.name,
+		delivery_challan=delivery_challan,
 		stitching_work_order=stitching.name,
 		fabric=[get_fabric_row(row) for row in work_order.deliverables],
 		panels=get_panels(ipd),
