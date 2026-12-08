@@ -4,6 +4,8 @@ const WEB = "essdee_yrp.finishing_allocation.web"
 
 export const getAllocations = () => callMethod(`${WEB}.get_allocations`)
 
+export const getPendingTabCounts = () => callMethod(`${WEB}.get_pending_tab_counts`)
+
 export const getUnallocatedLots = (search) => callMethod(`${WEB}.get_unallocated_lots`, { search: search || null })
 
 export function createAllocation(unit, startDate, holidayList) {

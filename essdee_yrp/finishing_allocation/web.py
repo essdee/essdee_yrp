@@ -33,6 +33,12 @@ def get_allocations() -> dict:
 	}
 
 
+
+@frappe.whitelist()
+def get_pending_tab_counts() -> dict[str, int]:
+	"""The page's Machine and Manual counts alone, for the Finishing Allocation tab badge."""
+	return get_pending_counts(get_sheet_tab_rows())
+
 def get_unassigned(tab_rows) -> list[dict]:
 	"""Open Lots on no unit with their pending qty, then the pending Production Order T&As (no Lot yet)."""
 	pending = {row.lot: row for row in tab_rows if row.lot}
