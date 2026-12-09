@@ -4,7 +4,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate
+from frappe.utils import cint, flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
 from essdee_yrp.finishing_allocation.sources import (
@@ -142,6 +142,20 @@ def balance_split_rows(doc, facts):
 		row.idx = position
 
 
+def has_manual_start(row) -> bool:
+	"""The row's Start was typed: it keeps that date and is not chained."""
+	return row.get("is_start_auto") is not None and not cint(row.is_start_auto) and bool(row.start_date)
+
+
+def get_start_values(values) -> dict:
+	"""Start fields of a /web row: a typed date is kept (is_start_auto 0); a blank one goes back to the chain."""
+	if "is_start_auto" not in values:
+		return {}
+	if cint(values["is_start_auto"]) or not values.get("start_date"):
+		return {"is_start_auto": 1}
+	return {"is_start_auto": 0, "start_date": getdate(values["start_date"])}
+
+
 def merge_lot_rows(doc, lot, keep_first=True):
 	"""Undo a split here: the Lot's first row (when `keep_first`) stays at its position as the full-lot row
 	with a blank quantity; the Lot's other rows are removed."""
@@ -166,6 +180,7 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 			bool(facts.get(get_row_key(row), {}).get("is_done")),
 			getdate(row.start_date) if row.start_date else None,
 			getdate(row.end_date) if row.end_date else None,
+			getdate(row.start_date) if has_manual_start(row) else None,
 		)
 		for row, quantity in zip(doc.rows, quantities, strict=True)
 	]
@@ -192,13 +207,15 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 
 
 def apply_schedule(doc):
-	"""Balance edited splits, then write the computed snapshot onto every row; the /web tab flags splits that exceed the Lot's qty."""
+	"""Balance edited splits, then write the computed snapshot onto every row; a row without a typed Start is auto.
+	The /web tab flags splits that exceed the Lot's qty."""
 	if not doc.rows:
 		return
 	facts = get_row_facts(doc.rows)
 	balance_split_rows(doc, facts)
 	for row, values in zip(doc.rows, schedule_allocation(doc, facts), strict=True):
 		row.update({field: values[field] for field in SNAPSHOT_FIELDS})
+		row.is_start_auto = 0 if has_manual_start(row) else 1
 
 
 def get_pending_keys(keys) -> set:
@@ -224,6 +241,7 @@ def get_allocation_view(doc) -> dict:
 				"name": row.name,
 				**{field: row.get(field) for field in EDITABLE_FIELDS},
 				"quantity": row.quantity or None,
+				"is_start_auto": not has_manual_start(row),
 				"is_balance": not row.quantity and key in split_lots,
 				**values,
 				"lot_qty": get_lot_column_qty(lot_facts),

@@ -16,6 +16,7 @@
   "planned_qty",
   "duration",
   "start_date",
+  "is_start_auto",
   "end_date",
   "revised_dispatch_date",
   "frozen_dispatch_date"
@@ -89,6 +90,14 @@
    "columns": 1
   },
   {
+   "default": "1",
+   "fieldname": "is_start_auto",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Start Is Auto",
+   "description": "Ticked: Start chains from the row above. Unticked: Start was typed and keeps that date."
+  },
+  {
    "fieldname": "end_date",
    "fieldtype": "Date",
    "label": "End Date",
@@ -114,7 +123,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Finishing Allocation Row",

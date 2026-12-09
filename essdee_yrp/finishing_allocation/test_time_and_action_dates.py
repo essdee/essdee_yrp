@@ -97,3 +97,17 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 		self.assertEqual(
 			(str(row["end_date"]), str(row["revised_dispatch_date"])), ("2026-11-06", "2026-11-07")
 		)
+
+	def test_time_and_action_save_keeps_a_typed_start(self):
+		doc = self.allocation("2026-11-26")
+		rows = payload_rows(doc)
+		rows[0].update(is_start_auto=0, start_date="2026-11-20")
+		web.save_allocation(doc.name, str(doc.modified), rows=rows)
+		update_actual_dates(
+			self.time_and_action,
+			[{"action": SEW, "actual_date": "2026-11-30", "reason": "late"}],
+			self.modified(),
+		)
+		row = frappe.get_doc(doc.doctype, doc.name).rows[0]
+		self.assertEqual((str(row.start_date), row.is_start_auto), ("2026-11-20", 0))
+		self.assertEqual(stored_dates(doc)[0], ("2026-12-02", "2026-12-03"))

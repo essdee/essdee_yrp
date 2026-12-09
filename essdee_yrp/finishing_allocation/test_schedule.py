@@ -202,3 +202,38 @@ class TestScheduleRows(TestCase):
 			[("2026-10-01", "2026-10-01"), ("None", "None"), ("None", "None")],
 		)
 		self.assertEqual([row.duration for row in results], [1, 2, 0.5])
+
+	def test_typed_start_stays_when_rows_above_change_and_rows_below_chain_from_it(self):
+		typed = ScheduleRow(1200, 12000, fixed_start=getdate("2026-12-10"))
+		for first in (ScheduleRow(24000, 12000), ScheduleRow(60000, 12000)):
+			results = schedule_rows(
+				[first, typed, ScheduleRow(6000, 6000)], getdate("2026-12-01"), calendar()
+			)
+			self.assertEqual(dates(results)[1:], [("2026-12-10", "2026-12-10"), ("2026-12-10", "2026-12-11")])
+
+	def test_a_change_moves_only_the_auto_rows_down_to_the_next_typed_start(self):
+		def schedule(first_target):
+			rows = [
+				ScheduleRow(24000, first_target),
+				ScheduleRow(12000, 12000),
+				ScheduleRow(12000, 12000, fixed_start=getdate("2026-12-21")),
+				ScheduleRow(12000, 12000),
+			]
+			return dates(schedule_rows(rows, getdate("2026-12-01"), calendar()))
+
+		before, after = schedule(12000), schedule(6000)
+		self.assertEqual(before[1], ("2026-12-04", "2026-12-05"))
+		self.assertEqual(after[1], ("2026-12-07", "2026-12-08"))
+		self.assertEqual(before[2:], after[2:])
+		self.assertEqual(after[2:], [("2026-12-21", "2026-12-22"), ("2026-12-23", "2026-12-24")])
+
+	def test_typed_start_dates_its_rows_without_a_first_start(self):
+		rows = [
+			ScheduleRow(1000, 1000),
+			ScheduleRow(1000, 1000, fixed_start=getdate("2026-12-10")),
+			ScheduleRow(500, 1000),
+		]
+		self.assertEqual(
+			dates(schedule_rows(rows, None, calendar())),
+			[("None", "None"), ("2026-12-10", "2026-12-11"), ("2026-12-12", "2026-12-12")],
+		)

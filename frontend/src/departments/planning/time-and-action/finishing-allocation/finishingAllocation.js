@@ -46,7 +46,7 @@ export function pendingCountsText(counts) {
 	return [...parts, `Total ${pendingTotal(counts)}`].join(" · ")
 }
 
-/** The row whose Start is typed (the unit's first start date): the first open row. */
+/** The row whose typed Start is the unit's first start date: the first open row. Other open rows keep a typed Start as their own. */
 export const startDateRow = (rows) => rows.find((row) => !row.is_done) || null
 
 /** Sort and filter accessor of sheetFilters.js for the allocation columns. */
@@ -77,6 +77,8 @@ export function rowPayload(rows) {
 		target: Number(row.target) || 0,
 		accessory_details: row.accessory_details || "",
 		remarks: row.remarks || "",
+		is_start_auto: row.is_start_auto === false ? 0 : 1,
+		start_date: row.is_start_auto === false ? row.start_date || null : null,
 	}))
 }
 
