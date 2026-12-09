@@ -1,6 +1,6 @@
 import { clearedSplitRow, rowPayload } from "./finishingAllocation.js"
 
-const EDITABLE = ["lot", "quantity", "target", "accessory_details", "remarks"]
+const EDITABLE = ["lot", "production_order", "quantity", "target", "accessory_details", "remarks"]
 const pick = (row) => Object.fromEntries(EDITABLE.map((field) => [field, row[field]]))
 
 /**

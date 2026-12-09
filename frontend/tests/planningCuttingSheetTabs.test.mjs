@@ -22,6 +22,19 @@ test("cutting is split into Machine and Manual sheets like the Excel; a T&A with
 	assert.deepEqual(cuttingTabCounts(rows), { machine: 4, manual: 1 })
 })
 
+test("tab badges count only pending T&As, the X of the sheet's X of Y with Show completed off", () => {
+	const pendingRows = [
+		{ name: "Open", cutting_type: "Machine" },
+		{ name: "Last action done", cutting_type: "Machine", is_completed: true },
+		{ name: "Dispatched", cutting_type: "Machine", dispatched_qty: 10, pending_qty: 0 },
+		{ name: "Manual open", cutting_type: "Manual" },
+		{ name: "Manual done", cutting_type: "Manual", is_completed: true },
+	]
+	assert.deepEqual(cuttingTabCounts(pendingRows), { machine: 1, manual: 1 })
+	const view = readFileSync(new URL("../src/departments/planning/time-and-action/sheet/CuttingSheetView.vue", import.meta.url), "utf8")
+	assert.ok(view.includes("hideCompleted(props.rows, layout.value.showCompleted)"))
+})
+
 test("Machine and Manual both leave out fully dispatched T&As", () => {
 	const dispatchRows = [
 		{ name: "Open", cutting_type: "Manual", dispatched_qty: 20, pending_qty: 84 },

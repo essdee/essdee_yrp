@@ -8,20 +8,21 @@ from essdee_yrp.finishing_allocation.allocation import (
 	ALLOCATION_ROW,
 	EDITABLE_FIELDS,
 	get_allocation_view,
+	get_other_rows,
 	merge_lot_rows,
 	schedule_allocation,
 )
-from essdee_yrp.finishing_allocation.auto import get_open_unallocated_lots
-from essdee_yrp.time_and_action.create import LOT
+from essdee_yrp.finishing_allocation.sources import get_row_facts, get_row_key
+from essdee_yrp.time_and_action.create import TIME_AND_ACTION
 from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
 
-UNALLOCATED_LIMIT = 200
+REMOVED_FIELD = "removed_from_finishing_allocation"
 
 
 @frappe.whitelist()
 def get_allocations() -> dict:
-	"""Every unit's allocation with live-computed rows, the open Lots and Production Order T&As on no unit yet, and the
-	Machine and Manual tab counts of T&As not fully dispatched."""
+	"""Every unit's allocation with live-computed rows, the Machine and Manual tab T&As on no unit (not deleted), and the
+	Machine and Manual tab pending counts."""
 	names = frappe.get_list(ALLOCATION, pluck="name", order_by="unit_name asc")
 	tab_rows = get_sheet_tab_rows()
 	return {
@@ -33,36 +34,38 @@ def get_allocations() -> dict:
 	}
 
 
-
 @frappe.whitelist()
 def get_pending_tab_counts() -> dict[str, int]:
 	"""The page's Machine and Manual counts alone, for the Finishing Allocation tab badge."""
 	return get_pending_counts(get_sheet_tab_rows())
 
+
 def get_unassigned(tab_rows) -> list[dict]:
-	"""Open Lots on no unit with their pending qty, then the pending Production Order T&As (no Lot yet)."""
-	pending = {row.lot: row for row in tab_rows if row.lot}
-	lots = [
+	"""Machine and Manual tab T&As whose Lot or Production Order is on no unit and that were not deleted, with the Lot's
+	qty (pieces for a Production Order)."""
+	keys = {row.lot or row.ppo: row for row in tab_rows}
+	allocated = {get_row_key(row) for row in get_other_rows(None, keys)}
+	removed = set(
+		frappe.get_all(
+			TIME_AND_ACTION,
+			filters={"name": ["in", [row.name for row in tab_rows] or [""]], REMOVED_FIELD: 1},
+			pluck="name",
+		)
+	)
+	rows = [row for key, row in keys.items() if key not in allocated and row.name not in removed]
+	facts = get_row_facts([frappe._dict(lot=row.lot, production_order=row.ppo) for row in rows])
+	return [
 		{
-			**lot,
-			"pending_qty": pending[lot["lot"]].pending_qty if lot["lot"] in pending else lot["planned_qty"],
-			"is_pending": lot["lot"] in pending and pending[lot["lot"]].is_pending,
-		}
-		for lot in get_unallocated_lots()
-	]
-	orders = [
-		{
-			"lot": None,
-			"ppo": row.ppo,
+			"lot": row.lot,
+			"production_order": row.ppo,
 			"time_and_action": row.name,
 			"style": row.item,
-			"pending_qty": row.pending_qty,
-			"is_pending": True,
+			"lot_qty": facts[row.lot or row.ppo].lot_qty,
+			"fp_status": facts[row.lot or row.ppo].fp_status,
+			"is_pending": row.is_pending,
 		}
-		for row in tab_rows
-		if row.ppo and row.is_pending
+		for row in rows
 	]
-	return lots + orders
 
 
 @frappe.whitelist()
@@ -138,28 +141,46 @@ def merge_back(
 		frappe.throw(_("Row {0} is not in {1}. Reload and try again.").format(row, doc.unit_name or name))
 	others = (frappe.parse_json(others) if isinstance(others, str) else others) or {}
 	updated = []
-	for other in get_other_allocations(acting.lot, name):
+	key = get_row_key(acting)
+	for other in {row.parent for row in get_other_rows(name, [key])}:
 		other_doc = get_latest(other, others.get(other))
-		merge_lot_rows(other_doc, acting.lot, keep_first=False)
+		merge_lot_rows(other_doc, key, keep_first=False)
 		other_doc.save()
 		updated.append(get_allocation_view(other_doc))
-	merge_lot_rows(doc, acting.lot)
+	merge_lot_rows(doc, key)
 	doc.save()
 	return {"allocation": get_allocation_view(doc), "others": updated}
 
 
-def get_other_allocations(lot, name) -> list:
-	return frappe.get_all(
-		ALLOCATION_ROW,
-		filters={"parenttype": ALLOCATION, "lot": lot, "parent": ["!=", name]},
-		pluck="parent",
-		distinct=True,
-	)
+@frappe.whitelist(methods=["POST"])
+def delete_row(name: str, modified: str, row: str) -> dict:
+	"""Remove one row; its Lot's or Production Order's T&A is marked deleted, so it is not listed in Unassigned again."""
+	doc = get_latest(name, modified)
+	deleting = next((item for item in doc.rows if item.name == row), None)
+	if not deleting:
+		frappe.throw(_("Row {0} is not in {1}. Reload and try again.").format(row, doc.unit_name or name))
+	doc.remove(deleting)
+	renumber(doc)
+	doc.save()
+	mark_removed({"against_id": get_row_key(deleting), "status": "In Progress"})
+	return get_allocation_view(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_unassigned(time_and_action: str) -> None:
+	"""Remove an Unassigned row: its T&A is marked deleted."""
+	frappe.has_permission(ALLOCATION, "write", throw=True)
+	mark_removed({"name": time_and_action})
+
+
+def mark_removed(filters):
+	for name in frappe.get_all(TIME_AND_ACTION, filters=filters, pluck="name"):
+		frappe.db.set_value(TIME_AND_ACTION, name, REMOVED_FIELD, 1, update_modified=False)
 
 
 @frappe.whitelist(methods=["POST"])
 def add_lots(name: str, modified: str, lots: list | str) -> dict:
-	"""Append rows [{lot, target, quantity}] at the bottom of the unit."""
+	"""Append rows [{lot or production_order, target, quantity}] at the bottom of the unit."""
 	doc = get_latest(name, modified)
 	for values in frappe.parse_json(lots) if isinstance(lots, str) else lots:
 		doc.append("rows", {field: values.get(field) for field in EDITABLE_FIELDS})
@@ -175,28 +196,6 @@ def freeze_dispatch_dates(name: str, modified: str) -> dict:
 		row.frozen_dispatch_date = values["revised_dispatch_date"]
 	doc.save()
 	return get_allocation_view(doc)
-
-
-@frappe.whitelist()
-def get_unallocated_lots(search: str | None = None) -> list[dict]:
-	"""Lots with an In Progress T&A or a Finishing Plan that is not Done, and on no allocation row."""
-	candidates = get_open_unallocated_lots()
-	lots = frappe.get_list(
-		LOT,
-		filters={"name": ["in", list(candidates) or [""]]},
-		or_filters={"name": ["like", f"%{search}%"], "item": ["like", f"%{search}%"]} if search else None,
-		fields=["name", "item", "total_planned_qty", "total_order_quantity"],
-		order_by="name asc",
-		limit=UNALLOCATED_LIMIT,
-	)
-	return [
-		{
-			**candidates[lot.name],
-			"style": lot.item,
-			"planned_qty": lot.total_planned_qty or lot.total_order_quantity,
-		}
-		for lot in lots
-	]
 
 
 def get_latest(name, modified):

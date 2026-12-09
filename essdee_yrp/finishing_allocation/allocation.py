@@ -7,25 +7,26 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
-from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_lot_facts
+from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_row_facts, get_row_key
 from essdee_yrp.finishing_allocation.time_and_action_dates import get_time_and_action_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
-from essdee_yrp.time_and_action.lot_progress import LotProgress
 from essdee_yrp.time_and_action.sheet import get_completed_lots, get_sheet_tab_rows
 
 ALLOCATION = "SD YRP Finishing Allocation"
 ALLOCATION_ROW = "SD YRP Finishing Allocation Row"
 SNAPSHOT_FIELDS = ("planned_qty", "duration", "start_date", "end_date", "revised_dispatch_date")
-EDITABLE_FIELDS = ("lot", "quantity", "target", "accessory_details", "remarks")
+EDITABLE_FIELDS = ("lot", "production_order", "quantity", "target", "accessory_details", "remarks")
 
 
 def validate_rows(doc):
 	for row in doc.rows:
+		if bool(row.lot) == bool(row.production_order):
+			frappe.throw(_("Row {0}: Set either a Lot or a Production Order.").format(row.idx))
 		if flt(row.target) <= 0:
 			frappe.throw(
 				_("Row {0}: Target of Lot {1} must be greater than zero.").format(
-					row.idx, frappe.bold(row.lot)
+					row.idx, frappe.bold(get_row_key(row))
 				)
 			)
 		if row.quantity and row.quantity < 0:
@@ -40,19 +41,25 @@ def validate_rows(doc):
 
 
 def get_lot_rows(doc) -> dict:
-	"""{lot: rows} across this allocation and every other allocation, for split checks."""
-	lots = {row.lot for row in doc.rows}
+	"""{lot or production order: rows} across this allocation and every other allocation, for split checks."""
 	by_lot = defaultdict(list)
 	for row in doc.rows:
-		by_lot[row.lot].append(row)
-	if lots:
-		for row in frappe.get_all(
-			ALLOCATION_ROW,
-			filters={"parenttype": ALLOCATION, "parent": ["!=", doc.name or ""], "lot": ["in", list(lots)]},
-			fields=["lot", "quantity"],
-		):
-			by_lot[row.lot].append(row)
+		by_lot[get_row_key(row)].append(row)
+	for row in get_other_rows(doc.name, by_lot):
+		by_lot[get_row_key(row)].append(row)
 	return by_lot
+
+
+def get_other_rows(name, keys) -> list:
+	"""Rows of other allocations whose Lot or Production Order is in `keys`."""
+	if not keys:
+		return []
+	return frappe.get_all(
+		ALLOCATION_ROW,
+		filters={"parenttype": ALLOCATION, "parent": ["!=", name or ""]},
+		or_filters={"lot": ["in", list(keys)], "production_order": ["in", list(keys)]},
+		fields=["parent", "lot", "production_order", "quantity"],
+	)
 
 
 def get_calendar(doc):
@@ -67,10 +74,11 @@ def get_planned_quantities(doc, facts) -> tuple[list, set]:
 	split_totals = {lot: sum(flt(row.quantity) for row in rows) for lot, rows in get_lot_rows(doc).items()}
 	quantities, excess = [], set()
 	for row in doc.rows:
-		lot_qty = get_fact(facts, row.lot, "lot_qty")
-		if split_totals[row.lot] > lot_qty:
-			excess.add(row.lot)
-		quantities.append(flt(row.quantity) or max(lot_qty - split_totals[row.lot], 0))
+		key = get_row_key(row)
+		lot_qty = get_fact(facts, key, "lot_qty")
+		if split_totals[key] > lot_qty:
+			excess.add(key)
+		quantities.append(flt(row.quantity) or max(lot_qty - split_totals[key], 0))
 	return quantities, excess
 
 
@@ -95,8 +103,9 @@ def split_off_new_rows(doc, facts, previous):
 	for row in get_split_changed_rows(doc, previous):
 		if row.name not in previous or previous[row.name]:
 			continue
-		others = sum(flt(item.quantity) for item in lot_rows[row.lot] if item is not row)
-		if flt(row.quantity) >= get_fact(facts, row.lot, "lot_qty") - others:
+		key = get_row_key(row)
+		others = sum(flt(item.quantity) for item in lot_rows[key] if item is not row)
+		if flt(row.quantity) >= get_fact(facts, key, "lot_qty") - others:
 			continue
 		values = {field: row.get(field) for field in EDITABLE_FIELDS}
 		row.quantity = 0
@@ -109,15 +118,16 @@ def balance_split_rows(doc, facts):
 	full qty becomes a plain unsplit row. The Lot is never changed."""
 	previous = get_previous_quantities(doc)
 	split_off_new_rows(doc, facts, previous)
-	edited = {row.lot: row for row in get_split_changed_rows(doc, previous)}
+	edited = {get_row_key(row): row for row in get_split_changed_rows(doc, previous)}
 	lot_rows = get_lot_rows(doc)
 	for lot, edited_row in edited.items():
 		balance = get_fact(facts, lot, "lot_qty") - sum(flt(row.quantity) for row in lot_rows[lot])
-		blank = [row for row in doc.rows if row.lot == lot and not row.quantity]
+		blank = [row for row in doc.rows if get_row_key(row) == lot and not row.quantity]
 		has_blank = any(not row.quantity for row in lot_rows[lot])
 		if balance > 0 and not has_blank:
 			position = doc.rows.index(edited_row) + 1
-			doc.append("rows", {"lot": lot, "target": edited_row.target}, position=position)
+			values = {"lot": edited_row.lot, "production_order": edited_row.production_order}
+			doc.append("rows", {**values, "target": edited_row.target}, position=position)
 		elif balance <= 0:
 			for row in blank:
 				doc.remove(row)
@@ -130,7 +140,7 @@ def balance_split_rows(doc, facts):
 def merge_lot_rows(doc, lot, keep_first=True):
 	"""Undo a split here: the Lot's first row (when `keep_first`) stays at its position as the full-lot row
 	with a blank quantity; the Lot's other rows are removed."""
-	rows = [row for row in doc.rows if row.lot == lot]
+	rows = [row for row in doc.rows if get_row_key(row) == lot]
 	if keep_first and rows:
 		rows.pop(0).quantity = 0
 	for row in rows:
@@ -141,24 +151,24 @@ def merge_lot_rows(doc, lot, keep_first=True):
 
 def schedule_allocation(doc, facts=None) -> list[dict]:
 	"""Every row's planned qty and dates from live Lot facts; End and Rev Dispatch are the Lot's T&A packing and Dispatch dates."""
-	facts = get_lot_facts([row.lot for row in doc.rows]) if facts is None else facts
+	facts = get_row_facts(doc.rows) if facts is None else facts
 	quantities, excess = get_planned_quantities(doc, facts)
 	calendar = get_calendar(doc)
 	inputs = [
 		ScheduleRow(
 			quantity,
 			flt(row.target),
-			bool(facts.get(row.lot, {}).get("is_done")),
+			bool(facts.get(get_row_key(row), {}).get("is_done")),
 			getdate(row.start_date) if row.start_date else None,
 			getdate(row.end_date) if row.end_date else None,
 		)
 		for row, quantity in zip(doc.rows, quantities, strict=True)
 	]
 	results = schedule_rows(inputs, doc.start_date, calendar)
-	time_and_action_dates = get_time_and_action_dates({row.lot for row in doc.rows})
+	time_and_action_dates = get_time_and_action_dates({get_row_key(row) for row in doc.rows})
 	scheduled = []
 	for row, quantity, result, values in zip(doc.rows, quantities, results, inputs, strict=True):
-		dates = time_and_action_dates.get(row.lot, {})
+		dates = time_and_action_dates.get(get_row_key(row), {})
 		revised = dates.get("revised_dispatch_date") or (
 			row.revised_dispatch_date if values.is_done else None
 		)
@@ -170,7 +180,7 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 				"end_date": dates.get("end_date") or result.end_date,
 				"revised_dispatch_date": revised,
 				"slip": get_slip(revised, row.frozen_dispatch_date, calendar),
-				"split_excess": row.lot in excess,
+				"split_excess": get_row_key(row) in excess,
 			}
 		)
 	return scheduled
@@ -180,69 +190,44 @@ def apply_schedule(doc):
 	"""Balance edited splits, then write the computed snapshot onto every row; the /web tab flags splits that exceed the Lot's qty."""
 	if not doc.rows:
 		return
-	facts = get_lot_facts([row.lot for row in doc.rows])
+	facts = get_row_facts(doc.rows)
 	balance_split_rows(doc, facts)
 	for row, values in zip(doc.rows, schedule_allocation(doc, facts), strict=True):
 		row.update({field: values[field] for field in SNAPSHOT_FIELDS})
 
 
-def spread_pending(planned: list[float], pending: float) -> list[float]:
-	"""A Lot's pending qty over its rows: the first rows are dispatched first and the last row takes any excess, so the rows add up to `pending`."""
-	dispatched = max(sum(planned) - pending, 0)
-	spread = []
-	for quantity in planned:
-		taken = min(quantity, dispatched)
-		dispatched -= taken
-		spread.append(quantity - taken)
-	spread[-1] += max(pending - sum(planned), 0)
-	return spread
-
-
-def get_pending_quantities(doc, scheduled) -> tuple[list, set]:
-	"""Pending qty per row and the Lots pending on the Machine or Manual tab. A Lot's pending qty is its In Progress T&As'
-	pending qty, else its rows' qty less the dispatched pieces; split rows share it (spread_pending)."""
-	lots = {row.lot for row in doc.rows}
-	pending, pending_lots = {}, set()
-	for tab_row in get_sheet_tab_rows(lots):
-		pending[tab_row.lot] = pending.get(tab_row.lot, 0) + tab_row.pending_qty
-		if tab_row.is_pending:
-			pending_lots.add(tab_row.lot)
-	planned = defaultdict(list)
-	for row, values in zip(doc.rows, scheduled, strict=True):
-		planned[row.lot].append(flt(values["planned_qty"]))
-	dispatched = LotProgress(lots - set(pending)).dispatched_pieces
-	spread = {
-		lot: iter(spread_pending(rows, pending.get(lot, max(sum(rows) - dispatched.get(lot, 0), 0))))
-		for lot, rows in planned.items()
-	}
-	return [next(spread[row.lot]) for row in doc.rows], pending_lots
+def get_pending_keys(keys) -> set:
+	"""Lots and Production Orders pending on the Machine or Manual tab."""
+	return {row.lot or row.ppo for row in get_sheet_tab_rows(keys) if row.is_pending}
 
 
 def get_allocation_view(doc) -> dict:
-	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots pending on the Machine or Manual tab."""
-	facts = get_lot_facts([row.lot for row in doc.rows])
+	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots and Production
+	Orders pending on the Machine or Manual tab; `lot_qty` is the Lot's qty (pieces for a Production Order)."""
+	facts = get_row_facts(doc.rows)
 	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))
 	scheduled = schedule_allocation(doc, facts) if doc.rows else []
-	pending_quantities, pending_lots = get_pending_quantities(doc, scheduled)
-	split_lots = {row.lot for row in doc.rows if row.quantity}
+	pending = get_pending_keys(facts)
+	split_lots = {get_row_key(row) for row in doc.rows if row.quantity}
 	rows = []
-	for row, values, pending_qty in zip(doc.rows, scheduled, pending_quantities, strict=True):
-		lot_facts = facts.get(row.lot) or frappe._dict()
+	for row, values in zip(doc.rows, scheduled, strict=True):
+		key = get_row_key(row)
+		lot_facts = facts.get(key) or frappe._dict()
 		rows.append(
 			{
 				"name": row.name,
 				**{field: row.get(field) for field in EDITABLE_FIELDS},
 				"quantity": row.quantity or None,
-				"is_balance": not row.quantity and row.lot in split_lots,
+				"is_balance": not row.quantity and key in split_lots,
 				**values,
-				"pending_qty": pending_qty,
-				"is_pending": row.lot in pending_lots,
+				"lot_qty": flt(lot_facts.lot_qty),
+				"is_pending": key in pending,
 				"frozen_dispatch_date": row.frozen_dispatch_date,
 				"style": lot_facts.item,
 				"is_done": bool(lot_facts.is_done),
 				"is_cutting_completed": bool(lot_facts.is_cutting_completed),
-				"is_completed": row.lot in completed,
+				"is_completed": key in completed,
 				"is_open": bool(lot_facts.is_open),
 				"status": lot_facts.status,
 				"fp_status": lot_facts.fp_status,

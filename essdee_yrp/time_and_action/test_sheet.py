@@ -193,11 +193,23 @@ class TestTimeAndActionSheet(TimeAndActionTestCase):
 		self.assertEqual((row.lot, row.ppo, row.tab, row.is_pending), (None, order, "Machine", True))
 		self.assertEqual(row.pending_qty, frappe.db.get_value(TIME_AND_ACTION, name, "qty"))
 
-	def test_tab_counts_match_the_sheet_tabs(self):
+	def test_time_and_action_with_its_last_action_done_is_not_pending(self):
+		self.assertTrue(next(row for row in sheet.get_sheet_tab_rows([self.lot])).is_pending)
+		save_actuals(self.name, {action: "2026-11-09" for action, _ in STEPS})
+		self.assertEqual(sheet.get_completed_time_and_actions([self.name]), {self.name})
+		self.assertFalse(next(row for row in sheet.get_sheet_tab_rows([self.lot])).is_pending)
+		self.assertEqual(sheet.get_completed_time_and_actions([]), set())
+
+	def test_tab_counts_match_the_sheet_tabs_with_show_completed_off(self):
+		save_actuals(self.name, {action: "2026-11-09" for action, _ in STEPS})
 		rows = get_time_and_action_sheet(status="In Progress")["rows"]
 		expected = {"Machine": 0, "Manual": 0}
 		for row in rows:
 			fully_dispatched = (row["dispatched_qty"] or 0) > 0 and row["pending_qty"] <= 0
-			if not fully_dispatched and (row["cutting_type"] or "Machine") in expected:
+			if (
+				not fully_dispatched
+				and not row["is_completed"]
+				and (row["cutting_type"] or "Machine") in expected
+			):
 				expected[row["cutting_type"] or "Machine"] += 1
 		self.assertEqual(sheet.get_pending_counts(sheet.get_sheet_tab_rows()), expected)

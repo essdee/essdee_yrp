@@ -3,12 +3,7 @@ from unittest.mock import patch
 import frappe
 
 from essdee_yrp.finishing_allocation import web
-from essdee_yrp.finishing_allocation.auto import (
-	allocate_finishing_plan_lot,
-	allocate_open_lots,
-	allocate_time_and_action_lot,
-	allocate_work_order_lot,
-)
+from essdee_yrp.finishing_allocation.auto import allocate_time_and_action
 from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocation, make_unit, planned_lot
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.lot_progress import LotProgress
@@ -18,6 +13,7 @@ from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actu
 from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_master, use_company_holidays
 
 FINISHING_ACTION = STEPS[-1][0]
+PIECES_PER_BOX = "essdee_yrp.finishing_allocation.sources.get_fg_pieces_per_box"
 
 
 def make_packing_work_order(lot, supplier, includes_packing=1):
@@ -66,15 +62,21 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 	def lots(self, unit):
 		return [(row["lot"], row["target"]) for row in web.get_allocation(unit)["rows"]]
 
-	def test_lot_appears_on_its_finishing_unit_without_add(self):
+	def unassigned(self):
+		return {row["lot"] or row["production_order"]: row for row in web.get_allocations()["unassigned"]}
+
+	def row_of(self, unit, lot):
+		return next(row for row in web.get_allocation(unit)["rows"] if row["lot"] == lot)
+
+	def test_lot_appears_on_its_finishing_unit_when_its_time_and_action_is_created(self):
 		self.create(self.lot, make_unit("FA-TEST-NOT-A-UNIT"), UNITS[0])
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
-		unallocated = [row["lot"] for row in web.get_unallocated_lots(self.lot)]
-		self.assertNotIn(self.lot, unallocated)
+		self.assertNotIn(self.lot, self.unassigned())
 
 	def test_saving_the_time_and_action_again_adds_no_duplicate(self):
 		name = self.create(self.lot, UNITS[0])
 		frappe.get_doc("SD YRP Time and Action", name).save()
+		allocate_time_and_action(frappe.get_doc("SD YRP Time and Action", name))
 		self.assertEqual([lot for lot, _target in self.lots(UNITS[0])].count(self.lot), 1)
 
 	def test_manual_row_on_another_unit_is_kept(self):
@@ -83,22 +85,15 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
 		self.assertEqual(self.lots(UNITS[1]), [(self.lot, 700)])
 
-	def test_lot_without_a_finishing_unit_stays_for_add_lots(self):
+	def test_lot_without_a_finishing_unit_is_listed_as_unassigned(self):
 		self.create(self.lot, make_unit("FA-TEST-NOT-A-UNIT"))
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
-		self.assertIn(self.lot, [row["lot"] for row in web.get_unallocated_lots(self.lot)])
-
-	def test_closed_lot_is_not_added(self):
-		doc = frappe.get_doc("SD YRP Time and Action", self.create(self.lot))
-		doc.append("planned_suppliers", {"action": FINISHING_ACTION, "supplier": UNITS[0]})
-		doc.status = "Completed"
-		allocate_time_and_action_lot(doc)
-		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
+		self.assertIn(self.lot, self.unassigned())
+		self.assertNotIn(self.manual, self.unassigned())
 
 	def test_packing_work_order_supplier_is_the_unit_when_nothing_is_planned(self):
+		make_packing_work_order(self.lot, UNITS[0])
 		self.create(self.lot)
-		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
-		allocate_work_order_lot(make_packing_work_order(self.lot, UNITS[0]))
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
 
 	def test_planned_supplier_wins_over_the_work_order_supplier(self):
@@ -109,59 +104,107 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertEqual(self.lots(UNITS[1]), [(self.lot, 12000)])
 
 	def test_non_packing_work_order_is_ignored(self):
+		make_packing_work_order(self.lot, UNITS[0], includes_packing=0)
 		self.create(self.lot)
-		allocate_work_order_lot(make_packing_work_order(self.lot, UNITS[0], includes_packing=0))
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
 
-	def test_open_lot_missed_by_the_hooks_is_backfilled_once(self):
-		self.create(self.lot)
-		make_packing_work_order(self.lot, UNITS[0])
+	def test_only_a_new_time_and_action_adds_rows(self):
+		doc_events = frappe.get_hooks("doc_events")
+		hooks = {
+			doctype: str(doc_events.get(doctype))
+			for doctype in ("SD YRP Time and Action", "SD YRP Finishing Plan", "YRP Work Order")
+		}
+		self.assertIn("finishing_allocation.auto.allocate_time_and_action", hooks["SD YRP Time and Action"])
+		self.assertNotIn(
+			"finishing_allocation.auto", hooks["SD YRP Finishing Plan"] + hooks["YRP Work Order"]
+		)
+		self.assertEqual(
+			doc_events["SD YRP Time and Action"]["after_insert"],
+			["essdee_yrp.finishing_allocation.auto.allocate_time_and_action"],
+		)
+
+	def test_deleted_row_stays_deleted(self):
+		name = self.create(self.lot, UNITS[0])
+		allocation = web.get_allocation(UNITS[0])
+		row = next(row for row in allocation["rows"] if row["lot"] == self.lot)
+		result = web.delete_row(UNITS[0], allocation["modified"], row["name"])
+		self.assertEqual([row["lot"] for row in result["rows"]], [self.manual])
+		frappe.get_doc("SD YRP Time and Action", name).save()
+		make_finishing_plan(self.lot, make_packing_work_order(self.lot, UNITS[0]).name)
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
-		self.assertEqual(allocate_open_lots().get(UNITS[0]), [self.lot])
-		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
-		self.assertIsNone(allocate_open_lots().get(UNITS[0]))
+		self.assertNotIn(self.lot, self.unassigned())
 
-	def test_open_lot_without_a_finishing_unit_is_listed_as_unassigned(self):
-		self.create(self.lot)
-		payload = web.get_allocations()
-		self.assertIn(self.lot, [row["lot"] for row in payload["unassigned"]])
-		self.assertNotIn(self.manual, [row["lot"] for row in payload["unassigned"]])
+	def test_deleted_unassigned_row_is_not_listed_again(self):
+		name = self.create(self.lot)
+		self.assertIn(self.lot, self.unassigned())
+		web.delete_unassigned(name)
+		self.assertNotIn(self.lot, self.unassigned())
+		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
 
-	def test_saving_a_finishing_plan_allocates_its_lot(self):
-		work_order = make_packing_work_order(self.lot, UNITS[0])
-		allocate_finishing_plan_lot(make_finishing_plan(self.lot, work_order.name))
-		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000), (self.lot, 5000)])
+	def test_production_order_time_and_action_goes_onto_its_planned_unit_in_pieces(self):
+		order = submitted_production_order()
+		name = create_time_and_action(
+			"YRP Production Order",
+			order,
+			self.master,
+			"2026-11-02",
+			planned_suppliers={FINISHING_ACTION: [UNITS[0]]},
+		)
+		boxes = frappe.db.get_value("SD YRP Time and Action", name, "qty")
+		with patch(PIECES_PER_BOX, return_value={"pieces_per_box": 5}):
+			row = web.get_allocation(UNITS[0])["rows"][-1]
+		self.assertEqual((row["lot"], row["production_order"]), (None, order))
+		self.assertEqual((row["lot_qty"], row["planned_qty"]), (boxes * 5, boxes * 5))
+		self.assertEqual((row["time_and_action"], row["is_pending"]), (name, True))
+		self.assertNotIn(order, self.unassigned())
+
+	def test_unassigned_production_order_can_be_assigned_to_a_unit(self):
+		order = submitted_production_order()
+		name = create_time_and_action("YRP Production Order", order, self.master, "2026-11-02")
+		boxes = frappe.db.get_value("SD YRP Time and Action", name, "qty")
+		with patch(PIECES_PER_BOX, return_value={"pieces_per_box": 4}):
+			unassigned = self.unassigned()[order]
+			self.assertEqual((unassigned["time_and_action"], unassigned["lot_qty"]), (name, boxes * 4))
+			allocation = web.get_allocation(UNITS[0])
+			result = web.add_lots(
+				UNITS[0], allocation["modified"], [{"production_order": order, "target": 5000}]
+			)
+		self.assertEqual(result["rows"][-1]["production_order"], order)
+		self.assertNotIn(order, self.unassigned())
+
+	def test_row_needs_a_lot_or_a_production_order(self):
+		doc = frappe.get_doc("SD YRP Finishing Allocation", UNITS[0])
+		doc.append("rows", {"target": 5000})
+		self.assertRaises(frappe.ValidationError, doc.save)
 
 	def test_partially_dispatched_lot_with_an_in_progress_time_and_action_stays_open(self):
 		self.create(self.lot, UNITS[0])
 		work_order = make_packing_work_order(self.lot, UNITS[0])
 		make_finishing_plan(self.lot, work_order.name, "Partially Dispatched")
-		row = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.lot)
+		row = self.row_of(UNITS[0], self.lot)
 		self.assertTrue(row["is_done"])
 		self.assertTrue(row["is_open"])
-		manual = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.manual)
-		self.assertFalse(manual["is_open"])
+		self.assertFalse(self.row_of(UNITS[0], self.manual)["is_open"])
 
-	def test_in_progress_time_and_action_with_every_action_done_is_not_open(self):
+	def test_in_progress_time_and_action_with_every_action_done_is_not_open_or_pending(self):
 		name = self.create(self.lot, UNITS[0])
+		self.assertTrue(self.row_of(UNITS[0], self.lot)["is_pending"])
 		work_order = make_packing_work_order(self.lot, UNITS[0])
 		make_finishing_plan(self.lot, work_order.name, "Dispatched")
 		save_actuals(name, {action: "2026-11-20" for action, _days in STEPS})
-		row = next(row for row in web.get_allocation(UNITS[0])["rows"] if row["lot"] == self.lot)
+		row = self.row_of(UNITS[0], self.lot)
 		self.assertEqual(row["status"], "Completed")
 		self.assertFalse(row["is_open"])
+		self.assertFalse(row["is_pending"])
 
-	def row_of(self, unit, lot):
-		return next(row for row in web.get_allocation(unit)["rows"] if row["lot"] == lot)
-
-	def test_lot_pending_on_the_sheet_is_shown_with_its_pending_qty(self):
+	def test_rows_show_the_lot_qty(self):
 		name = self.create(self.lot, UNITS[0])
 		frappe.db.set_value("SD YRP Time and Action", name, "qty", 6000)
-		work_order = make_packing_work_order(self.lot, UNITS[0])
-		make_finishing_plan(self.lot, work_order.name, "Partially Dispatched")
 		with patch.object(LotProgress, "dispatched_pieces", {self.lot: 3500}):
 			row = self.row_of(UNITS[0], self.lot)
-		self.assertEqual((row["is_pending"], row["pending_qty"]), (True, 2500))
+		self.assertEqual((row["is_pending"], row["lot_qty"]), (True, 6000))
+		self.assertNotIn("pending_qty", row)
+		self.assertEqual(self.row_of(UNITS[0], self.manual)["lot_qty"], 1200)
 
 	def test_fully_dispatched_lot_and_lot_without_time_and_action_are_not_pending(self):
 		name = self.create(self.lot, UNITS[0])
@@ -169,8 +212,8 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		with patch.object(LotProgress, "dispatched_pieces", {self.lot: 6000}):
 			row = self.row_of(UNITS[0], self.lot)
 			manual = self.row_of(UNITS[0], self.manual)
-		self.assertEqual((row["is_pending"], row["pending_qty"]), (False, 0))
-		self.assertEqual((manual["is_pending"], manual["pending_qty"]), (False, 1200))
+		self.assertFalse(row["is_pending"])
+		self.assertFalse(manual["is_pending"])
 
 	def test_page_counts_and_unassigned_follow_the_sheet_tabs(self):
 		order = submitted_production_order()
@@ -180,11 +223,10 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertEqual(payload["pending_counts"], get_pending_counts(get_sheet_tab_rows()))
 		self.assertEqual(web.get_pending_tab_counts(), payload["pending_counts"])
 		unassigned = {row["time_and_action"]: row for row in payload["unassigned"]}
-		self.assertEqual((unassigned[ppo_name]["lot"], unassigned[ppo_name]["ppo"]), (None, order))
+		self.assertEqual(
+			(unassigned[ppo_name]["lot"], unassigned[ppo_name]["production_order"]), (None, order)
+		)
 		self.assertTrue(unassigned[ppo_name]["is_pending"])
 		lot_row = next(row for row in payload["unassigned"] if row["lot"] == self.lot)
 		self.assertTrue(lot_row["is_pending"])
-		self.assertEqual(
-			lot_row["pending_qty"],
-			frappe.db.get_value("SD YRP Time and Action", {"against_id": self.lot}, "qty"),
-		)
+		self.assertEqual(lot_row["lot_qty"], 6000)

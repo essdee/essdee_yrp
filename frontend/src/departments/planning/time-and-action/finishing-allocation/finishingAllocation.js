@@ -12,7 +12,7 @@ export const ALLOCATION_COLUMNS = [
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },
-	{ key: "pending_qty", label: "Pending Qty", width: 100, numeric: true },
+	{ key: "lot_qty", label: "Lot Qty", width: 100, numeric: true },
 	{ key: "quantity", label: "Split Qty", width: 90, editable: true, type: "number" },
 	{ key: "remarks", label: "Update IH", width: 140, editable: true, type: "text" },
 	{ key: "target", label: "Target", width: 90, editable: true, type: "number" },
@@ -39,7 +39,7 @@ export const isFinishingCompleted = (row) => !row.is_pending
 /** Machine + Manual pending T&As, the Finishing Allocation tab badge. */
 export const pendingTotal = (counts) => Object.values(counts || {}).reduce((sum, count) => sum + count, 0)
 
-/** "Machine 85 · Manual 36 · Total 121" from the T&A tab counts. */
+/** "Machine 32 · Manual 16 · Total 48" from the T&A tab counts. */
 export function pendingCountsText(counts) {
 	if (!counts) return ""
 	const parts = Object.entries(counts).map(([tab, count]) => `${tab} ${count}`)
@@ -71,13 +71,17 @@ export function moveRow(rows, dragName, targetName) {
 export function rowPayload(rows) {
 	return rows.map((row) => ({
 		name: row.name,
-		lot: row.lot,
+		lot: row.lot || null,
+		production_order: row.production_order || null,
 		quantity: Number(row.quantity) || null,
 		target: Number(row.target) || 0,
 		accessory_details: row.accessory_details || "",
 		remarks: row.remarks || "",
 	}))
 }
+
+/** The row's Lot, else its Production Order. */
+export const rowName = (row) => row.lot || row.production_order
 
 /** A row of a split Lot: it has a Split Qty or is the Lot's balance row. */
 export const isSplitRow = (row) => Boolean(Number(row.quantity) || row.is_balance)
@@ -92,7 +96,7 @@ export function clearedSplitRow(saved, rows) {
 export const mergeBackCard = (row) => ({
 	title: "Merge back",
 	lines: [
-		{ label: "Lot", value: row.lot },
+		{ label: row.lot ? "Lot" : "Production Order", value: rowName(row) },
 		{ label: "Result", value: "One row here with the full Lot qty" },
 		{ label: "Removes", value: "The Lot's other rows, in every unit" },
 	],
@@ -104,7 +108,7 @@ export function unitTotals(rows) {
 	return {
 		open: open.length,
 		done: rows.length - open.length,
-		pieces: open.reduce((total, row) => total + (Number(row.pending_qty) || 0), 0),
+		pieces: open.reduce((total, row) => total + (Number(row.planned_qty) || 0), 0),
 		lastEnd: lastEnd ? formatDisplayDate(lastEnd) : "",
 	}
 }
@@ -160,5 +164,5 @@ export function rowCard(row) {
 		{ label: "Finishing Plan", value: row.finishing_plan ? `${row.finishing_plan} · ${row.fp_status}` : "—" },
 		{ label: "T&A next action", value: row.next_action || "—" },
 	]
-	return { title: row.lot, lines }
+	return { title: rowName(row), lines }
 }

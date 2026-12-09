@@ -1,4 +1,4 @@
-"""The Lot's open T&A owns the finishing dates: the allocation End shows its packing date and Rev Dispatch its Dispatch date."""
+"""The Lot's (or Production Order's) open T&A owns the finishing dates: the allocation End shows its packing date and Rev Dispatch its Dispatch date."""
 
 import frappe
 from frappe.utils import getdate
@@ -26,20 +26,22 @@ def get_packing_actions(actions) -> set:
 	)
 
 
-def get_open_time_and_actions(lots) -> list:
-	if not lots:
+def get_open_time_and_actions(against_ids) -> list:
+	"""Open T&As of Lots and Production Orders."""
+	if not against_ids:
 		return []
 	return frappe.get_all(
 		TIME_AND_ACTION,
-		filters={"against": LOT, "against_id": ["in", list(lots)], "status": OPEN_STATUS},
+		filters={"against_id": ["in", list(against_ids)], "status": OPEN_STATUS},
 		fields=["name", "against_id"],
 		order_by="creation asc",
 	)
 
 
-def get_time_and_action_dates(lots) -> dict:
-	"""{lot: {"end_date": packing date, "revised_dispatch_date": Dispatch date}} of its open T&A (actual, else rescheduled)."""
-	owners = {row.name: row.against_id for row in get_open_time_and_actions(set(lots))}
+def get_time_and_action_dates(against_ids) -> dict:
+	"""{lot or production order: {"end_date": packing date, "revised_dispatch_date": Dispatch date}} of its open T&A
+	(actual, else rescheduled)."""
+	owners = {row.name: row.against_id for row in get_open_time_and_actions(set(against_ids))}
 	if not owners:
 		return {}
 	rows = frappe.get_all(
@@ -59,13 +61,14 @@ def get_time_and_action_dates(lots) -> dict:
 
 
 def refresh_allocation_dates(doc, method=None) -> None:
-	"""T&A on_update: the Lot's allocation rows show its packing and Dispatch dates."""
-	if doc.against != LOT or not doc.against_id:
+	"""T&A on_update: the Lot's or Production Order's allocation rows show its packing and Dispatch dates."""
+	if not doc.against_id:
 		return
 	dates = get_time_and_action_dates({doc.against_id}).get(doc.against_id)
 	if not dates:
 		return
+	field = "lot" if doc.against == LOT else "production_order"
 	for name in frappe.get_all(
-		ALLOCATION_ROW, filters={"parenttype": ALLOCATION, "lot": doc.against_id}, pluck="name"
+		ALLOCATION_ROW, filters={"parenttype": ALLOCATION, field: doc.against_id}, pluck="name"
 	):
 		frappe.db.set_value(ALLOCATION_ROW, name, dates, update_modified=False)

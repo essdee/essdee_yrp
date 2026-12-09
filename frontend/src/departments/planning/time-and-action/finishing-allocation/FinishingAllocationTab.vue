@@ -16,7 +16,7 @@
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
 		<div v-else-if="loading && !units.length" class="fa-tab__empty"><i class="pi pi-spin pi-spinner" aria-hidden="true" />Loading Finishing Allocation…</div>
 		<div v-else-if="!units.length" class="fa-tab__empty"><i class="pi pi-sitemap" aria-hidden="true" />No unit has a Finishing Allocation yet.</div>
-		<UnassignedLotsTable v-if="shownUnassigned.length" :lots="shownUnassigned" :units="unitOptions" :can-write="canWrite" :busy="unassigned.busy" :error="unassigned.error" @assign="assign" />
+		<UnassignedLotsTable v-if="shownUnassigned.length" :lots="shownUnassigned" :units="unitOptions" :can-write="canWrite" :busy="unassigned.busy" :error="unassigned.error" @assign="assign" @delete="deleteUnassignedRow" />
 		<UnitAllocationTable
 			v-for="unit in units"
 			:key="unit.allocation.name"
@@ -29,6 +29,7 @@
 			@resize="(key, width) => updateLayout(setWidth(layout, key, width))"
 			@edited="queueSave(unit)"
 			@merge="(row) => mergeBack(unit, row.name)"
+			@delete="(row) => deleteRow(unit, row)"
 			@reorder="(row, beforeRow) => reorder(unit, row, beforeRow)"
 			@move="(target) => move(unit, target)"
 			@start-date="(value) => setStartDate(unit, value)"
@@ -45,7 +46,7 @@ import { useConfirm } from "primevue/useconfirm"
 import { computed, onActivated, reactive, ref } from "vue"
 
 import {
-	addAllocationLots, createAllocation, freezeDispatchDates, getAllocations, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
+	addAllocationLots, createAllocation, deleteAllocationRow, deleteUnassigned, freezeDispatchDates, getAllocations, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
 } from "../../../../api/finishingAllocation.js"
 import LinkField from "../../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../../components/common/WorkspaceLoadError.vue"
@@ -54,7 +55,7 @@ import { completedCount, filterCount, hideCompleted } from "../sheet/sheetFilter
 import { moveColumn, setFrozen, setVisible, setWidth } from "../sheet/sheetLayout.js"
 import { useSheetLayout } from "../sheet/useSheetLayout.js"
 import { createAllocationSaves } from "./allocationSaves.js"
-import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow, pendingCountsText } from "./finishingAllocation.js"
+import { CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY, isFinishingCompleted, moveRow, pendingCountsText, rowName } from "./finishingAllocation.js"
 import UnassignedLotsTable from "./UnassignedLotsTable.vue"
 import UnitAllocationTable from "./UnitAllocationTable.vue"
 
@@ -140,17 +141,59 @@ const lastTarget = (unit) => Number([...unit.rows].reverse().find((row) => Numbe
 async function assign(lot, name) {
 	const unit = units.value.find((item) => item.allocation.name === name)
 	if (!unit) return
-	unassigned.busy = lot
+	unassigned.busy = lot.time_and_action
 	unassigned.error = ""
 	try {
 		await settle(unit)
-		applyResult(unit, await addAllocationLots(unit.allocation, [{ lot, target: lastTarget(unit) }]), unit.version)
-		unassigned.lots = unassigned.lots.filter((item) => item.lot !== lot)
+		const row = { lot: lot.lot, production_order: lot.production_order, target: lastTarget(unit) }
+		applyResult(unit, await addAllocationLots(unit.allocation, [row]), unit.version)
+		unassigned.lots = unassigned.lots.filter((item) => item !== lot)
 	} catch (reason) {
-		unassigned.error = reason?.message || `Could not add ${lot}.`
+		unassigned.error = reason?.message || `Could not add ${rowName(lot)}.`
 	} finally {
 		unassigned.busy = ""
 	}
+}
+
+function deleteRow(unit, row) {
+	confirm.require({
+		header: "Delete row",
+		message: `Delete ${rowName(row)} from ${unit.allocation.unit_name}?`,
+		acceptLabel: "Delete",
+		rejectLabel: "Cancel",
+		accept: async () => {
+			await settle(unit)
+			unit.saving = true
+			try {
+				applyResult(unit, await deleteAllocationRow(unit.allocation, row.name), unit.version)
+			} catch (reason) {
+				unit.error = reason?.message || `Could not delete ${rowName(row)}.`
+			} finally {
+				unit.saving = false
+			}
+		},
+	})
+}
+
+function deleteUnassignedRow(lot) {
+	confirm.require({
+		header: "Delete row",
+		message: `Delete ${rowName(lot)} from Unassigned?`,
+		acceptLabel: "Delete",
+		rejectLabel: "Cancel",
+		accept: async () => {
+			unassigned.busy = lot.time_and_action
+			unassigned.error = ""
+			try {
+				await deleteUnassigned(lot.time_and_action)
+				unassigned.lots = unassigned.lots.filter((item) => item !== lot)
+			} catch (reason) {
+				unassigned.error = reason?.message || `Could not delete ${rowName(lot)}.`
+			} finally {
+				unassigned.busy = ""
+			}
+		},
+	})
 }
 
 function freeze(unit) {

@@ -24,6 +24,7 @@
   "end_date",
   "status",
   "revised",
+  "removed_from_finishing_allocation",
   "cutting_allocation_section",
   "cutting_type",
   "cutting_priority",
@@ -193,6 +194,14 @@
    "read_only": 1
   },
   {
+   "default": "0",
+   "fieldname": "removed_from_finishing_allocation",
+   "fieldtype": "Check",
+   "label": "Removed from Finishing Allocation",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "revision_history_tab",
    "fieldtype": "Tab Break",
    "label": "Revision History"
@@ -282,7 +291,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-07 18:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Time and Action",

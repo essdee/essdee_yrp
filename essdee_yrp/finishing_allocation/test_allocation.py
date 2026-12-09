@@ -5,7 +5,6 @@ from frappe.utils import getdate
 
 from essdee_yrp.finishing.box_sticker import get_missing_box_sticker_prices
 from essdee_yrp.finishing_allocation import web
-from essdee_yrp.finishing_allocation.allocation import spread_pending
 from essdee_yrp.finishing_allocation.sources import (
 	DONE_STATUSES,
 	MRP_NO_PPO,
@@ -397,10 +396,3 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 			[(row.item_variant, row.quantity) for row in full.work_order_calculated_items],
 		)
 		self.assertEqual(get_missing_box_sticker_prices(light), get_missing_box_sticker_prices(name))
-
-	def test_pending_qty_comes_off_the_first_split_rows_and_adds_up_to_the_lot(self):
-		self.assertEqual(spread_pending([5000], 1200), [1200])
-		self.assertEqual(spread_pending([5000], 5600), [5600])
-		self.assertEqual(spread_pending([2000, 2000, 6000], 7000), [0, 1000, 6000])
-		self.assertEqual(spread_pending([2000, 2000], 4300), [2000, 2300])
-		self.assertEqual(spread_pending([2000, 2000], 0), [0, 0])
