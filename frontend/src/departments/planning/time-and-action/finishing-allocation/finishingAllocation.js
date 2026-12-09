@@ -3,12 +3,12 @@ import { arrangeColumns } from "../sheet/sheetLayout.js"
 
 export const FINISHING_LAYOUT_KEY = "WebFinishingAllocation"
 
-/** Finishing Allocation columns in the "Winter Finishing plan" sheet order, # / Lot No / Style locked like the T&A sheet; `editable` cells save inline. */
+/** Finishing Allocation columns in the "Winter Finishing plan" sheet order, # locked like the T&A sheet Serial No; `editable` cells save inline. */
 export const ALLOCATION_COLUMNS = [
 	{ key: "handle", label: "", width: 30 },
 	{ key: "idx", label: "#", width: 44, numeric: true, locked: true },
-	{ key: "lot", label: "Lot No", width: 230, locked: true },
-	{ key: "style", label: "Style", width: 140, locked: true },
+	{ key: "lot", label: "Lot No", width: 230 },
+	{ key: "style", label: "Style", width: 140 },
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },

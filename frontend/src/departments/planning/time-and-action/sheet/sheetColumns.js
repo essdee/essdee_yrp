@@ -3,10 +3,10 @@ import { CUTTING_COLUMNS } from "../cutting-allocation/cuttingAllocation.js"
 import { dayCount, getRunningDelay } from "../timeAndAction.js"
 
 const LEAD_COLUMNS = [
-	{ key: "lot", label: "Lot", width: 132, kind: "lot", locked: true },
-	{ key: "ppo", label: "PPO", width: 132, kind: "lot", locked: true },
-	{ key: "item", label: "Style", width: 242, locked: true },
-	{ key: "season", label: "Season", width: 121, locked: true },
+	{ key: "lot", label: "Lot", width: 132, kind: "lot" },
+	{ key: "ppo", label: "PPO", width: 132, kind: "lot" },
+	{ key: "item", label: "Style", width: 242 },
+	{ key: "season", label: "Season", width: 121 },
 	{ key: "master_description", label: "Action Master", width: 253, defaultHidden: true },
 	{ key: "product_type", label: "Category", width: 132, defaultHidden: true },
 	{ key: "fabric", label: "Fabric", width: 143, defaultHidden: true },
@@ -41,7 +41,7 @@ const normaliseAction = (action) => action.split(/\s+/).filter(Boolean).join(" "
 
 const SERIAL_KEY = "cutting_priority"
 
-/** Sheet columns: Serial No (the cutting priority), Lot, PPO, Style and Season locked (always first and frozen), the other Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status.
+/** Sheet columns: Serial No (the cutting priority) locked (always first and frozen), the Lot facts, the cutting allocation, then Planned / Rescheduled / Actual / Diff per action in `steps` order (Finishing GRN Qty before Ironing and Packing, Dispatched Qty before Dispatch), then Status (the delivery plan stage) and T&A Status.
  * A `pendingQty` tab shows the not yet dispatched qty as Pending Qty. */
 export function getSheetColumns(steps, tab = {}) {
 	const stepColumns = steps.flatMap(({ action }, index) => {

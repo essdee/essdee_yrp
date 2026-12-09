@@ -148,26 +148,29 @@ test("hover card lists dates as DD-MM-YYYY", () => {
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], is_cutting_completed: true }).lines.map((line) => [line.label, line.value])).Quantity, "6,000 · Cutting qty (cutting completed)")
 })
 
-test("the finishing grid freezes chosen columns first, keeps the drag handle out of the column chooser", async () => {
+test("the finishing grid freezes only # by default and chosen columns first, keeps the drag handle out of the column chooser", async () => {
 	const { arrangedAllocationColumns, CHOOSABLE_COLUMNS, FINISHING_LAYOUT_KEY } = await import("../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js")
-	const { emptySheetLayout, setFrozen } = await import("../src/departments/planning/time-and-action/sheet/sheetLayout.js")
+	const { emptySheetLayout, moveColumn, setFrozen } = await import("../src/departments/planning/time-and-action/sheet/sheetLayout.js")
 	assert.equal(FINISHING_LAYOUT_KEY, "WebFinishingAllocation")
 	assert.ok(!CHOOSABLE_COLUMNS.some((column) => column.key === "handle"))
-	const locked = [["handle", true], ["idx", true], ["lot", true], ["style", true]]
+	assert.deepEqual(CHOOSABLE_COLUMNS.filter((column) => column.locked).map((column) => column.key), ["idx"])
 	const defaults = arrangedAllocationColumns(emptySheetLayout())
-	assert.deepEqual(defaults.slice(0, 5).map((column) => [column.key, column.frozen]), [...locked, ["mrp_status", false]])
-	assert.equal(defaults[3].lastFrozen, true)
+	assert.deepEqual(defaults.slice(0, 5).map((column) => [column.key, column.frozen]), [["handle", true], ["idx", true], ["lot", false], ["style", false], ["mrp_status", false]])
+	assert.equal(defaults[1].lastFrozen, true)
 	assert.deepEqual(defaults.map((column) => column.key), ALLOCATION_COLUMNS.map((column) => column.key))
-	const saved = { ...setFrozen(setFrozen(emptySheetLayout(), "lot", false), "status", true), order: ["status", "style", "lot", "idx"], visibility: { lot: false, style: false } }
+	const saved = { ...setFrozen(setFrozen(setFrozen(emptySheetLayout(), "idx", false), "lot", true), "status", true), order: ["status", "style", "lot", "idx"], visibility: { idx: false, style: false } }
 	const arranged = arrangedAllocationColumns(saved)
-	assert.deepEqual(arranged.slice(0, 6).map((column) => [column.key, column.frozen]), [...locked, ["status", true], ["mrp_status", false]])
-	assert.equal(arranged[4].lastFrozen, true)
+	assert.deepEqual(arranged.slice(0, 5).map((column) => [column.key, column.frozen]), [["handle", true], ["idx", true], ["status", true], ["lot", true], ["mrp_status", false]])
+	assert.ok(!arranged.some((column) => column.key === "style"))
+	assert.equal(arranged[3].lastFrozen, true)
+	assert.deepEqual(moveColumn(CHOOSABLE_COLUMNS, emptySheetLayout(), "idx", "status").order, [])
+	assert.equal(moveColumn(CHOOSABLE_COLUMNS, emptySheetLayout(), "style", "lot").order.slice(0, 3).join(), "idx,style,lot")
 })
 
 test("Finishing Allocation widths come from the saved layout, frozen offsets follow them, and the header word floor holds", async () => {
 	const { arrangedAllocationColumns } = await import("../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js")
 	const { emptySheetLayout, frozenOffsets, headerMinWidth, setFrozen, setWidth } = await import("../src/departments/planning/time-and-action/sheet/sheetLayout.js")
-	const layout = setWidth(setWidth(setFrozen(emptySheetLayout(), "status", true), "lot", 220), "frozen_dispatch_date", 10)
+	const layout = setWidth(setWidth(setFrozen(setFrozen(setFrozen(emptySheetLayout(), "lot", true), "style", true), "status", true), "lot", 220), "frozen_dispatch_date", 10)
 	const arranged = arrangedAllocationColumns(layout)
 	const byKey = Object.fromEntries(arranged.map((column) => [column.key, column]))
 	assert.equal(byKey.lot.width, 220)
