@@ -169,7 +169,7 @@ def merge_lot_rows(doc, lot, keep_first=True):
 
 
 def schedule_allocation(doc, facts=None) -> list[dict]:
-	"""Every row's planned qty and dates from live Lot facts; End and Rev Dispatch are the Lot's T&A packing and Dispatch dates."""
+	"""Every row's planned qty and dates from live Lot facts; End is Start + qty / target, Rev Dispatch the Lot's T&A Dispatch date."""
 	facts = get_row_facts(doc.rows) if facts is None else facts
 	quantities, excess = get_planned_quantities(doc, facts)
 	calendar = get_calendar(doc)
@@ -197,7 +197,7 @@ def schedule_allocation(doc, facts=None) -> list[dict]:
 				"planned_qty": quantity,
 				"duration": result.duration,
 				"start_date": result.start_date,
-				"end_date": dates.get("end_date") or result.end_date,
+				"end_date": result.end_date,
 				"revised_dispatch_date": revised,
 				"slip": get_slip(revised, row.frozen_dispatch_date, calendar),
 				"split_excess": get_row_key(row) in excess,

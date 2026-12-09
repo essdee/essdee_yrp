@@ -27,7 +27,7 @@ def stored_dates(doc) -> list:
 
 
 class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
-	"""The T&A owns the packing and Dispatch dates; the allocation End and Rev Dispatch show them."""
+	"""The T&A owns the Dispatch date, shown as Rev Dispatch; the allocation End is its own Start + qty / target."""
 
 	def setUp(self):
 		use_company_holidays([])
@@ -46,7 +46,7 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 	def modified(self):
 		return str(frappe.db.get_value(TIME_AND_ACTION, self.time_and_action, "modified"))
 
-	def test_sewing_actual_reschedules_packing_and_dispatch_over_an_earlier_allocation_end(self):
+	def test_sewing_actual_moves_rev_dispatch_and_keeps_the_calculated_end(self):
 		doc = self.allocation("2026-11-26")
 		update_actual_dates(
 			self.time_and_action,
@@ -55,25 +55,25 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 		)
 		dates = get_dates(self.time_and_action)
 		self.assertEqual((dates[PACK], dates["DISPATCH"]), ("2026-12-02", "2026-12-03"))
-		self.assertEqual(stored_dates(doc)[0], ("2026-12-02", "2026-12-03"))
+		self.assertEqual(stored_dates(doc)[0], ("2026-11-28", "2026-12-03"))
 		view = web.get_allocation(doc.name)["rows"]
 		self.assertEqual(
 			(str(view[0]["end_date"]), str(view[0]["revised_dispatch_date"])), stored_dates(doc)[0]
 		)
 
-	def test_allocation_save_and_reorder_keep_the_time_and_action_and_show_its_dates(self):
+	def test_allocation_save_and_reorder_keep_the_time_and_action_and_chain_calculated_ends(self):
 		modified = self.modified()
 		doc = self.allocation()
 		self.assertEqual(get_dates(self.time_and_action), LEAD_TIME_DATES)
-		self.assertEqual(stored_dates(doc), [("2026-11-06", "2026-11-07"), ("2026-12-04", "None")])
+		self.assertEqual(stored_dates(doc), [("2026-12-03", "2026-11-07"), ("2026-12-04", "None")])
 		result = web.save_allocation(doc.name, str(doc.modified), rows=list(reversed(payload_rows(doc))))
 		self.assertEqual(get_dates(self.time_and_action), LEAD_TIME_DATES)
 		self.assertEqual(self.modified(), modified)
 		self.assertEqual(
 			[(row["lot"], str(row["end_date"]), str(row["revised_dispatch_date"])) for row in result["rows"]],
-			[(self.other, "2026-12-01", "None"), (self.lot, "2026-11-06", "2026-11-07")],
+			[(self.other, "2026-12-01", "None"), (self.lot, "2026-12-03", "2026-11-07")],
 		)
-		self.assertEqual(stored_dates(doc), [("2026-12-01", "None"), ("2026-11-06", "2026-11-07")])
+		self.assertEqual(stored_dates(doc), [("2026-12-01", "None"), ("2026-12-03", "2026-11-07")])
 
 	def test_freeze_copies_the_time_and_action_dispatch_and_slip_follows(self):
 		doc = self.allocation()
@@ -88,14 +88,14 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 		)
 		self.assertEqual(web.get_allocation(doc.name)["rows"][0]["slip"], 2)
 
-	def test_production_order_row_shows_its_time_and_action_dates(self):
+	def test_production_order_row_shows_its_time_and_action_dispatch(self):
 		order = submitted_production_order()
 		create_time_and_action("YRP Production Order", order, self.master.name, "2026-11-02")
 		doc = make_allocation(UNITS[0], "2026-12-01", [{"production_order": order, "target": 12000}])
-		self.assertEqual(stored_dates(doc), [("2026-11-06", "2026-11-07")])
+		self.assertEqual(stored_dates(doc), [("2026-12-06", "2026-11-07")])
 		row = web.get_allocation(doc.name)["rows"][0]
 		self.assertEqual(
-			(str(row["end_date"]), str(row["revised_dispatch_date"])), ("2026-11-06", "2026-11-07")
+			(str(row["end_date"]), str(row["revised_dispatch_date"])), ("2026-12-06", "2026-11-07")
 		)
 
 	def test_time_and_action_save_keeps_a_typed_start(self):
@@ -110,4 +110,4 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 		)
 		row = frappe.get_doc(doc.doctype, doc.name).rows[0]
 		self.assertEqual((str(row.start_date), row.is_start_auto), ("2026-11-20", 0))
-		self.assertEqual(stored_dates(doc)[0], ("2026-12-02", "2026-12-03"))
+		self.assertEqual(stored_dates(doc)[0], ("2026-11-22", "2026-12-03"))
