@@ -13,7 +13,11 @@
 	<span v-else-if="column.key === 'mrp_status'" class="fa-chip" :class="`fa-chip--${mrpTone(row.mrp_status)}`">{{ row.mrp_status }}</span>
 	<template v-else-if="column.key === 'work_order'"><DocumentLink v-if="row.work_order" doctype="YRP Work Order" :name="row.work_order" /><span v-else class="fa-muted">Not raised</span></template>
 	<span v-else-if="column.key === 'lot_qty'" :class="{ 'is-excess': row.split_excess }">{{ formatQty(row.lot_qty) }}</span>
-	<DateField v-else-if="column.key === 'start_date' && canWrite && !row.is_done" class="fa-start" :class="{ 'is-typed': row.is_start_auto === false }" :model-value="row.start_date || ''" :aria-label="`Start of ${rowName(row)}`" :show-button-bar="false" @update:model-value="typedStart" />
+	<span v-else-if="column.key === 'start_date'" class="fa-start-cell">
+		<DateField v-if="canWrite && !row.is_done" class="fa-start" :model-value="row.start_date || ''" :aria-label="`Start of ${rowName(row)}`" :show-button-bar="false" @update:model-value="typedStart" />
+		<template v-else>{{ formatDisplayDate(row.start_date) }}</template>
+		<span v-if="row.is_start_auto === false" class="fa-typed-dot" aria-hidden="true" />
+	</span>
 	<input
 		v-else-if="column.editable"
 		:value="row[column.key]"
@@ -42,7 +46,7 @@ import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
 import { formatDuration, formatQty, isSplitRow, mrpTone, rowName, slipText, slipTone, statusTone } from "./finishingAllocation.js"
 
-/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); an open row's typed Start stays on the row (`edited`; cleared goes back to auto), except the first open row's, which is the unit's first start date (`start-date`); a split Lot's row offers Merge back (`merge`); every row offers Delete (`delete`). */
+/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); an open row's typed Start stays on the row and shows a blue dot (`edited`; cleared goes back to auto), except the first open row's, which is the unit's first start date (`start-date`); a split Lot's row offers Merge back (`merge`); every row offers Delete (`delete`). */
 const props = defineProps({
 	column: { type: Object, required: true },
 	row: { type: Object, required: true },
@@ -69,7 +73,8 @@ function edited(raw) {
 <style scoped>
 .is-excess { color: var(--erp-danger); font-weight: 600; }
 .fa-start :deep(.p-datepicker-input) { height: 26px; padding: 2px 6px; font: inherit; }
-.fa-start.is-typed :deep(.p-datepicker-input) { font-weight: 600; }
+.fa-start-cell { display: flex; align-items: center; gap: 4px; }
+.fa-typed-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--erp-info); }
 .fa-muted { color: var(--erp-text-muted); }
 .fa-lot { display: flex; min-width: 0; overflow: hidden; align-items: center; gap: 4px; }
 .fa-tag { padding: 0 6px; border-radius: var(--erp-pill-radius); background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-size: 11px; line-height: 17px; }

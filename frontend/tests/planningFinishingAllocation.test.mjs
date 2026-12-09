@@ -188,11 +188,18 @@ test("every open row's Start is typed; the first open row's sets the unit start;
 	assert.equal(startDateRow(rows).name, "b")
 	assert.equal(startDateRow([]), null)
 	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
-	assert.ok(cell.includes("column.key === 'start_date' && canWrite && !row.is_done"))
+	assert.ok(cell.includes("column.key === 'start_date'") && cell.includes("v-if=\"canWrite && !row.is_done\""))
 	assert.ok(cell.includes("props.row.is_start_auto = props.isStartRow || !value"))
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
 	assert.ok(!tab.includes("First start date") && !table.includes("First start date"))
+})
+
+test("a typed Start shows a blue dot; an auto Start does not", () => {
+	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
+	assert.ok(cell.includes('<span v-if="row.is_start_auto === false" class="fa-typed-dot"'))
+	assert.match(cell, /\.fa-typed-dot \{[^}]*background: var\(--erp-info\)/)
+	assert.ok(!cell.includes("is-typed"))
 })
 
 test("split and balance rows offer Merge back; a plain row does not", () => {
