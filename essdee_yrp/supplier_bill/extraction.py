@@ -65,9 +65,7 @@ def read_bill_content(content: bytes, file_name: str) -> dict:
 		{"role": "system", "content": instructions["prompt"]},
 		{"role": "user", "content": [{"type": "text", "text": "Read this supplier bill."}, *pages]},
 	]
-	reply = call_model(
-		instructions["ai_model"], messages, json_mode=True, purpose="Supplier Bill GRN Extraction"
-	)
+	reply = call_model(instructions["ai_model"], messages, json_mode=True, purpose="extract")
 	data = reply.get("data")
 	if not isinstance(data, dict):
 		frappe.throw(_("The AI model did not return the bill details."))

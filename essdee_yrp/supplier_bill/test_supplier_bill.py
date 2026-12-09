@@ -100,6 +100,8 @@ class TestBillPages(IntegrationTestCase):
 		self.assertEqual(result["grn_numbers"], ["YRP-GRN-2026-1"])
 		self.assertEqual(result["supplier_gstin"], "33ABC")
 		self.assertEqual(call.call_args.args[0], "Gemini 3.1 Lite")
+		purposes = frappe.get_meta("I2A LLM Call").get_field("purpose").options.split("\n")
+		self.assertIn(call.call_args.kwargs["purpose"], purposes)
 
 
 class TestSupplierBillGrns(IntegrationTestCase):
