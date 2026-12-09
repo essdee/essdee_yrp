@@ -48,6 +48,7 @@
   "enable_grn_document_no_unique_restriction",
   "fiscal_year_start_date",
   "fiscal_year_end_date",
+  "supplier_bill_i2a_action",
   "work_order_tab",
   "work_order_section",
   "allow_excess_grn",
@@ -56,7 +57,6 @@
   "production_order_action_roles",
   "production_order_quantity_approver_role",
   "accounts_user_role",
-  "supplier_bill_i2a_action",
   "grn_cancellation_in_days",
   "dc_grn_letter_head",
   "time_and_action_tracking_order_report_days",
@@ -397,6 +397,13 @@
    "mandatory_depends_on": "eval: doc.enable_vendor_bill_no_unique_restriction || doc.enable_grn_document_no_unique_restriction"
   },
   {
+   "description": "I2A Action that reads GRN numbers and the supplier from an uploaded supplier bill on Bill Tracking.",
+   "fieldname": "supplier_bill_i2a_action",
+   "fieldtype": "Link",
+   "label": "Supplier Bill I2A Action",
+   "options": "I2A Action"
+  },
+  {
    "fieldname": "senior_merch_role",
    "fieldtype": "Link",
    "label": "Senior Merch Role",
@@ -542,13 +549,6 @@
    "options": "Role"
   },
   {
-   "description": "I2A Action that reads GRN numbers and the supplier from an uploaded supplier bill on Bill Tracking.",
-   "fieldname": "supplier_bill_i2a_action",
-   "fieldtype": "Link",
-   "label": "Supplier Bill I2A Action",
-   "options": "I2A Action"
-  },
-  {
    "default": "0.01",
    "description": "Minimum allowed piece weight in kg for Cutting LaySheet validation",
    "fieldname": "piece_weight_min",
@@ -686,7 +686,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 15:00:00.000000",
+ "modified": "2026-12-09 17:20:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",
