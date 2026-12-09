@@ -35,12 +35,23 @@ test("the popup says when there are no scans", async () => {
 	assert.match(textOf(root), /No scanned documents for this bill yet/)
 })
 
-test("Add New opens the scanner's new scan page for the bill", async () => {
-	const visited = []
-	globalThis.window = { location: { assign: (url) => visited.push(url) } }
+test("Add New opens the scanner's new scan page for the bill in a new tab", async () => {
+	const opened = []
+	globalThis.window = { open: (...args) => opened.push(args) }
 	const root = await mountDialog({ getBillTrackingScans: async () => [] }, { docname: "BT-00004" })
 	findNodes(root, (node) => node.type === "button" && node.props?.label === "Add New")[0].props.onClick()
-	assert.deepEqual(visited, ["/app/document-scanner/YRP%20Bill%20Tracking/BT-00004/new"])
+	assert.deepEqual(opened, [["/app/document-scanner/YRP%20Bill%20Tracking/BT-00004/new", "_blank", "noopener"]])
+})
+
+test("the open popup reloads the scans when the user returns to the tab", async () => {
+	const listeners = {}
+	globalThis.document = { visibilityState: "visible", addEventListener: (event, handler) => { listeners[event] = handler }, removeEventListener: () => {} }
+	const replies = [[], [{ name: "DOC_SCAN-9", scanner_layout: "Supplier Bill", pages: 1, creation: "x" }]]
+	const root = await mountDialog({ getBillTrackingScans: async () => replies.shift() })
+	listeners.visibilitychange()
+	await tick()
+	delete globalThis.document
+	assert.match(textOf(root), /DOC_SCAN-9/)
 })
 
 test("the popup does not load scans while closed", async () => {

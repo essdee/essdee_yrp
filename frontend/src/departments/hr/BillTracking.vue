@@ -467,10 +467,18 @@ watch(currentName, () => {
 	load(false)
 }, { immediate: true })
 
+/** Coming back from the scanner tab picks up a scan that became the Supplier Bill. */
+function refreshOnReturn() {
+	if (globalThis.document?.visibilityState === "visible" && !acting.value && workspace.value.record?.name) load(true)
+}
+
+globalThis.document?.addEventListener("visibilitychange", refreshOnReturn)
+
 onBeforeUnmount(() => {
 	isAlive = false
 	loadSequence += 1
 	actionSequence += 1
+	globalThis.document?.removeEventListener("visibilitychange", refreshOnReturn)
 })
 </script>
 

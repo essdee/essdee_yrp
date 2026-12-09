@@ -30,7 +30,7 @@
 <script setup>
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
-import { ref, watch } from "vue"
+import { onBeforeUnmount, ref, watch } from "vue"
 
 import { getBillTrackingScans } from "../../../api/hr.js"
 import { formatDisplayDatetime } from "../../../utils/dateFormat.js"
@@ -49,7 +49,7 @@ function scanPdfUrl(scan) {
 }
 
 function addNew() {
-	window.location.assign(`/app/document-scanner/${encodeURIComponent("YRP Bill Tracking")}/${encodeURIComponent(props.docname)}/new`)
+	window.open(`/app/document-scanner/${encodeURIComponent("YRP Bill Tracking")}/${encodeURIComponent(props.docname)}/new`, "_blank", "noopener")
 }
 
 async function loadScans() {
@@ -64,7 +64,13 @@ async function loadScans() {
 	}
 }
 
+function refreshOnReturn() {
+	if (props.visible && props.docname && globalThis.document?.visibilityState === "visible") loadScans()
+}
+
 watch(() => props.visible, (visible) => { if (visible && props.docname) loadScans() }, { immediate: true })
+globalThis.document?.addEventListener("visibilitychange", refreshOnReturn)
+onBeforeUnmount(() => globalThis.document?.removeEventListener("visibilitychange", refreshOnReturn))
 </script>
 
 <style scoped>

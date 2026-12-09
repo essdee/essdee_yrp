@@ -68,3 +68,15 @@ test("View Scanned Documents in the header opens the scans popup for the bill", 
 	await Vue.nextTick()
 	assert.equal(dialog().props.visible, true)
 })
+
+test("returning to the tab reloads the bill so a new scan shows on the card", async () => {
+	const listeners = {}
+	globalThis.document = { visibilityState: "visible", addEventListener: (event, handler) => { listeners[event] = handler }, removeEventListener: () => {} }
+	let loads = 0
+	await mountBill({}, { getBillTrackingWorkspace: async () => { loads += 1; return { record: { name: "BT-1" }, permissions: {}, capabilities: {} } } })
+	const before = loads
+	listeners.visibilitychange()
+	await tick()
+	delete globalThis.document
+	assert.equal(loads, before + 1)
+})
