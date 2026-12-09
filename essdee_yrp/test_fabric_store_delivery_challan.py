@@ -665,6 +665,47 @@ class TestFabricStoreDeliveryChallan(TestCase):
 		self.assertNotIn("forged_dimension", doc)
 		doc.save.assert_called_once_with()
 
+	def test_material_request_time_is_an_optional_blank_time_after_from_warehouse(self):
+		meta = frappe.get_meta("YRP Delivery Challan")
+		field = meta.get_field("sd_yrp_material_request_time")
+		self.assertEqual((field.fieldtype, field.label), ("Time", "Material Request Time"))
+		self.assertFalse(field.reqd)
+		self.assertFalse(field.default)
+		self.assertFalse(field.read_only)
+		fieldnames = [df.fieldname for df in meta.fields]
+		self.assertEqual(fieldnames.index("sd_yrp_material_request_time"), fieldnames.index("from_warehouse") + 1)
+		self.assertFalse(frappe.new_doc("YRP Delivery Challan").get("sd_yrp_material_request_time"))
+
+	def test_existing_save_persists_material_request_time(self):
+		doc = self.make_document()
+		with (
+			patch(
+				"essdee_yrp.fabric_store.documents.delivery_challan._get_delivery_challan",
+				return_value=doc,
+			),
+			patch("essdee_yrp.fabric_store.documents.delivery_challan._validate_and_sync_party_dependencies"),
+			patch(
+				"essdee_yrp.fabric_store.documents.delivery_challan.frappe.has_permission",
+				return_value=True,
+			),
+			patch(
+				"essdee_yrp.fabric_store.documents.delivery_challan.get_stock_dimensions_for_ui",
+				return_value=[],
+			),
+			patch(
+				"essdee_yrp.fabric_store.documents.delivery_challan.get_delivery_challan_workspace",
+				return_value={},
+			),
+		):
+			save_delivery_challan(
+				{"sd_yrp_material_request_time": "14:30:00"},
+				name=doc.name,
+				expected_modified=doc.modified,
+			)
+
+		self.assertEqual(doc.sd_yrp_material_request_time, "14:30:00")
+		doc.save.assert_called_once_with()
+
 	def test_submitted_save_updates_allow_on_submit_item_tables_only(self):
 		doc = self.make_document(docstatus=1)
 		original_get_field = doc.meta.get_field.side_effect
