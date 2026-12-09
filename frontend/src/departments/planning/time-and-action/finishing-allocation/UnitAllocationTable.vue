@@ -47,9 +47,9 @@
 							@mouseenter="column.key === 'lot' && card?.show($event.currentTarget, rowCard(row))"
 							@mouseleave="column.key === 'lot' && card?.scheduleHide()"
 						>
-							<span v-if="column.key === 'handle' && canWrite && !reorderBlocked" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${row.lot} to reorder`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
+							<span v-if="column.key === 'handle' && canWrite && !reorderBlocked" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${rowName(row)} to reorder`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
 							<span v-else-if="column.key === 'handle' && reorderBlocked" class="fa-handle__grip is-off" :aria-label="reorderBlocked"><i class="pi pi-bars" aria-hidden="true" /></span>
-							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" @merge="emit('merge', row)" @merge-hover="card?.show($event, mergeBackCard(row))" @merge-leave="card?.scheduleHide()" />
+							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" @merge="emit('merge', row)" @merge-hover="card?.show($event, mergeBackCard(row))" @merge-leave="card?.scheduleHide()" @delete="emit('delete', row)" />
 						</td>
 					</tr>
 					<tr v-if="!shownRows.length"><td :colspan="columns.length" class="fa-empty">{{ emptyText }}</td></tr>
@@ -74,7 +74,7 @@ import { useColumnView } from "../sheet/useColumnView.js"
 import AllocationCell from "./AllocationCell.vue"
 import AllocationHoverCard from "./AllocationHoverCard.vue"
 import {
-	ALLOCATION_COLUMNS, arrangedAllocationColumns, finishingAccessor, formatQty, isEditingInput, isFinishingCompleted, mergeBackCard, reorderBlockedText, rowCard, startDateRow, unitTotals, workOrderUnitWarning,
+	ALLOCATION_COLUMNS, arrangedAllocationColumns, finishingAccessor, formatQty, isEditingInput, isFinishingCompleted, mergeBackCard, reorderBlockedText, rowCard, rowName, startDateRow, unitTotals, workOrderUnitWarning,
 } from "./finishingAllocation.js"
 
 /** One unit's card: header with its actions (the first open row's Start is the unit's first start date), rows dragged by their handle to reorder (off while sorted, said in the header) or onto another unit; header menus sort and filter the rows. */
@@ -84,9 +84,9 @@ const props = defineProps({
 	drag: { type: Object, required: true },
 	layout: { type: Object, required: true },
 })
-const emit = defineEmits(["edited", "merge", "reorder", "move", "start-date", "freeze", "reload", "filters", "sorts", "resize"])
+const emit = defineEmits(["edited", "merge", "delete", "reorder", "move", "start-date", "freeze", "reload", "filters", "sorts", "resize"])
 const CELL_CLASSES = {
-	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", pending_qty: "is-number", duration: "is-number", handle: "fa-handle",
+	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", lot_qty: "is-number", duration: "is-number", handle: "fa-handle",
 	start_date: "fa-date", end_date: "fa-date", revised_dispatch_date: "fa-date fa-date--strong", frozen_dispatch_date: "fa-date",
 }
 const card = ref(null)

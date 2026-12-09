@@ -14,16 +14,19 @@
 		<div v-if="!collapsed" class="fa-unit__scroll" role="region" tabindex="0" aria-label="Rows of Unassigned">
 			<table class="fa-table">
 				<thead>
-					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Pending Qty</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
+					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Lot Qty</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
 				</thead>
 				<tbody>
-					<tr v-for="lot in lots" :key="lot.lot || lot.time_and_action">
-						<td><DocumentLink v-if="lot.lot" doctype="SD YRP Lot" :name="lot.lot" /><DocumentLink v-else doctype="YRP Production Order" :name="lot.ppo" /></td>
+					<tr v-for="lot in lots" :key="lot.time_and_action">
+						<td><DocumentLink v-if="lot.lot" doctype="SD YRP Lot" :name="lot.lot" /><DocumentLink v-else doctype="YRP Production Order" :name="lot.production_order" /></td>
 						<td class="fa-ellipsis">{{ lot.style }}</td>
-						<td class="is-number">{{ formatQty(lot.pending_qty) }}</td>
-						<td>{{ lot.fp_status || (lot.time_and_action ? "T&A In Progress" : "") }}</td>
+						<td class="is-number">{{ formatQty(lot.lot_qty) }}</td>
+						<td>{{ lot.fp_status || "T&A In Progress" }}</td>
 						<td class="fa-unassigned__unit">
-							<Select v-if="canWrite && lot.lot" :model-value="null" :options="units" option-label="label" option-value="value" placeholder="Select unit" size="small" :loading="busy === lot.lot" :disabled="Boolean(busy)" :aria-label="`Unit of ${lot.lot}`" fluid @update:model-value="emit('assign', lot.lot, $event)" />
+							<div v-if="canWrite" class="fa-unassigned__actions">
+								<Select :model-value="null" :options="units" option-label="label" option-value="value" placeholder="Select unit" size="small" :loading="busy === lot.time_and_action" :disabled="Boolean(busy)" :aria-label="`Unit of ${rowName(lot)}`" fluid @update:model-value="emit('assign', lot, $event)" />
+								<Button label="Delete" icon="pi pi-trash" size="small" severity="danger" text :disabled="Boolean(busy)" :aria-label="`Delete ${rowName(lot)}`" @click="emit('delete', lot)" />
+							</div>
 						</td>
 					</tr>
 				</tbody>
@@ -33,13 +36,14 @@
 </template>
 
 <script setup>
+import Button from "primevue/button"
 import Select from "primevue/select"
 import { computed, ref } from "vue"
 
 import DocumentLink from "../../../../components/common/DocumentLink.vue"
-import { formatQty } from "./finishingAllocation.js"
+import { formatQty, rowName } from "./finishingAllocation.js"
 
-/** Open Lots on no unit (no planned finishing supplier or packing Work Order unit) and Production Order T&As with no Lot yet; picking a unit appends the Lot there. */
+/** Machine and Manual tab T&As (Lots, and Production Orders with no Lot yet) on no unit; picking a unit appends the row there, Delete removes it for good. */
 const props = defineProps({
 	lots: { type: Array, required: true },
 	units: { type: Array, required: true },
@@ -47,9 +51,9 @@ const props = defineProps({
 	busy: { type: String, default: "" },
 	error: { type: String, default: "" },
 })
-const emit = defineEmits(["assign"])
+const emit = defineEmits(["assign", "delete"])
 const collapsed = ref(false)
-const pieces = computed(() => props.lots.reduce((total, lot) => total + (Number(lot.pending_qty) || 0), 0))
+const pieces = computed(() => props.lots.reduce((total, lot) => total + (Number(lot.lot_qty) || 0), 0))
 </script>
 
 <style scoped>
@@ -66,5 +70,6 @@ th, td { padding: 5px 8px; border-bottom: 1px solid var(--erp-border-subtle); wh
 thead th { position: sticky; top: 0; z-index: 1; background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-weight: 600; }
 .is-number { text-align: right; font-variant-numeric: tabular-nums; }
 .fa-ellipsis { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.fa-unassigned__unit { width: 240px; padding: 2px 8px; }
+.fa-unassigned__unit { width: 320px; padding: 2px 8px; }
+.fa-unassigned__actions { display: flex; align-items: center; gap: var(--erp-space-2); }
 </style>

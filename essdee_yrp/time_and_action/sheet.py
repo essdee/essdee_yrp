@@ -240,12 +240,30 @@ def merge_step_order(sequences) -> list[str]:
 	return order
 
 
-def get_sheet_tab_rows(lots=None) -> list:
+def get_completed_time_and_actions(names) -> set[str]:
+	"""T&As whose last action (by idx) has an actual date, as `is_last_action_done` reads a sheet row."""
+	last_actuals = {}
+	for detail in frappe.get_all(
+		DETAIL,
+		filters={
+			"parenttype": TIME_AND_ACTION,
+			"parentfield": "details",
+			"parent": ["in", list(names) or [""]],
+		},
+		fields=["parent", "actual_date"],
+		order_by="parent asc, idx asc",
+	):
+		last_actuals[detail.parent] = detail.actual_date
+	return {name for name, actual in last_actuals.items() if actual}
+
+
+def get_sheet_tab_rows(against_ids=None) -> list:
 	"""In Progress T&As as the Machine and Manual tabs take them (Machine also takes a T&A with no Cutting Type), with their
-	pending qty; `is_pending` is False once fully dispatched. `lots` narrows to those Lots' T&As."""
+	pending qty; `is_pending`: on the tab with Show completed off (not fully dispatched, last action not done).
+	`against_ids` narrows to those Lots' and Production Orders' T&As."""
 	filters = {"status": OPEN_STATUS}
-	if lots is not None:
-		filters.update(against=LOT, against_id=["in", list(lots) or [""]])
+	if against_ids is not None:
+		filters["against_id"] = ["in", list(against_ids) or [""]]
 	rows = frappe.get_all(
 		TIME_AND_ACTION,
 		filters=filters,
@@ -253,6 +271,7 @@ def get_sheet_tab_rows(lots=None) -> list:
 		order_by="name asc",
 	)
 	dispatched = LotProgress(row.against_id for row in rows if row.against == LOT).dispatched_pieces
+	completed = get_completed_time_and_actions(row.name for row in rows)
 	tab_rows = []
 	for row in rows:
 		tab = row.cutting_type or SHEET_TABS[0]
@@ -269,14 +288,14 @@ def get_sheet_tab_rows(lots=None) -> list:
 				ppo=None if is_lot else row.against_id,
 				item=row.item,
 				pending_qty=pending_qty,
-				is_pending=not (dispatched_qty > 0 and pending_qty <= 0),
+				is_pending=not (dispatched_qty > 0 and pending_qty <= 0) and row.name not in completed,
 			)
 		)
 	return tab_rows
 
 
 def get_pending_counts(tab_rows) -> dict[str, int]:
-	"""{tab: T&As not fully dispatched}, the Machine and Manual tab counts."""
+	"""{tab: pending T&As}, the Machine and Manual tab badges."""
 	counts = dict.fromkeys(SHEET_TABS, 0)
 	for row in tab_rows:
 		counts[row.tab] += row.is_pending

@@ -4,7 +4,7 @@
 			<TabList><Tab v-for="item in CUTTING_SHEET_TABS" :key="item.value" :value="item.value">{{ item.label }} <span class="ta-page-tabs__count">{{ counts[item.value] }}</span></Tab><Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">{{ finishingPending }}</span></Tab><Tab value="leave-allocation">Leave Allocation</Tab></TabList>
 		</Tabs>
 		<KeepAlive>
-			<FinishingAllocationTab v-if="tab === 'finishing-allocation'" ref="activeTab" />
+			<FinishingAllocationTab v-if="tab === 'finishing-allocation'" ref="activeTab" @counts="finishingPending = pendingTotal($event)" />
 			<LeaveAllocationTab v-else-if="tab === 'leave-allocation'" ref="activeTab" />
 		</KeepAlive>
 		<div v-if="sheetTab" class="ta-sheet-page">
@@ -108,7 +108,7 @@ async function setTab(value) {
 let sequence = 0
 let searchTimer = null
 
-/** The Finishing Allocation page's Total, shown on its tab without opening it. */
+/** The Finishing Allocation page's Total (pending and not deleted), shown on its tab without opening it. */
 async function loadFinishingPending() {
 	finishingPending.value = pendingTotal(await getPendingTabCounts())
 }

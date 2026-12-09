@@ -3,23 +3,24 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 
 import {
-	ALLOCATION_COLUMNS, clearedSplitRow, isEditingInput, isFinishingCompleted, isSplitRow, mergeBackCard, mrpTone, moveRow, pendingCountsText, pendingTotal, reorderBlockedText, rowCard, rowPayload, slipText, slipTone, statusTone, unitTotals, workOrderUnitWarning,
+	ALLOCATION_COLUMNS, clearedSplitRow, isEditingInput, isFinishingCompleted, isSplitRow, mergeBackCard, mrpTone, moveRow, pendingCountsText, pendingTotal, reorderBlockedText, rowCard, rowName, rowPayload, slipText, slipTone, statusTone, unitTotals, workOrderUnitWarning,
 } from "../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js"
 
 const rows = [
-	{ name: "a", lot: "L1", target: 12000, planned_qty: 24000, pending_qty: 0, is_done: true, end_date: "2026-10-01", status: "Dispatched" },
-	{ name: "b", lot: "L2", target: 12000, planned_qty: 6000, pending_qty: 3500, is_pending: true, end_date: "2026-12-01", status: "In sewing" },
-	{ name: "c", lot: "L3", target: 6000, quantity: 3000, planned_qty: 3000, pending_qty: 3000, is_pending: true, end_date: "2026-12-03", status: "No T&A" },
+	{ name: "a", lot: "L1", target: 12000, planned_qty: 24000, lot_qty: 24000, is_done: true, end_date: "2026-10-01", status: "Dispatched" },
+	{ name: "b", lot: "L2", target: 12000, planned_qty: 6000, lot_qty: 6000, is_pending: true, end_date: "2026-12-01", status: "In sewing" },
+	{ name: "c", lot: "L3", target: 6000, quantity: 3000, planned_qty: 3000, lot_qty: 6000, is_pending: true, end_date: "2026-12-03", status: "No T&A" },
 ]
 
 test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, remarks, target, duration, dates, freeze, status", () => {
 	const keys = ALLOCATION_COLUMNS.map((column) => column.key)
 	assert.deepEqual(keys, [
-		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "pending_qty", "quantity", "remarks",
+		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "lot_qty", "quantity", "remarks",
 		"target", "duration", "start_date", "end_date", "revised_dispatch_date", "frozen_dispatch_date", "status",
 	])
 	assert.deepEqual(ALLOCATION_COLUMNS.filter((column) => column.editable).map((column) => column.key), ["accessory_details", "quantity", "remarks", "target"])
-	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "pending_qty").label, "Pending Qty")
+	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "lot_qty").label, "Lot Qty")
+	assert.equal(ALLOCATION_COLUMNS.some((column) => column.key === "pending_qty"), false)
 })
 
 test("a focused drag handle does not hold the row order; only a focused input does", () => {
@@ -40,22 +41,26 @@ test("only lots pending on the Machine or Manual tab are open; the rest wait beh
 	assert.deepEqual(rows.filter((row) => !isFinishingCompleted(row)).map((row) => row.name), ["b", "c"])
 	assert.equal(isFinishingCompleted({ is_done: true, is_pending: true }), false)
 	assert.equal(isFinishingCompleted({ is_open: true }), true)
-	assert.equal(isFinishingCompleted({ ppo: "PPO-1", is_pending: true }), false)
+	assert.equal(isFinishingCompleted({ production_order: "PPO-1", is_pending: true }), false)
 })
 
 test("the page shows the Machine and Manual tab counts and their total", () => {
-	assert.equal(pendingCountsText({ Machine: 85, Manual: 36 }), "Machine 85 · Manual 36 · Total 121")
+	assert.equal(pendingCountsText({ Machine: 32, Manual: 16 }), "Machine 32 · Manual 16 · Total 48")
 	assert.equal(pendingCountsText(null), "")
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	assert.ok(tab.includes("payload?.pending_counts") && tab.includes("pendingCountsText("))
 })
 
 test("the Finishing Allocation tab shows the page Total as a badge like Machine and Manual, without opening it", () => {
-	assert.equal(pendingTotal({ Machine: 85, Manual: 36 }), 121)
+	assert.equal(pendingTotal({ Machine: 32, Manual: 16 }), 48)
 	assert.equal(pendingTotal(null), 0)
 	const page = readFileSync(new URL("../src/departments/planning/time-and-action/sheet/TimeAndActionSheet.vue", import.meta.url), "utf8")
 	assert.ok(page.includes('<Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">{{ finishingPending }}</span></Tab>'))
 	assert.ok(page.includes("pendingTotal(await getPendingTabCounts())"))
+	assert.ok(page.includes(`@counts="finishingPending = pendingTotal($event)"`))
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	assert.ok(tab.includes('emit("counts", counts)'))
+	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 2)
 	assert.ok(page.includes('<Tab value="leave-allocation">Leave Allocation</Tab>'))
 })
 
@@ -67,13 +72,38 @@ test("dragging a row before another reorders the full list, hidden rows included
 
 test("payload sends only the editable fields in order", () => {
 	assert.deepEqual(rowPayload(rows.slice(1, 3)), [
-		{ name: "b", lot: "L2", quantity: null, target: 12000, accessory_details: "", remarks: "" },
-		{ name: "c", lot: "L3", quantity: 3000, target: 6000, accessory_details: "", remarks: "" },
+		{ name: "b", lot: "L2", production_order: null, quantity: null, target: 12000, accessory_details: "", remarks: "" },
+		{ name: "c", lot: "L3", production_order: null, quantity: 3000, target: 6000, accessory_details: "", remarks: "" },
+	])
+	assert.deepEqual(rowPayload([{ name: "p", production_order: "PPO-1", target: 5000 }]), [
+		{ name: "p", lot: null, production_order: "PPO-1", quantity: null, target: 5000, accessory_details: "", remarks: "" },
 	])
 })
 
-test("totals count pending rows, their pending pieces and the last end date", () => {
-	assert.deepEqual(unitTotals(rows), { open: 2, done: 1, pieces: 6500, lastEnd: "03-12-2026" })
+test("totals count pending rows, their pieces and the last end date", () => {
+	assert.deepEqual(unitTotals(rows), { open: 2, done: 1, pieces: 9000, lastEnd: "03-12-2026" })
+})
+
+test("a Production Order row is named by its Production Order", () => {
+	assert.equal(rowName({ lot: "L1" }), "L1")
+	assert.equal(rowName({ lot: null, production_order: "PPO-1" }), "PPO-1")
+	assert.equal(rowCard({ production_order: "PPO-1", planned_qty: 30100 }).title, "PPO-1")
+	assert.deepEqual(mergeBackCard({ production_order: "PPO-1" }).lines[0], { label: "Production Order", value: "PPO-1" })
+})
+
+test("every row offers Delete; Unassigned rows, Production Orders too, get a unit picker and Delete", () => {
+	const folder = new URL("../src/departments/planning/time-and-action/finishing-allocation/", import.meta.url)
+	const cell = readFileSync(new URL("AllocationCell.vue", folder), "utf8")
+	const unit = readFileSync(new URL("UnitAllocationTable.vue", folder), "utf8")
+	const tab = readFileSync(new URL("FinishingAllocationTab.vue", folder), "utf8")
+	const card = readFileSync(new URL("UnassignedLotsTable.vue", folder), "utf8")
+	assert.ok(cell.includes(`<button v-if="canWrite" type="button" class="fa-delete"`) && cell.includes("emit('delete')"))
+	assert.ok(unit.includes(`@delete="emit('delete', row)"`))
+	assert.ok(tab.includes(`@delete="(row) => deleteRow(unit, row)"`) && tab.includes("deleteAllocationRow(unit.allocation, row.name)"))
+	assert.ok(tab.includes(`@delete="deleteUnassignedRow"`) && tab.includes("deleteUnassigned(lot.time_and_action)"))
+	assert.ok(card.includes(`<Select :model-value="null"`) && !card.includes("canWrite && lot.lot"))
+	assert.ok(card.includes(`emit('assign', lot, $event)`) && card.includes(`emit('delete', lot)`))
+	assert.ok(tab.includes("{ lot: lot.lot, production_order: lot.production_order, target: lastTarget(unit) }"))
 })
 
 test("chip tones", () => {
@@ -236,7 +266,8 @@ test("open lots on no unit show in an Unassigned card where a unit is picked", (
 	assert.ok(tab.includes("payload?.unassigned"))
 	assert.ok(card.includes("Unassigned"))
 	assert.ok(card.includes("<Select"))
-	assert.ok(card.includes('doctype="YRP Production Order"') && card.includes("pending_qty") && card.includes("Pending Qty"))
+	assert.ok(card.includes('doctype="YRP Production Order"') && card.includes("lot.lot_qty") && card.includes("Lot Qty"))
+	assert.ok(!card.includes("pending_qty") && !card.includes("Pending Qty"))
 	assert.ok(tab.includes(":lots=\"shownUnassigned\""))
 })
 
