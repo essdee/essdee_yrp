@@ -12,7 +12,7 @@ export const ALLOCATION_COLUMNS = [
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },
-	{ key: "lot_qty", label: "Lot Qty", width: 100, numeric: true },
+	{ key: "lot_qty", label: "Quantity", width: 100, numeric: true },
 	{ key: "quantity", label: "Split Qty", width: 90, editable: true, type: "number" },
 	{ key: "remarks", label: "Update IH", width: 140, editable: true, type: "text" },
 	{ key: "target", label: "Target", width: 90, editable: true, type: "number" },

@@ -19,7 +19,7 @@ test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, rem
 		"target", "duration", "start_date", "end_date", "revised_dispatch_date", "frozen_dispatch_date", "status",
 	])
 	assert.deepEqual(ALLOCATION_COLUMNS.filter((column) => column.editable).map((column) => column.key), ["accessory_details", "quantity", "remarks", "target"])
-	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "lot_qty").label, "Lot Qty")
+	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "lot_qty").label, "Quantity")
 	assert.equal(ALLOCATION_COLUMNS.some((column) => column.key === "pending_qty"), false)
 })
 
@@ -266,7 +266,7 @@ test("open lots on no unit show in an Unassigned card where a unit is picked", (
 	assert.ok(tab.includes("payload?.unassigned"))
 	assert.ok(card.includes("Unassigned"))
 	assert.ok(card.includes("<Select"))
-	assert.ok(card.includes('doctype="YRP Production Order"') && card.includes("lot.lot_qty") && card.includes("Lot Qty"))
+	assert.ok(card.includes('doctype="YRP Production Order"') && card.includes("lot.lot_qty") && card.includes(">Quantity<") && !card.includes("Lot Qty"))
 	assert.ok(!card.includes("pending_qty") && !card.includes("Pending Qty"))
 	assert.ok(tab.includes(":lots=\"shownUnassigned\""))
 })

@@ -14,7 +14,7 @@
 		<div v-if="!collapsed" class="fa-unit__scroll" role="region" tabindex="0" aria-label="Rows of Unassigned">
 			<table class="fa-table">
 				<thead>
-					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Lot Qty</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
+					<tr><th scope="col">Lot</th><th scope="col">Style</th><th scope="col" class="is-number">Quantity</th><th scope="col">Status</th><th scope="col">Unit</th></tr>
 				</thead>
 				<tbody>
 					<tr v-for="lot in lots" :key="lot.time_and_action">
