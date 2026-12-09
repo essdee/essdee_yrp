@@ -89,6 +89,10 @@ export function removeSupplierBill(name) {
 	return callMethod("essdee_yrp.supplier_bill.grns.remove_supplier_bill", { bill_tracking: name })
 }
 
+export function getBillTrackingScans(name) {
+	return callMethod("essdee_yrp.supplier_bill.scans.get_bill_tracking_scans", { bill_tracking: name })
+}
+
 export function getSupplierBillReading(name) {
 	return callMethod("essdee_yrp.supplier_bill.reading.get_supplier_bill_reading", { bill_tracking: name })
 }

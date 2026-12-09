@@ -9,7 +9,7 @@ const duplicate = await import("../src/composables/useDuplicateAction.js")
 const tick = async () => { for (let index = 0; index < 4; index += 1) { await new Promise((done) => setImmediate(done)); await Vue.nextTick() } }
 const stub = (tag) => (props, { slots }) => Vue.h(tag, props, slots?.default?.())
 const helpers = new Proxy({}, { get: () => () => ({}) })
-const workspaceStub = (props, { slots }) => Vue.h("workspace", props, props.loading ? [] : [slots.fields?.()])
+const workspaceStub = (props, { slots }) => Vue.h("workspace", props, props.loading ? [] : [slots.header?.({ record: props.workspace.record, headingId: "h" }), slots.fields?.()])
 
 async function mountBill(capabilities, api = {}) {
 	const filename = resolve("frontend/src/departments/hr/BillTracking.vue")
@@ -31,6 +31,13 @@ async function mountBill(capabilities, api = {}) {
 	return findNodes(root, (node) => node.type === "supplierbillupload")[0]
 }
 
+async function mountBillRoot() {
+	const upload = await mountBill({})
+	let root = upload
+	while (root.parent) root = root.parent
+	return root
+}
+
 test("the supplier bill card shows the uploaded bill and saves a new upload on the bill", async () => {
 	const saved = []
 	const upload = await mountBill({ upload_supplier_bill: { allowed: true } }, { setSupplierBill: async (...args) => { saved.push(args) } })
@@ -50,4 +57,14 @@ test("removing the supplier bill calls the remove method for the bill", async ()
 	const upload = await mountBill({ upload_supplier_bill: { allowed: true } }, { removeSupplierBill: async (name) => { removed.push(name) } })
 	await upload.props.onRemoved()
 	assert.deepEqual(removed, ["BT-1"])
+})
+
+test("View Scanned Documents in the header opens the scans popup for the bill", async () => {
+	const root = await mountBillRoot()
+	const dialog = () => findNodes(root, (node) => node.type === "billtrackingscansdialog")[0]
+	assert.equal(dialog().props.visible, false)
+	assert.equal(dialog().props.docname, "BT-1")
+	findNodes(root, (node) => node.props?.label === "View Scanned Documents")[0].props.onClick()
+	await Vue.nextTick()
+	assert.equal(dialog().props.visible, true)
 })

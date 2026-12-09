@@ -93,8 +93,13 @@ def set_supplier_bill(bill_tracking: str, file_url: str | None = None) -> None:
 	"""Attach or replace the supplier bill, also on a submitted Bill Tracking, and read it in the background."""
 	bill = frappe.get_doc(BILL_TRACKING_DOCTYPE, bill_tracking)
 	bill.check_permission("write")
+	attach_supplier_bill(bill, file_url)
+
+
+def attach_supplier_bill(bill, file_url: str | None) -> None:
+	"""Set the supplier bill file and start reading it; callers check permission first."""
 	bill.set(SUPPLIER_BILL_FIELD, file_url or None)
-	bill.save()
+	bill.save(ignore_permissions=True)
 	if file_url:
 		start_reading(bill.name, file_url)
 	else:

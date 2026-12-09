@@ -25,6 +25,15 @@
 						<div class="bill-tracking-header__identity">
 							<h1 :id="headingId">Bill Tracking · <DocumentNameCopy :name="record.name" /></h1>
 							<DocumentStatusBadge :docstatus="record.docstatus" :label="record.form_status" />
+							<Button
+								class="bill-tracking-header__scans"
+								label="View Scanned Documents"
+								icon="pi pi-images"
+								severity="secondary"
+								size="small"
+								outlined
+								@click="scansVisible = true"
+							/>
 						</div>
 						<dl class="bill-tracking-header__facts">
 							<div><dt>Supplier</dt><dd :title="record.supplier || '—'"><DocumentLink doctype="Supplier" :name="record.supplier" :label="record.supplier || '—'" /></dd></div>
@@ -47,6 +56,7 @@
 							aria-label="Bill Tracking details"
 							id-prefix="bill-tracking-overview"
 						/>
+						<BillTrackingScansDialog v-model:visible="scansVisible" :docname="workspace.record?.name || ''" />
 						<SupplierBillUpload
 							:model-value="workspace.record?.sd_yrp_supplier_bill || ''"
 							:docname="workspace.record?.name || ''"
@@ -115,6 +125,7 @@
 import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
+import Button from "primevue/button"
 import { useRoute, useRouter } from "vue-router"
 
 import {
@@ -140,6 +151,7 @@ import { formatDisplayDate, formatDisplayDatetime } from "../../utils/dateFormat
 import FabricDocumentWorkspace from "../fabric-store/FabricDocumentWorkspace.vue"
 import BillTrackingAssignDialog from "./components/BillTrackingAssignDialog.vue"
 import BillTrackingCancelDialog from "./components/BillTrackingCancelDialog.vue"
+import BillTrackingScansDialog from "./components/BillTrackingScansDialog.vue"
 import SupplierBillUpload from "./components/SupplierBillUpload.vue"
 import { billTrackingActionItems } from "./hrViews.js"
 
@@ -178,6 +190,7 @@ const loadError = ref("")
 const actionError = ref("")
 const acting = ref("")
 const assignVisible = ref(false)
+const scansVisible = ref(false)
 const cancelVisible = ref(false)
 const confirmationVisible = ref(false)
 const pendingAction = ref("")
