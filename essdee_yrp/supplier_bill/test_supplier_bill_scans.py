@@ -4,7 +4,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from essdee_yrp.supplier_bill import reading, scans
-from essdee_yrp.supplier_bill.test_supplier_bill import _bill_tracking, _pdf_bytes
+from essdee_yrp.supplier_bill.test_supplier_bill import _bill_tracking, _jpeg_bytes, _pdf_bytes
 
 ENQUEUE = "frappe.enqueue"
 
@@ -22,6 +22,43 @@ def _scan(doctype, docname):
 	with patch(ENQUEUE):
 		doc.insert(ignore_permissions=True)
 	return doc
+
+
+def _page(scan):
+	detail = frappe.get_doc(
+		{
+			"doctype": "Scanned Document Detail",
+			"scanner_document": scan.name,
+			"page_no": 1,
+			"layout_type": "Single Page",
+			"page_type": "Front",
+			"title": "Supplier Bill",
+			"is_deleted": 0,
+		}
+	).insert(ignore_permissions=True, ignore_links=True)
+	file = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"{detail.name}.jpeg",
+			"content": _jpeg_bytes(),
+			"is_private": 1,
+			"attached_to_doctype": "Scanned Document Detail",
+			"attached_to_name": detail.name,
+			"attached_to_field": "attachment",
+		}
+	).insert(ignore_permissions=True)
+	detail.db_set("attachment", file.file_url)
+	return detail, file
+
+
+def _older(scan):
+	frappe.db.set_value(
+		"Scanned Document",
+		scan.name,
+		"creation",
+		frappe.utils.add_to_date(None, hours=-1),
+		update_modified=False,
+	)
 
 
 class TestBillTrackingScans(IntegrationTestCase):
@@ -95,3 +132,30 @@ class TestBillTrackingScans(IntegrationTestCase):
 		).insert(ignore_permissions=True, ignore_links=True)
 		rows = scans.get_bill_tracking_scans(self.bill.name)
 		self.assertEqual([(row.name, row.pages) for row in rows], [(scan.name, 1)])
+
+	def test_a_new_scan_deletes_the_bill_trackings_older_scans(self):
+		old = _scan("YRP Bill Tracking", self.bill.name)
+		old_page, old_file = _page(old)
+		_older(old)
+		other_bill = _bill_tracking(self.bill.supplier)
+		other = _scan("YRP Bill Tracking", other_bill.name)
+		_older(other)
+		elsewhere = _scan("Purchase Invoice", "PI-TEST-1")
+		_older(elsewhere)
+		new = _scan("YRP Bill Tracking", self.bill.name)
+		with patch.object(scans, "get_scan_pdf_content", return_value=_pdf_bytes(1)), patch(ENQUEUE):
+			scans.attach_scan_as_supplier_bill(new.name)
+		self.assertFalse(frappe.db.exists("Scanned Document", old.name))
+		self.assertFalse(frappe.db.exists("Scanned Document Detail", old_page.name))
+		self.assertFalse(frappe.db.exists("File", old_file.name))
+		for kept in (new, other, elsewhere):
+			self.assertTrue(frappe.db.exists("Scanned Document", kept.name), kept.name)
+
+	def test_older_scans_stay_when_the_scan_cannot_be_attached(self):
+		old = _scan("YRP Bill Tracking", self.bill.name)
+		_older(old)
+		new = _scan("YRP Bill Tracking", self.bill.name)
+		with patch.object(scans, "get_scan_pdf_content", side_effect=frappe.ValidationError("PDF failed")):
+			with self.assertRaises(frappe.ValidationError):
+				scans.attach_scan_as_supplier_bill(new.name)
+		self.assertTrue(frappe.db.exists("Scanned Document", old.name))

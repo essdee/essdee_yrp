@@ -6,6 +6,7 @@ from frappe_tools.utils import save_file_always_new
 from essdee_yrp.supplier_bill.grns import BILL_TRACKING_DOCTYPE, SUPPLIER_BILL_FIELD, attach_supplier_bill
 
 SCANNED_DOCUMENT_DOCTYPE = "Scanned Document"
+SCANNED_DOCUMENT_DETAIL_DOCTYPE = "Scanned Document Detail"
 # Same options as frappe_tools get_scan_pdf, so the Supplier Bill matches the scanner's Print PDF.
 SCAN_PDF_OPTIONS = {
 	"page-size": "A4",
@@ -46,7 +47,27 @@ def attach_scan_as_supplier_bill(scan: str) -> str:
 		df=SUPPLIER_BILL_FIELD,
 	)
 	attach_supplier_bill(frappe.get_doc(BILL_TRACKING_DOCTYPE, doc._docname), file_doc.file_url)
+	delete_older_scans(doc)
 	return file_doc.file_url
+
+
+def delete_older_scans(scan) -> None:
+	"""Keep one scan per Bill Tracking: delete its older scans the way the scanner does."""
+	for name in frappe.get_all(
+		SCANNED_DOCUMENT_DOCTYPE,
+		filters={
+			"_doctype": BILL_TRACKING_DOCTYPE,
+			"_docname": scan._docname,
+			"creation": ["<", scan.creation],
+		},
+		pluck="name",
+	):
+		details = frappe.get_all(
+			SCANNED_DOCUMENT_DETAIL_DOCTYPE, filters={"scanner_document": name}, pluck="name"
+		)
+		frappe.delete_doc(SCANNED_DOCUMENT_DOCTYPE, name, ignore_permissions=True)
+		for detail in details:
+			frappe.delete_doc(SCANNED_DOCUMENT_DETAIL_DOCTYPE, detail, ignore_permissions=True)
 
 
 @frappe.whitelist()
@@ -61,6 +82,6 @@ def get_bill_tracking_scans(bill_tracking: str) -> list[dict]:
 	)
 	for scan in scans:
 		scan.pages = frappe.db.count(
-			"Scanned Document Detail", {"scanner_document": scan.name, "is_deleted": 0}
+			SCANNED_DOCUMENT_DETAIL_DOCTYPE, {"scanner_document": scan.name, "is_deleted": 0}
 		)
 	return scans
