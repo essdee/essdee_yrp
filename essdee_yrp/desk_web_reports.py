@@ -95,8 +95,10 @@ def department_report_capabilities(department, allowed):
 		keys.append("purchase_order_itemwise")
 	if department in ("purchase", "fabric-store", "accessory-store", "accounts"):
 		keys.append("lot_consumption_report")
+	if department in ("purchase", "accounts"):
+		keys.append("purchase_audit_report")
 	if department == "accounts":
-		keys.extend(("purchase_audit_report", "fg_stock_with_lot"))
+		keys.append("fg_stock_with_lot")
 	reports = {
 		key: {"label": _(DESK_REPORTS[key][0]), "can_read": True, "can_report": True}
 		for key in keys if can_run_desk_report(DESK_REPORTS[key][1])
