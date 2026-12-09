@@ -2,8 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 
+import { hideCompleted } from "../src/departments/planning/time-and-action/sheet/sheetFilters.js"
 import {
-	CUTTING_SHEET_TABS, cuttingTabCounts, layoutFromLegacy, rowsOfTab, sheetLayoutKey, tabFromQuery,
+	CUTTING_SHEET_TABS, cuttingTabCounts, isCuttingRowCompleted, layoutFromLegacy, rowsOfTab, sheetLayoutKey, tabFromQuery,
 } from "../src/departments/planning/time-and-action/sheet/sheetTabs.js"
 
 const rows = [
@@ -32,10 +33,11 @@ test("tab badges count only pending T&As, the X of the sheet's X of Y with Show 
 	]
 	assert.deepEqual(cuttingTabCounts(pendingRows), { machine: 1, manual: 1 })
 	const view = readFileSync(new URL("../src/departments/planning/time-and-action/sheet/CuttingSheetView.vue", import.meta.url), "utf8")
-	assert.ok(view.includes("hideCompleted(props.rows, layout.value.showCompleted)"))
+	assert.ok(view.includes("hideCompleted(props.rows, layout.value.showCompleted, isCuttingRowCompleted)"))
+	assert.ok(view.includes("completedCount(props.rows, isCuttingRowCompleted)"))
 })
 
-test("Machine and Manual both leave out fully dispatched T&As", () => {
+test("every T&A of the tab is on the sheet; fully dispatched ones are completed, shown only with Show completed", () => {
 	const dispatchRows = [
 		{ name: "Open", cutting_type: "Manual", dispatched_qty: 20, pending_qty: 84 },
 		{ name: "Done", cutting_type: "Manual", dispatched_qty: 104, pending_qty: 0 },
@@ -44,8 +46,16 @@ test("Machine and Manual both leave out fully dispatched T&As", () => {
 		{ name: "Machine done", cutting_type: "Machine", dispatched_qty: 50, pending_qty: 0 },
 		{ name: "Untyped done", cutting_type: "", dispatched_qty: 50, pending_qty: 0 },
 	]
-	assert.deepEqual(rowsOfTab(dispatchRows, tab("manual")).map((row) => row.name), ["Open", "New"])
-	assert.deepEqual(rowsOfTab(dispatchRows, tab("machine")).map((row) => row.name), ["Machine open"])
+	assert.deepEqual(rowsOfTab(dispatchRows, tab("manual")).map((row) => row.name), ["Open", "Done", "New"])
+	assert.deepEqual(rowsOfTab(dispatchRows, tab("machine")).map((row) => row.name), ["Machine open", "Machine done", "Untyped done"])
+	assert.deepEqual(dispatchRows.filter(isCuttingRowCompleted).map((row) => row.name), ["Done", "Machine done", "Untyped done"])
+	assert.deepEqual(cuttingTabCounts(dispatchRows), { machine: 1, manual: 2 })
+})
+
+test("a fully dispatched T&A with its last action done (F0826-34) is listed with Show completed on", () => {
+	const manual = rowsOfTab([{ name: "TA-2026-00163", cutting_type: "Manual", is_completed: true, dispatched_qty: 12180, pending_qty: 0 }], tab("manual"))
+	assert.deepEqual(hideCompleted(manual, true, isCuttingRowCompleted).map((row) => row.name), ["TA-2026-00163"])
+	assert.deepEqual(hideCompleted(manual, false, isCuttingRowCompleted), [])
 })
 
 test("Machine and Manual both show the qty as Pending Qty", () => {
