@@ -185,7 +185,16 @@ def get_reports() -> list[WebReport]:
 
 
 def purchase_order_dependency_doctypes(filters=None) -> list[str]:
-	return ["Item", "Purchase Order", "Purchase Order Item", "SD YRP Lot", "Supplier", "UOM", "User"]
+	return [
+		"Item",
+		"Purchase Order",
+		"Purchase Order Item",
+		"SD YRP Lot",
+		"SD YRP Purchase Order Production Order",
+		"Supplier",
+		"UOM",
+		"User",
+	]
 
 
 def finishing_plan_dependency_doctypes(filters=None) -> list[str]:
