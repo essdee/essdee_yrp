@@ -7,7 +7,12 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from essdee_yrp.finishing_allocation.schedule import ScheduleRow, get_slip, schedule_rows
-from essdee_yrp.finishing_allocation.sources import add_mrp_statuses, get_row_facts, get_row_key
+from essdee_yrp.finishing_allocation.sources import (
+	add_mrp_statuses,
+	get_lot_column_qty,
+	get_row_facts,
+	get_row_key,
+)
 from essdee_yrp.finishing_allocation.time_and_action_dates import get_time_and_action_dates
 from essdee_yrp.leave_allocation.holidays import get_work_station_calendar
 from essdee_yrp.time_and_action.holidays import get_company_holidays, get_holiday_calendar
@@ -203,7 +208,7 @@ def get_pending_keys(keys) -> set:
 
 def get_allocation_view(doc) -> dict:
 	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots and Production
-	Orders pending on the Machine or Manual tab; `lot_qty` is the Lot's qty (pieces for a Production Order)."""
+	Orders pending on the Machine or Manual tab; `lot_qty` is the Lot Qty column (get_lot_column_qty)."""
 	facts = get_row_facts(doc.rows)
 	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))
@@ -221,7 +226,7 @@ def get_allocation_view(doc) -> dict:
 				"quantity": row.quantity or None,
 				"is_balance": not row.quantity and key in split_lots,
 				**values,
-				"lot_qty": flt(lot_facts.lot_qty),
+				"lot_qty": get_lot_column_qty(lot_facts),
 				"is_pending": key in pending,
 				"frozen_dispatch_date": row.frozen_dispatch_date,
 				"style": lot_facts.item,

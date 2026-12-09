@@ -10,7 +10,13 @@ from essdee_yrp.time_and_action.lot_progress import LotProgress
 from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
 from essdee_yrp.time_and_action.test_create import submitted_production_order
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, save_actuals, set_window
-from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_master, use_company_holidays
+from essdee_yrp.time_and_action.testing import (
+	TimeAndActionTestCase,
+	add_cut_rows,
+	add_cutting_plan,
+	make_master,
+	use_company_holidays,
+)
 
 FINISHING_ACTION = STEPS[-1][0]
 PIECES_PER_BOX = "essdee_yrp.finishing_allocation.sources.get_fg_pieces_per_box"
@@ -123,11 +129,16 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 			["essdee_yrp.finishing_allocation.auto.allocate_time_and_action"],
 		)
 
+	def total(self):
+		return sum(web.get_pending_tab_counts().values())
+
 	def test_deleted_row_stays_deleted(self):
 		name = self.create(self.lot, UNITS[0])
+		before = self.total()
 		allocation = web.get_allocation(UNITS[0])
 		row = next(row for row in allocation["rows"] if row["lot"] == self.lot)
 		result = web.delete_row(UNITS[0], allocation["modified"], row["name"])
+		self.assertEqual(self.total(), before - 1)
 		self.assertEqual([row["lot"] for row in result["rows"]], [self.manual])
 		frappe.get_doc("SD YRP Time and Action", name).save()
 		make_finishing_plan(self.lot, make_packing_work_order(self.lot, UNITS[0]).name)
@@ -137,8 +148,10 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 	def test_deleted_unassigned_row_is_not_listed_again(self):
 		name = self.create(self.lot)
 		self.assertIn(self.lot, self.unassigned())
+		before = self.total()
 		web.delete_unassigned(name)
 		self.assertNotIn(self.lot, self.unassigned())
+		self.assertEqual(self.total(), before - 1)
 		self.assertEqual(self.lots(UNITS[0]), [(self.manual, 5000)])
 
 	def test_production_order_time_and_action_goes_onto_its_planned_unit_in_pieces(self):
@@ -197,14 +210,20 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertFalse(row["is_open"])
 		self.assertFalse(row["is_pending"])
 
-	def test_rows_show_the_lot_qty(self):
-		name = self.create(self.lot, UNITS[0])
-		frappe.db.set_value("SD YRP Time and Action", name, "qty", 6000)
+	def test_rows_show_the_lot_order_qty_until_cutting_is_completed(self):
+		frappe.db.set_value("SD YRP Lot", self.lot, "total_order_quantity", 7000)
+		frappe.db.set_value("SD YRP Lot", self.manual, "total_order_quantity", 1500)
+		self.create(self.lot, UNITS[0])
 		with patch.object(LotProgress, "dispatched_pieces", {self.lot: 3500}):
 			row = self.row_of(UNITS[0], self.lot)
-		self.assertEqual((row["is_pending"], row["lot_qty"]), (True, 6000))
+		self.assertEqual((row["is_pending"], row["lot_qty"], row["planned_qty"]), (True, 7000, 6000))
 		self.assertNotIn("pending_qty", row)
-		self.assertEqual(self.row_of(UNITS[0], self.manual)["lot_qty"], 1200)
+		self.assertEqual(self.row_of(UNITS[0], self.manual)["lot_qty"], 1500)
+		add_cut_rows(self.lot, 3000, 2900)
+		plan = add_cutting_plan(self.lot, "Partially Completed")
+		self.assertEqual(self.row_of(UNITS[0], self.lot)["lot_qty"], 7000)
+		frappe.db.set_value("SD YRP Cutting Plan", plan, "cp_status", "Completed")
+		self.assertEqual(self.row_of(UNITS[0], self.lot)["lot_qty"], 5900)
 
 	def test_fully_dispatched_lot_and_lot_without_time_and_action_are_not_pending(self):
 		name = self.create(self.lot, UNITS[0])
@@ -218,6 +237,7 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 	def test_page_counts_and_unassigned_follow_the_sheet_tabs(self):
 		order = submitted_production_order()
 		ppo_name = create_time_and_action("YRP Production Order", order, self.master, "2026-11-02")
+		frappe.db.set_value("SD YRP Lot", self.lot, "total_order_quantity", 7000)
 		self.create(self.lot)
 		payload = web.get_allocations()
 		self.assertEqual(payload["pending_counts"], get_pending_counts(get_sheet_tab_rows()))
@@ -229,4 +249,4 @@ class TestFinishingAllocationAuto(TimeAndActionTestCase):
 		self.assertTrue(unassigned[ppo_name]["is_pending"])
 		lot_row = next(row for row in payload["unassigned"] if row["lot"] == self.lot)
 		self.assertTrue(lot_row["is_pending"])
-		self.assertEqual(lot_row["lot_qty"], 6000)
+		self.assertEqual(lot_row["lot_qty"], 7000)

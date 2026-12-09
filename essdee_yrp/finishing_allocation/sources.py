@@ -225,6 +225,16 @@ def get_lot_qty(lot_facts) -> float:
 	return flt(lot_facts.cutting_qty) if lot_facts.is_cutting_completed else get_lot_planned_qty(lot_facts)
 
 
+def get_lot_column_qty(lot_facts) -> float:
+	"""The Lot Qty column: the cutting qty once cutting is completed, else the Lot's order qty; pieces for a Production
+	Order row."""
+	if not lot_facts.lot:
+		return flt(lot_facts.lot_qty)
+	return (
+		flt(lot_facts.cutting_qty) if lot_facts.is_cutting_completed else flt(lot_facts.total_order_quantity)
+	)
+
+
 def get_lot_planned_qty(lot_facts) -> float:
 	"""The packing Work Order's planned qty, else the Lot's planned qty, else its order qty (Lots rarely fill planned qty)."""
 	return (

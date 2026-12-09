@@ -12,7 +12,7 @@ from essdee_yrp.finishing_allocation.allocation import (
 	merge_lot_rows,
 	schedule_allocation,
 )
-from essdee_yrp.finishing_allocation.sources import get_row_facts, get_row_key
+from essdee_yrp.finishing_allocation.sources import get_lot_column_qty, get_row_facts, get_row_key
 from essdee_yrp.time_and_action.create import TIME_AND_ACTION
 from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
 
@@ -22,27 +22,27 @@ REMOVED_FIELD = "removed_from_finishing_allocation"
 @frappe.whitelist()
 def get_allocations() -> dict:
 	"""Every unit's allocation with live-computed rows, the Machine and Manual tab T&As on no unit (not deleted), and the
-	Machine and Manual tab pending counts."""
+	page's pending counts per tab."""
 	names = frappe.get_list(ALLOCATION, pluck="name", order_by="unit_name asc")
-	tab_rows = get_sheet_tab_rows()
+	listed = get_listed_rows(get_sheet_tab_rows())
 	return {
 		"can_write": bool(frappe.has_permission(ALLOCATION, "write")),
 		"can_create": bool(frappe.has_permission(ALLOCATION, "create")),
 		"allocations": [get_allocation_view(frappe.get_doc(ALLOCATION, name)) for name in names],
-		"unassigned": get_unassigned(tab_rows),
-		"pending_counts": get_pending_counts(tab_rows),
+		"unassigned": get_unassigned(listed),
+		"pending_counts": get_pending_counts(listed),
 	}
 
 
 @frappe.whitelist()
 def get_pending_tab_counts() -> dict[str, int]:
-	"""The page's Machine and Manual counts alone, for the Finishing Allocation tab badge."""
-	return get_pending_counts(get_sheet_tab_rows())
+	"""The page's pending counts alone, for the Finishing Allocation tab badge."""
+	return get_pending_counts(get_listed_rows(get_sheet_tab_rows()))
 
 
-def get_unassigned(tab_rows) -> list[dict]:
-	"""Machine and Manual tab T&As whose Lot or Production Order is on no unit and that were not deleted, with the Lot's
-	qty (pieces for a Production Order)."""
+def get_listed_rows(tab_rows) -> list:
+	"""Machine and Manual tab T&As the page lists, one per Lot or Production Order: on a unit (`is_allocated`), or in
+	Unassigned unless deleted."""
 	keys = {row.lot or row.ppo: row for row in tab_rows}
 	allocated = {get_row_key(row) for row in get_other_rows(None, keys)}
 	removed = set(
@@ -52,7 +52,17 @@ def get_unassigned(tab_rows) -> list[dict]:
 			pluck="name",
 		)
 	)
-	rows = [row for key, row in keys.items() if key not in allocated and row.name not in removed]
+	listed = []
+	for key, row in keys.items():
+		row.is_allocated = key in allocated
+		if row.is_allocated or row.name not in removed:
+			listed.append(row)
+	return listed
+
+
+def get_unassigned(listed) -> list[dict]:
+	"""Listed T&As on no unit, with the Lot Qty column (get_lot_column_qty)."""
+	rows = [row for row in listed if not row.is_allocated]
 	facts = get_row_facts([frappe._dict(lot=row.lot, production_order=row.ppo) for row in rows])
 	return [
 		{
@@ -60,7 +70,7 @@ def get_unassigned(tab_rows) -> list[dict]:
 			"production_order": row.ppo,
 			"time_and_action": row.name,
 			"style": row.item,
-			"lot_qty": facts[row.lot or row.ppo].lot_qty,
+			"lot_qty": get_lot_column_qty(facts[row.lot or row.ppo]),
 			"fp_status": facts[row.lot or row.ppo].fp_status,
 			"is_pending": row.is_pending,
 		}

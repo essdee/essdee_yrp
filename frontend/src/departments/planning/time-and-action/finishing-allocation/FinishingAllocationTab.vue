@@ -46,7 +46,7 @@ import { useConfirm } from "primevue/useconfirm"
 import { computed, onActivated, reactive, ref } from "vue"
 
 import {
-	addAllocationLots, createAllocation, deleteAllocationRow, deleteUnassigned, freezeDispatchDates, getAllocations, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
+	addAllocationLots, createAllocation, deleteAllocationRow, deleteUnassigned, freezeDispatchDates, getAllocations, getPendingTabCounts, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
 } from "../../../../api/finishingAllocation.js"
 import LinkField from "../../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../../components/common/WorkspaceLoadError.vue"
@@ -78,6 +78,7 @@ const viewLabel = computed(() => {
 })
 const unassigned = reactive({ lots: [], busy: "", error: "" })
 const shownUnassigned = computed(() => hideCompleted(unassigned.lots, layout.value.showCompleted, isFinishingCompleted))
+const emit = defineEmits(["counts"])
 const pendingCounts = ref(null)
 const countsLabel = computed(() => pendingCountsText(pendingCounts.value))
 const unitOptions = computed(() => units.value.map((unit) => ({ label: unit.allocation.unit_name || unit.allocation.unit, value: unit.allocation.name })))
@@ -93,12 +94,18 @@ async function load() {
 		canCreate.value = Boolean(payload?.can_create)
 		units.value = (payload?.allocations || []).map(toUnit)
 		unassigned.lots = payload?.unassigned || []
-		pendingCounts.value = payload?.pending_counts || null
+		setCounts(payload?.pending_counts || null)
 	} catch (reason) {
 		loadError.value = reason?.message || "Unable to load Finishing Allocation."
 	} finally {
 		loading.value = false
 	}
+}
+
+/** The page's pending counts, also sent up for the tab badge. */
+function setCounts(counts) {
+	pendingCounts.value = counts
+	emit("counts", counts)
 }
 
 const { applyResult, queueSave, settle, mergeBack } = createAllocationSaves({
@@ -166,6 +173,7 @@ function deleteRow(unit, row) {
 			unit.saving = true
 			try {
 				applyResult(unit, await deleteAllocationRow(unit.allocation, row.name), unit.version)
+				setCounts(await getPendingTabCounts())
 			} catch (reason) {
 				unit.error = reason?.message || `Could not delete ${rowName(row)}.`
 			} finally {
@@ -186,6 +194,7 @@ function deleteUnassignedRow(lot) {
 			unassigned.error = ""
 			try {
 				await deleteUnassigned(lot.time_and_action)
+				setCounts(await getPendingTabCounts())
 				unassigned.lots = unassigned.lots.filter((item) => item !== lot)
 			} catch (reason) {
 				unassigned.error = reason?.message || `Could not delete ${rowName(lot)}.`

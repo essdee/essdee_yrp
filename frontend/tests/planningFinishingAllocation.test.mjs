@@ -57,6 +57,10 @@ test("the Finishing Allocation tab shows the page Total as a badge like Machine 
 	const page = readFileSync(new URL("../src/departments/planning/time-and-action/sheet/TimeAndActionSheet.vue", import.meta.url), "utf8")
 	assert.ok(page.includes('<Tab value="finishing-allocation">Finishing Allocation <span v-if="finishingPending !== null" class="ta-page-tabs__count">{{ finishingPending }}</span></Tab>'))
 	assert.ok(page.includes("pendingTotal(await getPendingTabCounts())"))
+	assert.ok(page.includes(`@counts="finishingPending = pendingTotal($event)"`))
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	assert.ok(tab.includes('emit("counts", counts)'))
+	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 2)
 	assert.ok(page.includes('<Tab value="leave-allocation">Leave Allocation</Tab>'))
 })
 
