@@ -4,7 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, flt, nowdate, nowtime
 from yrp.stock.job_worker_variant import get_job_worker_stock_variant
-from yrp.stock.shortage import get_stock_qty_precision
+from yrp.stock.shortage import get_stock_qty_precision, get_stock_shortage
 from yrp.yrp.doctype.yrp_work_order.yrp_work_order import (
 	_apply_close_details,
 	_get_wo_close_approver_role,
@@ -118,13 +118,7 @@ def close_work_order(
 			}
 
 		bucket_balance = remaining_by_bucket[bucket]
-		if not has_lineage:
-			# Migrated receipts: write off like Frappe 15, capped at the balance.
-			reduce_stock_qty = min(reduce_stock_qty, bucket_balance["qty"])
-			if reduce_stock_qty <= QTY_TOLERANCE:
-				continue
-			reduce_qty = reduce_stock_qty / factor
-		elif bucket_balance["qty"] + QTY_TOLERANCE < reduce_stock_qty:
+		if has_lineage and get_stock_shortage(bucket_balance["qty"], reduce_stock_qty, precision):
 			frappe.throw(
 				_(
 					"Cannot close Work Order {0}. Row {1} requires {2} {3} of "
@@ -138,6 +132,11 @@ def close_work_order(
 					round(bucket_balance["qty"], 6),
 				)
 			)
+		# Migrated receipts and rounding residue: write off what is left, capped at the balance.
+		reduce_stock_qty = min(reduce_stock_qty, bucket_balance["qty"])
+		if reduce_stock_qty <= QTY_TOLERANCE:
+			continue
+		reduce_qty = reduce_stock_qty / factor
 
 		output_allocations = _get_excess_output_allocations(doc, row, dimensions) if has_lineage else []
 		result_key = f"wo-close:{row.name}"

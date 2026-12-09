@@ -882,6 +882,61 @@ class TestEssdeeWorkOrderClose(UnitTestCase):
 		self.assertEqual(rows[0].stock_update, 0)
 		self.assertEqual(rows[1].stock_update, 0)
 
+	def test_close_writes_off_balance_when_shortfall_is_only_rounding(self):
+		row = frappe._dict(
+			name="DEL-1",
+			idx=1,
+			item_variant="YARN-GREIGE",
+			qty=2220,
+			pending_quantity=0,
+			stock_update=1962.095398,
+			uom="Kg",
+			valuation_rate=300,
+			rate=0,
+		)
+		doc = _work_order([row])
+		with ExitStack() as stack:
+			for context in _close_patches(doc, balance=(257.904602, 300)):
+				stack.enter_context(context)
+			stack.enter_context(patch(
+				"yrp.stock.utils.get_conversion_factor",
+				return_value={"conversion_factor": 1, "stock_uom": "Kg"},
+			))
+			make_sl_entries = stack.enter_context(patch("yrp.stock.stock_ledger.make_sl_entries"))
+			make_sl_entries.return_value = {
+				"entries": {"wo-close:DEL-1": {"sle": "SLE-EXCESS-1", "qty": -257.904602, "value": 77371.38}}
+			}
+			close_work_order("WO-TEST", sd_close_reason="NA")
+
+		self.assertEqual(make_sl_entries.call_args.args[0][0]["qty"], -257.904602)
+		self.assertAlmostEqual(row.stock_update, 2220, places=6)
+
+	def test_close_still_fails_when_shortfall_exceeds_rounding(self):
+		row = frappe._dict(
+			name="DEL-1",
+			idx=1,
+			item_variant="YARN-GREIGE",
+			qty=2220,
+			pending_quantity=0,
+			stock_update=1962.095398,
+			uom="Kg",
+			valuation_rate=300,
+			rate=0,
+		)
+		doc = _work_order([row])
+		with ExitStack() as stack:
+			for context in _close_patches(doc, balance=(257.903, 300)):
+				stack.enter_context(context)
+			stack.enter_context(patch(
+				"yrp.stock.utils.get_conversion_factor",
+				return_value={"conversion_factor": 1, "stock_uom": "Kg"},
+			))
+			make_sl_entries = stack.enter_context(patch("yrp.stock.stock_ledger.make_sl_entries"))
+			with self.assertRaisesRegex(frappe.ValidationError, "requires 257.905.*only 257.903"):
+				close_work_order("WO-TEST", sd_close_reason="NA")
+
+		make_sl_entries.assert_not_called()
+
 	def test_close_uses_stock_uom_and_actual_fifo_value_for_adjustment(self):
 		row = frappe._dict(
 			name="DEL-1",
