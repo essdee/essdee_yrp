@@ -208,7 +208,7 @@ def get_pending_keys(keys) -> set:
 
 def get_allocation_view(doc) -> dict:
 	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots and Production
-	Orders pending on the Machine or Manual tab; `lot_qty` is the Lot Qty column (get_lot_column_qty)."""
+	Orders pending on the Machine or Manual tab; `lot_qty` is the Quantity column (get_lot_column_qty)."""
 	facts = get_row_facts(doc.rows)
 	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))

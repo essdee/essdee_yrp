@@ -61,7 +61,7 @@ def get_listed_rows(tab_rows) -> list:
 
 
 def get_unassigned(listed) -> list[dict]:
-	"""Listed T&As on no unit, with the Lot Qty column (get_lot_column_qty)."""
+	"""Listed T&As on no unit, with the Quantity column (get_lot_column_qty)."""
 	rows = [row for row in listed if not row.is_allocated]
 	facts = get_row_facts([frappe._dict(lot=row.lot, production_order=row.ppo) for row in rows])
 	return [

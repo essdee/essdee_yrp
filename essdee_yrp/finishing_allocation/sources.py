@@ -226,7 +226,7 @@ def get_lot_qty(lot_facts) -> float:
 
 
 def get_lot_column_qty(lot_facts) -> float:
-	"""The Lot Qty column: the cutting qty once cutting is completed, else the Lot's order qty; pieces for a Production
+	"""The Quantity column: the cutting qty once cutting is completed, else the Lot's order qty; pieces for a Production
 	Order row."""
 	if not lot_facts.lot:
 		return flt(lot_facts.lot_qty)
