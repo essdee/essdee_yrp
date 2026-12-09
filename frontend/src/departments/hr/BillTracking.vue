@@ -53,6 +53,7 @@
 							:can-upload="Boolean(workspace.capabilities?.upload_supplier_bill?.allowed)"
 							:busy="acting === 'supplier_bill'"
 							@uploaded="saveSupplierBill"
+							@removed="deleteSupplierBill"
 						/>
 						<section class="bill-tracking-history erp-card" aria-labelledby="bill-tracking-history-title">
 							<h2 id="bill-tracking-history-title" class="bill-tracking-history__title">Bill Tracking History <span>{{ workspace.history?.length || 0 }}</span></h2>
@@ -123,6 +124,7 @@ import {
 	cancelBill,
 	executeBillTrackingCommand,
 	getBillTrackingWorkspace,
+	removeSupplierBill,
 	requestBillCancellation,
 	setSupplierBill,
 } from "../../api/hr.js"
@@ -359,6 +361,10 @@ async function confirmCancel(reason) {
 
 function saveSupplierBill(fileUrl) {
 	return runAction("supplier_bill", (name) => setSupplierBill(name, fileUrl))
+}
+
+function deleteSupplierBill() {
+	return runAction("supplier_bill", removeSupplierBill)
 }
 
 async function runAction(action, command) {

@@ -44,3 +44,10 @@ test("the supplier bill card is read-only without upload permission", async () =
 	const upload = await mountBill({ upload_supplier_bill: { allowed: false } })
 	assert.equal(upload.props["can-upload"], false)
 })
+
+test("removing the supplier bill calls the remove method for the bill", async () => {
+	const removed = []
+	const upload = await mountBill({ upload_supplier_bill: { allowed: true } }, { removeSupplierBill: async (name) => { removed.push(name) } })
+	await upload.props.onRemoved()
+	assert.deepEqual(removed, ["BT-1"])
+})

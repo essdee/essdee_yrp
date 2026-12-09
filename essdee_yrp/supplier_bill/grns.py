@@ -6,6 +6,7 @@ from frappe import _
 from yrp.yrp.doctype.yrp_purchase_invoice.yrp_purchase_invoice import get_eligible_grns
 
 from essdee_yrp.supplier_bill.extraction import read_supplier_bill
+from essdee_yrp.supplier_bill.reading import DONE, get_stored_reading, start_reading, store_reading
 
 BILL_TRACKING_DOCTYPE = "YRP Bill Tracking"
 GRN_DOCTYPE = "YRP Goods Received Note"
@@ -58,7 +59,9 @@ def get_supplier_bill_grns(bill_tracking: str) -> dict:
 	file_url = bill.get(SUPPLIER_BILL_FIELD)
 	if not file_url:
 		frappe.throw(_("Upload the supplier bill on Bill Tracking {0} first.").format(bill.name))
-	references = read_supplier_bill(file_url)
+	stored = get_stored_reading(bill.name)
+	is_stored = stored.get("status") == DONE and stored.get("file_url") == file_url
+	references = stored if is_stored else read_supplier_bill(file_url)
 	supplier = _resolve_supplier(bill, references)
 	if not supplier:
 		frappe.throw(_("Set the supplier on Bill Tracking {0}.").format(bill.name))
@@ -87,8 +90,33 @@ def get_supplier_bill_grns(bill_tracking: str) -> dict:
 
 @frappe.whitelist()
 def set_supplier_bill(bill_tracking: str, file_url: str | None = None) -> None:
-	"""Attach or replace the supplier bill, also on a submitted Bill Tracking."""
+	"""Attach or replace the supplier bill, also on a submitted Bill Tracking, and read it in the background."""
 	bill = frappe.get_doc(BILL_TRACKING_DOCTYPE, bill_tracking)
 	bill.check_permission("write")
 	bill.set(SUPPLIER_BILL_FIELD, file_url or None)
 	bill.save()
+	if file_url:
+		start_reading(bill.name, file_url)
+	else:
+		store_reading(bill.name, None)
+
+
+@frappe.whitelist()
+def remove_supplier_bill(bill_tracking: str) -> None:
+	"""Remove the supplier bill: clear the field and its reading, and delete the attached File."""
+	bill = frappe.get_doc(BILL_TRACKING_DOCTYPE, bill_tracking)
+	bill.check_permission("write")
+	file_url = bill.get(SUPPLIER_BILL_FIELD)
+	set_supplier_bill(bill.name, None)
+	if not file_url:
+		return
+	for name in frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": BILL_TRACKING_DOCTYPE,
+			"attached_to_name": bill.name,
+			"file_url": file_url,
+		},
+		pluck="name",
+	):
+		frappe.delete_doc("File", name, ignore_permissions=True)

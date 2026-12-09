@@ -1,12 +1,15 @@
 import io
+import subprocess
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from essdee_yrp.supplier_bill import extraction, grns
+from essdee_yrp.supplier_bill import extraction, grns, reading
 
 READER = "essdee_yrp.supplier_bill.grns.read_supplier_bill"
+JOB_READER = "essdee_yrp.supplier_bill.reading.read_supplier_bill"
+ENQUEUE = "essdee_yrp.supplier_bill.reading.frappe.enqueue"
 
 
 def _pdf_bytes(pages=2):
@@ -92,13 +95,24 @@ class TestBillPages(IntegrationTestCase):
 		self.assertIn("YRP-GRN", instructions["prompt"])
 
 	def test_reads_agy_json_into_references(self):
-		reply = {"supplier_name": "ABC", "supplier_gstin": "33abc", "grn_numbers": ["YRP-GRN-2026-1"]}
+		reply = (
+			'Done.\n{"supplier_name": "ABC", "supplier_gstin": "33abc", "grn_numbers": ["YRP-GRN-2026-1"]}'
+		)
 		with patch.object(extraction, "_ask_agy", return_value=reply) as ask:
 			result = extraction.read_bill_content(_jpeg_bytes(), "bill.jpeg")
 		self.assertEqual(result["grn_numbers"], ["YRP-GRN-2026-1"])
 		self.assertEqual(result["supplier_gstin"], "33ABC")
+		self.assertEqual(result["raw"], reply)
 		self.assertIn("YRP-GRN", ask.call_args.args[0])
 		self.assertEqual(len(ask.call_args.args[1]), 1)
+
+	def test_reports_the_agy_error(self):
+		failed = subprocess.CompletedProcess(
+			[], 3, stdout="", stderr="error: Individual quota reached.\nmore"
+		)
+		with patch.object(extraction.subprocess, "run", return_value=failed):
+			with self.assertRaisesRegex(frappe.ValidationError, "Individual quota reached"):
+				extraction.read_bill_content(_jpeg_bytes(), "bill.jpeg")
 
 
 class TestSupplierBillGrns(IntegrationTestCase):
@@ -146,11 +160,110 @@ class TestSupplierBillGrns(IntegrationTestCase):
 	def test_set_supplier_bill_on_a_submitted_bill(self):
 		bill = _bill_tracking(self.grn.supplier)
 		bill.submit()
-		grns.set_supplier_bill(bill.name, "/private/files/new-bill.pdf")
+		with patch(ENQUEUE):
+			grns.set_supplier_bill(bill.name, "/private/files/new-bill.pdf")
 		self.assertEqual(
 			frappe.db.get_value("YRP Bill Tracking", bill.name, "sd_yrp_supplier_bill"),
 			"/private/files/new-bill.pdf",
 		)
+
+	def test_uses_the_stored_reading_of_the_current_file(self):
+		bill = _bill_tracking(self.grn.supplier, "/private/files/bill.pdf")
+		stored = {"status": "Done", "file_url": "/private/files/bill.pdf", "grn_numbers": [self.grn.name]}
+		reading.store_reading(bill.name, stored)
+		with patch(READER) as live:
+			result = grns.get_supplier_bill_grns(bill.name)
+		live.assert_not_called()
+		self.assertEqual(result["grns"], [self.grn.name])
+
+	def test_reads_live_when_the_stored_reading_is_for_another_file(self):
+		bill = _bill_tracking(self.grn.supplier, "/private/files/bill.pdf")
+		reading.store_reading(
+			bill.name, {"status": "Done", "file_url": "/private/files/old.pdf", "grn_numbers": []}
+		)
+		with patch(READER, return_value={"grn_numbers": [self.grn.name]}) as live:
+			result = grns.get_supplier_bill_grns(bill.name)
+		live.assert_called_once_with("/private/files/bill.pdf")
+		self.assertEqual(result["grns"], [self.grn.name])
+
+
+class TestSupplierBillReading(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.bill = _bill_tracking(frappe.get_all("Supplier", pluck="name", limit=1)[0])
+
+	def test_upload_marks_pending_and_queues_a_reading(self):
+		with patch(ENQUEUE) as enqueue:
+			grns.set_supplier_bill(self.bill.name, "/private/files/bill.pdf")
+		self.assertEqual(
+			reading.get_stored_reading(self.bill.name),
+			{"status": "Pending", "file_url": "/private/files/bill.pdf"},
+		)
+		self.assertEqual(enqueue.call_args.kwargs["file_url"], "/private/files/bill.pdf")
+		self.assertTrue(enqueue.call_args.kwargs["enqueue_after_commit"])
+
+	def test_replacing_the_file_drops_the_old_reading(self):
+		reading.store_reading(self.bill.name, {"status": "Done", "file_url": "/private/files/old.pdf"})
+		with patch(ENQUEUE):
+			grns.set_supplier_bill(self.bill.name, "/private/files/new.pdf")
+		self.assertEqual(reading.get_stored_reading(self.bill.name)["status"], "Pending")
+		grns.set_supplier_bill(self.bill.name, None)
+		self.assertEqual(reading.get_stored_reading(self.bill.name), {})
+
+	def test_job_stores_the_model_reading(self):
+		self.bill.db_set("sd_yrp_supplier_bill", "/private/files/bill.pdf")
+		references = {
+			"supplier_name": "ABC",
+			"supplier_gstin": "",
+			"grn_numbers": ["YRP-GRN-2026-1"],
+			"raw": "{}",
+		}
+		with patch(JOB_READER, return_value=references):
+			reading.read_and_store(self.bill.name, "/private/files/bill.pdf")
+		stored = reading.get_stored_reading(self.bill.name)
+		self.assertEqual(stored["status"], "Done")
+		self.assertEqual(stored["grn_numbers"], ["YRP-GRN-2026-1"])
+		self.assertEqual(stored["raw"], "{}")
+		self.assertNotIn("raw", reading.get_supplier_bill_reading(self.bill.name))
+
+	def test_job_stores_the_error_when_reading_fails(self):
+		self.bill.db_set("sd_yrp_supplier_bill", "/private/files/bill.pdf")
+		with patch(JOB_READER, side_effect=frappe.ValidationError("No reply")):
+			reading.read_and_store(self.bill.name, "/private/files/bill.pdf")
+		stored = reading.get_stored_reading(self.bill.name)
+		self.assertEqual((stored["status"], stored["error"]), ("Failed", "No reply"))
+
+	def test_job_ignores_a_file_that_was_replaced(self):
+		self.bill.db_set("sd_yrp_supplier_bill", "/private/files/new.pdf")
+		with patch(JOB_READER, return_value={"grn_numbers": []}):
+			reading.read_and_store(self.bill.name, "/private/files/old.pdf")
+		self.assertEqual(reading.get_stored_reading(self.bill.name), {})
+
+	def test_reread_queues_the_current_file(self):
+		self.bill.db_set("sd_yrp_supplier_bill", "/private/files/bill.pdf")
+		with patch(ENQUEUE) as enqueue:
+			result = reading.reread_supplier_bill(self.bill.name)
+		self.assertEqual(result["status"], "Pending")
+		self.assertEqual(enqueue.call_args.kwargs["file_url"], "/private/files/bill.pdf")
+
+	def test_remove_clears_the_bill_its_reading_and_its_file(self):
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "supplier-bill-test.jpeg",
+				"content": _jpeg_bytes(),
+				"is_private": 1,
+				"attached_to_doctype": "YRP Bill Tracking",
+				"attached_to_name": self.bill.name,
+				"attached_to_field": "sd_yrp_supplier_bill",
+			}
+		).insert(ignore_permissions=True)
+		self.bill.db_set("sd_yrp_supplier_bill", file.file_url)
+		reading.store_reading(self.bill.name, {"status": "Done", "file_url": file.file_url})
+		grns.remove_supplier_bill(self.bill.name)
+		self.assertIsNone(frappe.db.get_value("YRP Bill Tracking", self.bill.name, "sd_yrp_supplier_bill"))
+		self.assertEqual(reading.get_stored_reading(self.bill.name), {})
+		self.assertFalse(frappe.db.exists("File", file.name))
 
 
 class TestEditorFlag(IntegrationTestCase):

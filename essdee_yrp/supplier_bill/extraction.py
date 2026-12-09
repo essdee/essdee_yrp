@@ -68,7 +68,7 @@ AGY_REPLY_NOTE = (
 )
 
 
-def _ask_agy(prompt: str, pages: list[dict]) -> dict:
+def _ask_agy(prompt: str, pages: list[dict]) -> str:
 	"""Demo only: read the pages with the local agy CLI instead of an AI Model call."""
 	with tempfile.TemporaryDirectory(prefix="supplier-bill-") as directory:
 		for number, page in enumerate(pages, 1):
@@ -82,23 +82,26 @@ def _ask_agy(prompt: str, pages: list[dict]) -> dict:
 			text=True,
 			timeout=AGY_TIMEOUT_SECONDS,
 		)
-	match = re.search(r"\{[^{}]*\"grn_numbers\"[^{}]*\}", run.stdout, re.S)
-	if not match:
-		frappe.throw(_("The AI model did not return the bill details."))
-	return json.loads(match.group(0))
+	if run.returncode:
+		reason = (run.stderr or run.stdout).strip().splitlines()[:1]
+		frappe.throw(_("agy could not read the bill: {0}").format(reason[0] if reason else run.returncode))
+	return run.stdout
 
 
 def read_bill_content(content: bytes, file_name: str) -> dict:
 	"""Ask the model for the supplier and GRN numbers on a bill, using the instruction file prompt."""
 	instructions = load_instructions()
 	pages = get_page_parts(content, file_name, instructions.get("max_pages"))
-	data = _ask_agy(instructions["prompt"], pages)
-	if not isinstance(data, dict):
+	raw = _ask_agy(instructions["prompt"], pages)
+	match = re.search(r"\{[^{}]*\"grn_numbers\"[^{}]*\}", raw, re.S)
+	if not match:
 		frappe.throw(_("The AI model did not return the bill details."))
+	data = json.loads(match.group(0))
 	return {
 		"supplier_name": str(data.get("supplier_name") or "").strip(),
 		"supplier_gstin": str(data.get("supplier_gstin") or "").strip().upper(),
 		"grn_numbers": [str(number) for number in data.get("grn_numbers") or [] if number],
+		"raw": raw,
 	}
 
 
