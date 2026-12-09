@@ -46,7 +46,7 @@ def start_reading(bill_tracking: str, file_url: str) -> None:
 def read_and_store(bill_tracking: str, file_url: str) -> None:
 	"""Background job: read the bill and store Done or Failed, unless the file was replaced meanwhile."""
 	try:
-		references = read_supplier_bill(file_url)
+		references = read_supplier_bill(file_url, bill_tracking)
 		reading = {"status": DONE, "file_url": file_url, "error": "", **references}
 	except Exception as error:
 		frappe.log_error(f"Supplier bill reading failed for {bill_tracking}")

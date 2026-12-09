@@ -56,6 +56,7 @@
   "production_order_action_roles",
   "production_order_quantity_approver_role",
   "accounts_user_role",
+  "supplier_bill_i2a_action",
   "grn_cancellation_in_days",
   "dc_grn_letter_head",
   "time_and_action_tracking_order_report_days",
@@ -541,6 +542,13 @@
    "options": "Role"
   },
   {
+   "description": "I2A Action that reads GRN numbers and the supplier from an uploaded supplier bill on Bill Tracking.",
+   "fieldname": "supplier_bill_i2a_action",
+   "fieldtype": "Link",
+   "label": "Supplier Bill I2A Action",
+   "options": "I2A Action"
+  },
+  {
    "default": "0.01",
    "description": "Minimum allowed piece weight in kg for Cutting LaySheet validation",
    "fieldname": "piece_weight_min",
@@ -678,7 +686,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-07 18:00:00.000000",
+ "modified": "2026-12-09 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",

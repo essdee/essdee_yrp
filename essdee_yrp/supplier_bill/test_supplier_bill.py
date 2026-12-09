@@ -1,11 +1,10 @@
 import io
-import subprocess
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from essdee_yrp.supplier_bill import extraction, grns, reading
+from essdee_yrp.supplier_bill import extraction, grns, i2a, reading
 
 READER = "essdee_yrp.supplier_bill.grns.read_supplier_bill"
 JOB_READER = "essdee_yrp.supplier_bill.reading.read_supplier_bill"
@@ -80,39 +79,83 @@ class TestGrnNumberNormalisation(IntegrationTestCase):
 
 
 class TestBillPages(IntegrationTestCase):
-	def test_renders_each_pdf_page_as_an_image_part(self):
-		parts = extraction.get_page_parts(_pdf_bytes(2), "bill.pdf")
-		self.assertEqual(len(parts), 2)
-		self.assertTrue(parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+	def test_renders_each_pdf_page_as_a_jpeg(self):
+		pages = extraction.get_page_images(_pdf_bytes(2), "bill.pdf")
+		self.assertEqual(len(pages), 2)
+		self.assertTrue(pages[0].startswith(b"\xff\xd8"))
 
-	def test_keeps_an_image_as_one_part(self):
-		parts = extraction.get_page_parts(_jpeg_bytes(), "bill.jpeg")
-		self.assertEqual(len(parts), 1)
+	def test_keeps_an_image_as_one_page(self):
+		self.assertEqual(len(extraction.get_page_images(_jpeg_bytes(), "bill.jpeg")), 1)
 
-	def test_instruction_file_names_the_lr_model_and_a_prompt(self):
-		instructions = extraction.load_instructions()
-		self.assertEqual(instructions["ai_model"], "Gemini 3.1 Lite")
-		self.assertIn("YRP-GRN", instructions["prompt"])
+	def test_maps_the_engine_fields(self):
+		result = {
+			"run": "I2A-RUN-1",
+			"status": "Pending Review",
+			"fields": {
+				"supplier_name": {"value": "ABC"},
+				"supplier_gstin": {"value": "33abc"},
+				"grn_numbers": [{"value": "YRP-GRN-2026-1"}, {"value": ""}],
+			},
+		}
+		references = extraction.map_engine_result(result)
+		self.assertEqual(references["grn_numbers"], ["YRP-GRN-2026-1"])
+		self.assertEqual(references["supplier_gstin"], "33ABC")
+		self.assertEqual(references["run"], "I2A-RUN-1")
+		self.assertIn("YRP-GRN-2026-1", references["raw"])
 
-	def test_reads_agy_json_into_references(self):
-		reply = (
-			'Done.\n{"supplier_name": "ABC", "supplier_gstin": "33abc", "grn_numbers": ["YRP-GRN-2026-1"]}'
+	def test_a_failed_engine_run_raises_its_error(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Key limit exceeded"):
+			extraction.map_engine_result({"status": "Failed", "error": "Key limit exceeded"})
+
+
+class TestI2AReading(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.bill = _bill_tracking(frappe.get_all("Supplier", pluck="name", limit=1)[0])
+
+	def test_runs_the_configured_action_on_the_bill_pages(self):
+		frappe.db.set_single_value(
+			"SD YRP MRP Settings", "supplier_bill_i2a_action", "Supplier Bill Extraction"
 		)
-		with patch.object(extraction, "_ask_agy", return_value=reply) as ask:
-			result = extraction.read_bill_content(_jpeg_bytes(), "bill.jpeg")
-		self.assertEqual(result["grn_numbers"], ["YRP-GRN-2026-1"])
-		self.assertEqual(result["supplier_gstin"], "33ABC")
-		self.assertEqual(result["raw"], reply)
-		self.assertIn("YRP-GRN", ask.call_args.args[0])
-		self.assertEqual(len(ask.call_args.args[1]), 1)
-
-	def test_reports_the_agy_error(self):
-		failed = subprocess.CompletedProcess(
-			[], 3, stdout="", stderr="error: Individual quota reached.\nmore"
+		engine_result = {
+			"run": "R-1",
+			"status": "Pending Review",
+			"fields": {"grn_numbers": [{"value": "GRN-2627-1"}]},
+		}
+		with (
+			patch.object(extraction, "_read_file", return_value=(_pdf_bytes(2), "application/pdf")),
+			patch.object(extraction.engine, "run", return_value=engine_result) as run,
+		):
+			references = extraction.read_supplier_bill("/private/files/bill.pdf", self.bill.name)
+		self.assertEqual(references["grn_numbers"], ["GRN-2627-1"])
+		self.assertEqual(run.call_args.args[0], "Supplier Bill Extraction")
+		self.assertEqual(run.call_args.kwargs["reference"], ("YRP Bill Tracking", self.bill.name))
+		pages = run.call_args.kwargs["files"]
+		self.assertEqual(len(pages), 2)
+		self.assertEqual(
+			frappe.db.count(
+				"File", {"attached_to_name": self.bill.name, "attached_to_field": "sd_yrp_supplier_bill_page"}
+			),
+			2,
 		)
-		with patch.object(extraction.subprocess, "run", return_value=failed):
-			with self.assertRaisesRegex(frappe.ValidationError, "Individual quota reached"):
-				extraction.read_bill_content(_jpeg_bytes(), "bill.jpeg")
+		extraction.delete_page_files(self.bill.name)
+		self.assertFalse(frappe.db.exists("File", {"file_url": pages[0], "attached_to_name": self.bill.name}))
+
+	def test_requires_the_action_in_mrp_settings(self):
+		frappe.db.set_single_value("SD YRP MRP Settings", "supplier_bill_i2a_action", None)
+		with self.assertRaisesRegex(frappe.ValidationError, "MRP Settings"):
+			i2a.get_action_name()
+
+	def test_reference_config_matches_the_lr_setup(self):
+		config = i2a.load_config()
+		action = config["i2a_action"]
+		self.assertEqual(action["action_name"], config["mrp_settings"]["supplier_bill_i2a_action"])
+		self.assertEqual([row["ai_model"] for row in action["models"]], ["Gemini 3.1 Lite"])
+		self.assertEqual(
+			[field["key"] for field in action["output_schema"]],
+			["supplier_name", "supplier_gstin", "grn_numbers"],
+		)
+		self.assertIn("GOODS RECEIVED NOTE", action["instructions"])
 
 
 class TestSupplierBillGrns(IntegrationTestCase):
@@ -183,7 +226,7 @@ class TestSupplierBillGrns(IntegrationTestCase):
 		)
 		with patch(READER, return_value={"grn_numbers": [self.grn.name]}) as live:
 			result = grns.get_supplier_bill_grns(bill.name)
-		live.assert_called_once_with("/private/files/bill.pdf")
+		live.assert_called_once_with("/private/files/bill.pdf", bill.name)
 		self.assertEqual(result["grns"], [self.grn.name])
 
 
