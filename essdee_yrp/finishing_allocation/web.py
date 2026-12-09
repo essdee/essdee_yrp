@@ -9,6 +9,7 @@ from essdee_yrp.finishing_allocation.allocation import (
 	EDITABLE_FIELDS,
 	get_allocation_view,
 	get_other_rows,
+	get_start_values,
 	merge_lot_rows,
 	schedule_allocation,
 )
@@ -118,7 +119,8 @@ def save_allocation(
 def move_row(
 	source: str, row: str, target: str, index: int, source_modified: str, target_modified: str
 ) -> dict:
-	"""Move one row to `index` of another unit's allocation; both units recompute in one transaction."""
+	"""Move one row to `index` of another unit's allocation; both units recompute in one transaction.
+	The moved row's typed Start is dropped: it chains in its new unit."""
 	source_doc, target_doc = get_latest(source, source_modified), get_latest(target, target_modified)
 	moving = next((item for item in source_doc.rows if item.name == row), None)
 	if not moving:
@@ -223,11 +225,12 @@ def get_latest(name, modified):
 
 
 def set_rows(doc, rows):
-	"""Rows in the given order; existing rows keep their stored dates and frozen dispatch date."""
+	"""Rows in the given order; existing rows keep their stored dates and frozen dispatch date. A row's typed Start
+	(is_start_auto 0) is kept; a cleared one goes back to the chain."""
 	existing = {row.name: row for row in doc.rows}
 	doc.set("rows", [])
 	for values in rows:
-		editable = {field: values.get(field) for field in EDITABLE_FIELDS}
+		editable = {field: values.get(field) for field in EDITABLE_FIELDS} | get_start_values(values)
 		row = existing.get(values.get("name"))
 		if row:
 			row.update(editable)

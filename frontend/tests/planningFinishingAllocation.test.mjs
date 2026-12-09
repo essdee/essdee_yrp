@@ -70,14 +70,18 @@ test("dragging a row before another reorders the full list, hidden rows included
 	assert.deepEqual(moveRow(rows, "b", "b").map((row) => row.name), ["a", "b", "c"])
 })
 
-test("payload sends only the editable fields in order", () => {
+test("payload sends only the editable fields in order, with a typed Start only on a typed row", () => {
+	const auto = { is_start_auto: 1, start_date: null }
 	assert.deepEqual(rowPayload(rows.slice(1, 3)), [
-		{ name: "b", lot: "L2", production_order: null, quantity: null, target: 12000, accessory_details: "", remarks: "" },
-		{ name: "c", lot: "L3", production_order: null, quantity: 3000, target: 6000, accessory_details: "", remarks: "" },
+		{ name: "b", lot: "L2", production_order: null, quantity: null, target: 12000, accessory_details: "", remarks: "", ...auto },
+		{ name: "c", lot: "L3", production_order: null, quantity: 3000, target: 6000, accessory_details: "", remarks: "", ...auto },
 	])
-	assert.deepEqual(rowPayload([{ name: "p", production_order: "PPO-1", target: 5000 }]), [
-		{ name: "p", lot: null, production_order: "PPO-1", quantity: null, target: 5000, accessory_details: "", remarks: "" },
+	assert.deepEqual(rowPayload([{ name: "p", production_order: "PPO-1", target: 5000, is_start_auto: true, start_date: "2026-12-04" }]), [
+		{ name: "p", lot: null, production_order: "PPO-1", quantity: null, target: 5000, accessory_details: "", remarks: "", ...auto },
 	])
+	assert.deepEqual(rowPayload([{ name: "t", lot: "L4", target: 5000, is_start_auto: false, start_date: "2026-12-10" }])[0], {
+		name: "t", lot: "L4", production_order: null, quantity: null, target: 5000, accessory_details: "", remarks: "", is_start_auto: 0, start_date: "2026-12-10",
+	})
 })
 
 test("totals count pending rows, their pieces and the last end date", () => {
@@ -176,10 +180,13 @@ test("the intro helper text is gone from the Finishing Allocation tab", () => {
 	assert.ok(!source.includes("Lots per finishing unit in priority order"))
 })
 
-test("only the first open row's Start is typed; a new unit has no start date field", async () => {
+test("every open row's Start is typed; the first open row's sets the unit start; a new unit has no start date field", async () => {
 	const { startDateRow } = await import("../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js")
 	assert.equal(startDateRow(rows).name, "b")
 	assert.equal(startDateRow([]), null)
+	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
+	assert.ok(cell.includes("column.key === 'start_date' && canWrite && !row.is_done"))
+	assert.ok(cell.includes("props.row.is_start_auto = props.isStartRow || !value"))
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
 	assert.ok(!tab.includes("First start date") && !table.includes("First start date"))
@@ -257,6 +264,17 @@ test("a merge result drops the rows the server removed even while the user has n
 	const saves = createAllocationSaves({ units: () => [unit], save: null, merge: null })
 	saves.applyResult(unit, { name: "A", modified: "m1", rows: [{ name: "A-1", lot: "LA", quantity: null }] }, 1)
 	assert.deepEqual(unit.rows.map((row) => row.name), ["A-1", ""])
+})
+
+test("a save result keeps a Start the user typed meanwhile and takes the server's date on auto rows", async () => {
+	const { createAllocationSaves } = await import("../src/departments/planning/time-and-action/finishing-allocation/allocationSaves.js")
+	const server = [{ name: "A-1", lot: "LA", start_date: "2026-12-01", is_start_auto: true }, { name: "A-2", lot: "LB", start_date: "2026-12-02", is_start_auto: true }]
+	const unit = {
+		allocation: { name: "A", rows: server }, version: 2,
+		rows: [{ ...server[0], start_date: "2026-12-10", is_start_auto: false }, { ...server[1], start_date: "2026-11-01" }],
+	}
+	createAllocationSaves({ units: () => [unit], save: null, merge: null }).applyResult(unit, { name: "A", modified: "m1", rows: server }, 1)
+	assert.deepEqual(unit.rows.map((row) => [row.start_date, row.is_start_auto]), [["2026-12-10", false], ["2026-12-02", true]])
 })
 
 test("open lots on no unit show in an Unassigned card where a unit is picked", () => {

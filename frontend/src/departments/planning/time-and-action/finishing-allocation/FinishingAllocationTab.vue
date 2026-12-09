@@ -120,8 +120,9 @@ function reorder(unit, row, beforeRow) {
 	queueSave(unit)
 }
 
+/** The first open row's typed Start is the unit's first start date; cleared, or unchanged, it only saves the row as auto. */
 function setStartDate(unit, value) {
-	if (!value || value === unit.allocation.start_date) return
+	if (!value || value === unit.allocation.start_date) return queueSave(unit)
 	unit.allocation.start_date = value
 	queueSave(unit, { startDate: value })
 }
