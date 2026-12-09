@@ -239,6 +239,19 @@ export function sameForAll(model, rows, columns, range) {
 	return { model: setCells(model, changes), changes }
 }
 
+/** Copies a row's first column group (up to the first repeated field) onto the same fields in its other columns; blank sources stay put. */
+export function fillRow(model, rows, columns, row) {
+	const result = sameForAll(model, rows, columns, { top: row, bottom: row, left: 0, right: firstGroupEnd(columns) })
+	const changes = result.changes.filter((change) => change.value !== null && change.value !== "")
+	return { model: setCells(model, changes), changes }
+}
+
+export function firstGroupEnd(columns) {
+	const fields = columns.map((column) => column.field || column.type || "text")
+	const repeat = fields.findIndex((field, index) => fields.indexOf(field) !== index)
+	return (repeat < 0 ? columns.length : repeat) - 1
+}
+
 function samePeer(source, column) {
 	if (source.field || column.field) return source.field === column.field
 	return (source.type || "text") === (column.type || "text")
