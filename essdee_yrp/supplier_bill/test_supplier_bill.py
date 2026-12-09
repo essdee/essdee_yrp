@@ -91,17 +91,14 @@ class TestBillPages(IntegrationTestCase):
 		self.assertEqual(instructions["ai_model"], "Gemini 3.1 Lite")
 		self.assertIn("YRP-GRN", instructions["prompt"])
 
-	def test_reads_model_json_into_references(self):
-		reply = {
-			"data": {"supplier_name": "ABC", "supplier_gstin": "33abc", "grn_numbers": ["YRP-GRN-2026-1"]}
-		}
-		with patch.object(extraction, "call_model", return_value=reply) as call:
+	def test_reads_agy_json_into_references(self):
+		reply = {"supplier_name": "ABC", "supplier_gstin": "33abc", "grn_numbers": ["YRP-GRN-2026-1"]}
+		with patch.object(extraction, "_ask_agy", return_value=reply) as ask:
 			result = extraction.read_bill_content(_jpeg_bytes(), "bill.jpeg")
 		self.assertEqual(result["grn_numbers"], ["YRP-GRN-2026-1"])
 		self.assertEqual(result["supplier_gstin"], "33ABC")
-		self.assertEqual(call.call_args.args[0], "Gemini 3.1 Lite")
-		purposes = frappe.get_meta("I2A LLM Call").get_field("purpose").options.split("\n")
-		self.assertIn(call.call_args.kwargs["purpose"], purposes)
+		self.assertIn("YRP-GRN", ask.call_args.args[0])
+		self.assertEqual(len(ask.call_args.args[1]), 1)
 
 
 class TestSupplierBillGrns(IntegrationTestCase):

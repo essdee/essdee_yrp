@@ -18,7 +18,7 @@ function editorPage(api) {
 		...modules,
 		vue: Vue,
 		"vue-router": { useRoute: () => route, useRouter: () => ({ push: async () => {}, replace: async () => {} }), onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
-		"primevue/usetoast": { useToast: () => ({ add() {} }) },
+		"primevue/usetoast": { useToast: () => ({ add() {}, remove() {} }) },
 		"./accountsViews.js": accountsViews,
 		"../../api/accounts.js": { savePurchaseInvoice() {}, fetchExpenseHeads() {}, ...api },
 		"./components/PurchaseInvoiceEditorBody.vue": (props) => Vue.h("body", props),

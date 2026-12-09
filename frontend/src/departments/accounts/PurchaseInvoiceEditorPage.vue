@@ -272,6 +272,8 @@ function mergeExpenseHeads(rows) {
 /** Selects the GRNs read from the Bill Tracking's supplier bill, then fetches them. */
 async function readSupplierBill(request) {
 	fetching.value = true
+	const reading = { severity: "info", summary: "Reading supplier bill…", detail: "Finding the GRNs on the bill. This can take a minute.", life: 240000 }
+	toast.add(reading)
 	try {
 		const result = await getSupplierBillGrns(billTracking.value) || {}
 		if (!isCurrentRequest(request)) return
@@ -282,6 +284,7 @@ async function readSupplierBill(request) {
 	} catch (reason) {
 		if (isCurrentRequest(request)) showActionError("Supplier bill could not be read", reason, "Unable to read the supplier bill.")
 	} finally {
+		toast.remove(reading)
 		if (isCurrentRequest(request)) fetching.value = false
 	}
 	if (isCurrentRequest(request) && grns.value.length) await fetchSelectedGrns()
