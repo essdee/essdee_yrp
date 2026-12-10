@@ -313,8 +313,8 @@ export function panelGroupGrid(matrix, panel, { diaOptions = [] } = {}) {
 		rowHeaderLabel: matrix?.attributes?.primary || "",
 		rows: (panel?.rows || []).map((row) => ({ key: String(row.primary_value), label: String(row.primary_value) })),
 		columns: packings.flatMap((packing) => [
-			{ key: panelColumn(packing, "dia"), label: `${packing} Dia`, ...diaColumn(diaOptions), ...PANEL_CELL.dia },
-			{ key: panelColumn(packing, "weight"), label: `${packing} kg`, type: "number", precision: 4, min: 0.0001, field: "weight", ...PANEL_CELL.weight },
+			{ key: panelColumn(packing, "dia"), label: `${packing} Dia`, group: packing, heading: "Dia", ...diaColumn(diaOptions), ...PANEL_CELL.dia },
+			{ key: panelColumn(packing, "weight"), label: `${packing} kg`, group: packing, heading: "kg", type: "number", precision: 4, min: 0.0001, field: "weight", ...PANEL_CELL.weight },
 		]),
 		model: Object.fromEntries((panel?.rows || []).map((row) => [String(row.primary_value), Object.fromEntries(packings.flatMap((packing) => [
 			[panelColumn(packing, "dia"), row.values?.[packing]?.dia ?? null],
