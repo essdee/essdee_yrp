@@ -70,6 +70,7 @@ RECORD_FIELDS = (
 	"purchase_invoice",
 	"erp_purchase_invoice",
 	"assigned_to",
+	"sd_yrp_supplier_bill",
 )
 PERMISSION_TYPES = ("read", "write", "create", "submit", "cancel", "delete", "print")
 ACTION_LABELS = {
@@ -82,6 +83,7 @@ ACTION_LABELS = {
 	"create_erp_purchase_invoice": _("Create ERP Purchase Invoice"),
 	"show_purchase_invoice": _("Show YRP Purchase Invoice"),
 	"show_erp_purchase_invoice": _("Show ERP Purchase Invoice"),
+	"upload_supplier_bill": _("Upload Supplier Bill"),
 	"edit": _("Edit"),
 	"submit": _("Submit"),
 	"delete": _("Delete"),
@@ -182,6 +184,7 @@ def bill_tracking_actions(doc, permissions, role_permissions, can_acknowledge) -
 		"create_erp_purchase_invoice": _can_create_erp_purchase_invoice(doc, role_permissions),
 		"show_purchase_invoice": bool(doc.get("purchase_invoice")),
 		"show_erp_purchase_invoice": bool(doc.get("erp_purchase_invoice")),
+		"upload_supplier_bill": docstatus != 2 and permissions.get("can_write"),
 		"edit": docstatus == 0 and permissions.get("can_write"),
 		"submit": docstatus == 0 and permissions.get("can_submit"),
 		"delete": docstatus == 0 and permissions.get("can_delete"),

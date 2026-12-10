@@ -485,6 +485,7 @@ doc_events = {
 	"SD YRP FG Item Size Range": {"on_update": "essdee_yrp.product_sales.refresh_range_templates"},
 	"YRP Process Cost": {"before_validate": "essdee_yrp.process_cost.before_validate"},
 	"YRP Process": {"validate": "essdee_yrp.process_validations.validate"},
+	"Scanned Document": {"on_update": "essdee_yrp.supplier_bill.scans.on_scanned_document_update"},
 	"YRP Production Order": {
 		"onload": "essdee_yrp.production_order_workflow.onload",
 		"before_validate": "essdee_yrp.production_order_workflow.before_validate",
