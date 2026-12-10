@@ -184,7 +184,8 @@ export function departmentDeskReports(department, capabilities, allowed = true) 
 	if (department === "purchase") keys.push("purchase-order-log", "lot-purchase-summary")
 	if (["purchase", "accounts"].includes(department)) keys.push("purchase-order-itemwise")
 	if (["purchase", "fabric-store", "accessory-store", "accounts"].includes(department)) keys.push("lot-consumption-report")
-	if (department === "accounts") keys.push("purchase-audit-report", "fg-stock-with-lot")
+	if (["purchase", "accounts"].includes(department)) keys.push("purchase-audit-report")
+	if (department === "accounts") keys.push("fg-stock-with-lot")
 	if (department === "sewing") keys.push("finishing-inward-updates")
 	return keys.filter(value => capabilities?.[value.replaceAll("-", "_")]?.can_read).map(value => ({
 		key: value.replaceAll("-", "_"), value, label: deskReportConfig[value].title, icon: "pi pi-table",

@@ -4,7 +4,8 @@ const WEB = "essdee_yrp.finishing_allocation.web"
 
 export const getAllocations = () => callMethod(`${WEB}.get_allocations`)
 
-export const getUnallocatedLots = (search) => callMethod(`${WEB}.get_unallocated_lots`, { search: search || null })
+export const getPendingTabCounts = () => callMethod(`${WEB}.get_pending_tab_counts`)
+
 
 export function createAllocation(unit, startDate, holidayList) {
 	return callMethod(`${WEB}.create_allocation`, { unit, start_date: startDate || null, holiday_list: holidayList || null })
@@ -37,6 +38,12 @@ export function mergeBackAllocationRow(allocation, row, others, rows) {
 export function addAllocationLots(allocation, lots) {
 	return callMethod(`${WEB}.add_lots`, { name: allocation.name, modified: allocation.modified, lots: JSON.stringify(lots) })
 }
+
+export function deleteAllocationRow(allocation, row) {
+	return callMethod(`${WEB}.delete_row`, { name: allocation.name, modified: allocation.modified, row })
+}
+
+export const deleteUnassigned = (timeAndAction) => callMethod(`${WEB}.delete_unassigned`, { time_and_action: timeAndAction })
 
 export function freezeDispatchDates(allocation) {
 	return callMethod(`${WEB}.freeze_dispatch_dates`, { name: allocation.name, modified: allocation.modified })

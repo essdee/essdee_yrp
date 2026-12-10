@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import cint, getdate, now_datetime
 
 from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_queue_starts
+from essdee_yrp.leave_allocation.holidays import get_work_station_calendars
 from essdee_yrp.planning.dashboard_workspace import has_dashboard_access
 from essdee_yrp.sewing.fi_dates import is_production_planner
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION, get_time_and_action
@@ -230,7 +231,11 @@ def update_start_date(time_and_action: str, start_date: str) -> None:
 	before = doc.start_date
 	frappe.db.set_value(TIME_AND_ACTION, doc.name, "start_date", getdate(start_date))
 	doc.reload()
-	rows = [ScheduleRow(row.action, row.lead_time) for row in doc.details]
+	calendars = get_work_station_calendars(row.work_station for row in doc.details)
+	rows = [
+		ScheduleRow(row.action, row.lead_time, holidays=calendars.get(row.work_station))
+		for row in doc.details
+	]
 	schedule = build_schedule(rows, get_dependencies(doc), doc.start_date, get_company_holidays())
 	for row in doc.details:
 		day = schedule[row.action]

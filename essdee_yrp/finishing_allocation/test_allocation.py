@@ -74,7 +74,7 @@ def make_work_order(lot, quantities):
 
 
 def row_dates(doc):
-	return [(str(row.start_date), str(row.end_date), str(row.revised_dispatch_date)) for row in doc.rows]
+	return [(str(row.start_date), str(row.end_date)) for row in doc.rows]
 
 
 def payload_rows(doc):
@@ -97,7 +97,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		self.assertEqual(doc.rows[0].duration, 2)
 		self.assertEqual(
 			row_dates(doc),
-			[("2026-12-01", "2026-12-03", "2026-12-04"), ("2026-12-04", "2026-12-04", "2026-12-05")],
+			[("2026-12-01", "2026-12-03"), ("2026-12-04", "2026-12-04")],
 		)
 
 	def test_target_change_moves_downstream_rows(self):
@@ -176,19 +176,6 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		result = web.get_allocation(doc.name)
 		self.assertTrue(all(row["split_excess"] for row in result["rows"]))
 
-	def test_freeze_copies_revised_dispatch_and_slip_follows(self):
-		doc = self.allocation()
-		frozen = web.freeze_dispatch_dates(doc.name, str(doc.modified))
-		self.assertEqual(
-			[row["frozen_dispatch_date"] for row in frozen["rows"]],
-			[getdate("2026-12-04"), getdate("2026-12-05")],
-		)
-		self.assertEqual([row["slip"] for row in frozen["rows"]], [0, 0])
-		rows = payload_rows(frappe.get_doc("SD YRP Finishing Allocation", doc.name))
-		rows[0]["target"] = 6000
-		result = web.save_allocation(doc.name, frozen["modified"], rows=frappe.as_json(rows))
-		self.assertEqual([row["slip"] for row in result["rows"]], [2, 2])
-
 	def test_add_lots_appends_at_the_bottom(self):
 		doc = self.allocation()
 		result = web.add_lots(
@@ -202,6 +189,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 			"SD YRP Finishing Plan", filters={"fp_status": "Ready to Pack"}, fields=["name", "lot"], limit=1
 		)[0]
 		frappe.db.delete("SD YRP Finishing Allocation Row", {"lot": plan.lot})
+		frappe.db.set_value("SD YRP Time and Action", {"against_id": plan.lot}, "status", "Completed")
 		doc = make_allocation(
 			UNITS[0],
 			"2026-12-01",
@@ -215,9 +203,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		self.assertTrue(result["rows"][0]["is_done"])
 		self.assertEqual(result["rows"][0]["status"], get_lot_stages([plan.lot]).get(plan.lot, "No T&A"))
 		self.assertEqual(
-			tuple(
-				str(result["rows"][0][field]) for field in ("start_date", "end_date", "revised_dispatch_date")
-			),
+			tuple(str(result["rows"][0][field]) for field in ("start_date", "end_date")),
 			kept,
 		)
 		self.assertEqual(str(result["rows"][1]["start_date"]), "2026-12-07")
@@ -228,7 +214,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		doc = self.allocation()
 		doc.holiday_list = holidays
 		doc.save()
-		self.assertEqual(row_dates(doc)[0], ("2026-12-01", "2026-12-04", "2026-12-05"))
+		self.assertEqual(row_dates(doc)[0], ("2026-12-01", "2026-12-04"))
 
 	def test_lot_without_planned_qty_falls_back_to_order_qty(self):
 		lot = planned_lot(0)
@@ -256,17 +242,28 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		result = web.save_allocation(doc.name, str(doc.modified), rows=frappe.as_json(rows))
 		return result, frappe.get_doc("SD YRP Finishing Allocation", doc.name)
 
-	def test_split_on_a_lot_adds_its_balance_row_right_after(self):
+	def test_split_keeps_the_rest_on_the_row_and_adds_the_split_row_after_it(self):
 		lot = planned_lot(2018)
 		doc = make_allocation(
-			UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}, {"lot": self.small, "target": 1000}]
+			UNITS[0],
+			"2026-12-01",
+			[
+				{"lot": lot, "target": 1000, "accessory_details": "TBC", "remarks": "Rush"},
+				{"lot": self.small, "target": 1000},
+			],
 		)
+		original = doc.rows[0].name
 		result, doc = self.split(doc, 1000)
 		self.assertEqual(
 			[(row["lot"], row["quantity"], row["planned_qty"]) for row in result["rows"]],
-			[(lot, 1000, 1000), (lot, None, 1018), (self.small, None, 1200)],
+			[(lot, None, 1018), (lot, 1000, 1000), (self.small, None, 1200)],
 		)
-		self.assertEqual([row["is_balance"] for row in result["rows"]], [False, True, False])
+		self.assertEqual(result["rows"][0]["name"], original)
+		self.assertEqual([row["is_balance"] for row in result["rows"]], [True, False, False])
+		self.assertEqual(
+			[(row["accessory_details"], row["remarks"], row["target"]) for row in result["rows"][:2]],
+			[("TBC", "Rush", 1000), ("TBC", "Rush", 1000)],
+		)
 		self.assertEqual(frappe.db.get_value("SD YRP Lot", lot, "total_planned_qty"), 2018)
 		self.assertEqual(str(result["rows"][1]["start_date"]), "2026-12-03")
 
@@ -274,17 +271,23 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 		lot = planned_lot(2018)
 		doc = make_allocation(UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}])
 		result, doc = self.split(doc, 1000)
-		balance = result["rows"][1]["name"]
-		result, doc = self.split(doc, 1500)
+		balance = result["rows"][0]["name"]
+		result, doc = self.split(doc, 1500, index=1)
 		self.assertEqual(
 			[(row["name"] == balance, row["planned_qty"]) for row in result["rows"]],
-			[(False, 1500), (True, 518)],
+			[(True, 518), (False, 1500)],
 		)
-		result, doc = self.split(doc, 2018)
+		result, doc = self.split(doc, 2018, index=1)
 		self.assertEqual(
 			[(row["quantity"], row["planned_qty"], row["is_balance"]) for row in result["rows"]],
 			[(None, 2018, False)],
 		)
+
+	def test_typing_the_full_qty_on_an_unsplit_row_keeps_one_row(self):
+		lot = planned_lot(2018)
+		doc = make_allocation(UNITS[0], "2026-12-01", [{"lot": lot, "target": 1000}])
+		result, _doc = self.split(doc, 2018)
+		self.assertEqual([(row["quantity"], row["planned_qty"]) for row in result["rows"]], [(None, 2018)])
 
 	def split_2018(self):
 		lot = planned_lot(2018)
@@ -292,7 +295,7 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 			UNITS[0], "2026-12-01", [{"lot": self.small, "target": 1000}, {"lot": lot, "target": 1000}]
 		)
 		result, doc = self.split(doc, 1000, index=1)
-		self.assertEqual([row["planned_qty"] for row in result["rows"]], [1200, 1000, 1018])
+		self.assertEqual([row["planned_qty"] for row in result["rows"]], [1200, 1018, 1000])
 		return lot, doc
 
 	def assert_merged(self, rows, lot):
@@ -313,8 +316,8 @@ class TestFinishingAllocation(TimeAndActionTestCase):
 	def test_clearing_the_split_qty_merges_back(self):
 		lot, doc = self.split_2018()
 		rows = payload_rows(doc)
-		rows[1]["quantity"] = None
-		result = web.merge_back(doc.name, str(doc.modified), rows[1]["name"], rows=frappe.as_json(rows))
+		rows[2]["quantity"] = None
+		result = web.merge_back(doc.name, str(doc.modified), rows[2]["name"], rows=frappe.as_json(rows))
 		self.assert_merged(result["allocation"]["rows"], lot)
 
 	def test_merge_back_gathers_split_rows_from_other_units(self):

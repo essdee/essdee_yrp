@@ -221,7 +221,7 @@ function requestVisibility(value) {
 	})
 	emit("update:visible", false)
 }
-function emptyForm() { return { from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, comments: "" } }
+function emptyForm() { return { from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
 function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 </script>
 

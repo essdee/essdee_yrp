@@ -36,7 +36,10 @@ const placementReports = [
 	["fg-stock-with-lot", "sd_yrp_fg_stock_with_lot", "SD YRP FG Stock With Lot", ["accounts"]],
 ]
 
-for (const [key, , name, visibleDepartments] of [...stockReports, ...issuedReports, ...placementReports]) {
+// Its web filters differ from Desk, so it stays out of the Desk filter parity test.
+const purchaseAuditReport = ["purchase-audit-report", "sd_yrp_purchase_audit_report", "SD YRP Purchase Audit Report", ["purchase", "accounts"]]
+
+for (const [key, , name, visibleDepartments] of [...stockReports, ...issuedReports, ...placementReports, purchaseAuditReport]) {
 	test(`${name} appears only in its allowed departments with report access`, async () => {
 		const { departmentDeskReports } = await config()
 		const capabilityKey = key.replaceAll("-", "_")
@@ -475,4 +478,12 @@ test("PO conditional dates and all Lot Consumption required filters reach the sh
 		await Vue.nextTick()
 		assert.deepEqual(requests, [{ lot: "C0925-57/1", start_date: "2026-02-01", end_date: "2026-02-28", item_group: "Purchase" }])
 	} finally { lot.__vue_app__.unmount() }
+})
+
+test("Merch & Purchase Reports list Jobwork, Non Jobwork Issued Items and Purchase Audit Report", async () => {
+	const { merchReportTabs } = await import(new URL("../src/departments/departmentReports.js", import.meta.url))
+	const keys = ["jobwork-issued-items", "non-jobwork-issued-items", "purchase-audit-report"]
+	const capabilities = Object.fromEntries(keys.map(key => [key.replaceAll("-", "_"), { can_read: true, can_report: true }]))
+	assert.deepEqual(merchReportTabs("merch-purchase", capabilities).map(tab => tab.value), keys)
+	assert.deepEqual(merchReportTabs("merch", capabilities).map(tab => tab.value), [])
 })

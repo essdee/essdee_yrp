@@ -407,6 +407,7 @@ jinja = {
 		"essdee_yrp.sewing.read_models.get_sewing_consumption_print_data",
 		"essdee_yrp.sewing.read_models.get_monthly_summary_print_data",
 		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_items",
+		"essdee_yrp.essdee_yrp.doctype.sd_yrp_grn_rework_item.sd_yrp_grn_rework_item.get_rework_print_series",
 	],
 }
 
@@ -497,7 +498,8 @@ doc_events = {
 		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
 	},
 	"SD YRP Time and Action": {
-		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_time_and_action_lot",
+		"after_insert": "essdee_yrp.finishing_allocation.auto.allocate_time_and_action",
+		"on_update": "essdee_yrp.finishing_allocation.time_and_action_dates.refresh_allocation_dates",
 	},
 	"SD YRP Lot": {
 		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
@@ -576,14 +578,12 @@ doc_events = {
 		"validate": "essdee_yrp.work_order_hooks.validate",
 		"before_update_after_submit": "essdee_yrp.work_order_hooks.before_update_after_submit",
 		"before_cancel": "essdee_yrp.sewing.plan.before_work_order_cancel",
-		"on_update": "essdee_yrp.finishing_allocation.auto.allocate_work_order_lot",
 		"on_submit": [
 			"essdee_yrp.finishing.work_order.on_submit",
 			"essdee_yrp.sewing.plan.on_work_order_submit",
 			"essdee_yrp.finishing.rebuild.on_work_order_lifecycle_change",
 			"essdee_yrp.fabric_bill.closing.close_bills",
 			"essdee_yrp.wo_assignment.work_orders.on_work_order_submit",
-			"essdee_yrp.finishing_allocation.auto.allocate_work_order_lot",
 		],
 		"on_cancel": [
 			"essdee_yrp.finishing.work_order.on_cancel",
