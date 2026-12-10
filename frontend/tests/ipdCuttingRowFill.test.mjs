@@ -29,6 +29,17 @@ test("panel consumption columns are fixed narrow widths with a compact column fi
 	assert.deepEqual([weight.width, weight.configurable, weight.compact, weight.fill], [80, false, true, true])
 })
 
+test("panel consumption columns group each colour over its Dia and kg headings", () => {
+	const columns = grid().columns
+	assert.deepEqual(columns.map((column) => [column.group, column.heading]), [["Navy", "Dia"], ["Navy", "kg"], ["Red", "Dia"], ["Red", "kg"], ["Black", "Dia"], ["Black", "kg"]])
+	assert.equal(columns[0].label, "Navy Dia")
+	const entryGrid = fs.readFileSync(new URL("../src/components/common/EntryGrid.vue", import.meta.url), "utf8")
+	assert.match(entryGrid, /<th v-for="group in columnGroups" :key="group\.key" scope="colgroup" :colspan="group\.span"/)
+	assert.match(entryGrid, /\{\{ column\.heading \|\| column\.label \}\}/)
+	// Only user-sized columns pin the table to pixel widths; fixed-only grids stretch to the card.
+	assert.match(entryGrid, /width: hasTrailingColumn\.value \? `\$\{width\}px` : `max\(100%, \$\{width\}px\)`/)
+})
+
 test("the first column group ends where a field repeats", () => {
 	assert.equal(firstGroupEnd(grid().columns), 1)
 	assert.equal(firstGroupEnd([{ field: "dia" }, { field: "weight" }]), 1)
