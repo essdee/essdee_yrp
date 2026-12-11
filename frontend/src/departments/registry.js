@@ -90,7 +90,7 @@ export const departments = [
 		shortLabel: "MP",
 		path: "/merch-purchase",
 		combines: ["merch", "purchase"],
-		sections: { lots: "lots", po_material_requests: "po-material-requests", reports: "reports" },
+		sections: { lots: "lots", po_material_requests: "po-material-requests", item_attribute_values: "item-attribute-values", reports: "reports" },
 		component: landing("merch-purchase", () => import("./MerchPurchase.vue")),
 	},
 	{

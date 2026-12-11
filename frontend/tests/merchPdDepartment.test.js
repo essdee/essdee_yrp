@@ -61,7 +61,7 @@ test("the department combines Merch, Purchase and PD sections in the registry", 
 		po_material_requests: ["/merch-pd/po-material-requests", "/merch/po-material-requests", "/purchase/po-material-requests"],
 		work_order_assignments: ["/merch-pd/work-order-assignments"],
 	})
-	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 23, "other combined departments keep every section")
+	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 24, "other combined departments keep every section")
 	assert.deepEqual(locked.workspaces, workspaces)
 })
 
