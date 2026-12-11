@@ -3,9 +3,9 @@
 import frappe
 from frappe import _
 from frappe.utils import flt, nowdate, nowtime
-from yrp.stock.secondary_uom import scale_secondary_quantities, set_secondary_quantities
 
 from essdee_yrp.cutting.movement import get_location_address
+from essdee_yrp.secondary_uom.rule import scale_secondary_quantities, set_secondary_quantities
 
 
 def _row_dict(row):

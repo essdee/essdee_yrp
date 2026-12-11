@@ -25,7 +25,6 @@ from yrp.stock.save_stock_items import (
 	ungroup_correction_items_from_ui,
 	ungroup_items_from_ui,
 )
-from yrp.stock.secondary_uom import clean_secondary_quantities
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 	get_purchase_order_defaults,
 	get_purchase_order_lot_fieldname,
@@ -62,6 +61,7 @@ from essdee_yrp.overrides.goods_received_note import (
 from essdee_yrp.overrides.inspection_entry import (
 	get_initial_payload as get_inspection_initial_payload,
 )
+from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 
 GOODS_RECEIVED_NOTE_FIELDS = (
 	"naming_series",

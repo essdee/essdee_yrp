@@ -5,13 +5,13 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from yrp.stock.secondary_uom import SecondaryUOMs
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer import (
 	ITEM_EDITOR_CONFIG,
 	SDYRPLotTransfer,
 )
 from essdee_yrp.fabric_store import web_workspace
+from essdee_yrp.secondary_uom.rule import SecondaryUOMs
 
 
 class LotTransferRow(frappe._dict):

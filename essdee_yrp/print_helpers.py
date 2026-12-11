@@ -159,7 +159,7 @@ def get_secondary_qty(item):
 
 def get_secondary_totals(cells, item=None):
 	"""{UOM: qty} over the cells, reading every secondary UOM each cell holds; zero UOMs are left out."""
-	from yrp.stock.secondary_uom import get_stored_secondary_quantities
+	from essdee_yrp.secondary_uom.rule import get_stored_secondary_quantities
 
 	totals = OrderedDict()
 	for cell in cells:

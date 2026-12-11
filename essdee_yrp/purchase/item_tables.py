@@ -147,7 +147,7 @@ def parse_item_tables(values, stock_uom, doc=None) -> dict:
 
 def _parse_secondary_uoms(raw, is_staged) -> list[dict]:
 	"""Stage membership is checked when the Item saves, against its Dependent Attribute Mapping."""
-	from yrp.stock.secondary_uom import validate_secondary_uom_rows
+	from essdee_yrp.secondary_uom.rule import validate_secondary_uom_rows
 
 	rows = []
 	for index, row in enumerate(_rows(raw, "secondary_uoms"), 1):

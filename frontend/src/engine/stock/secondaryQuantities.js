@@ -1,4 +1,4 @@
-// Mirrors yrp.stock.secondary_uom: the secondary_uom/secondary_qty pair is the row's chosen entry.
+// Mirrors essdee_yrp.secondary_uom.rule: the secondary_uom/secondary_qty pair is the row's chosen entry.
 const EMPTY_RULE = Object.freeze({ uoms: [], mandatory: [], default: null });
 
 export function secondaryRule(rule, fallbackUom) {

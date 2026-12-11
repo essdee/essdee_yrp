@@ -1214,7 +1214,7 @@ def aggregate_packing_grn_rows_for_ui(rows):
 	added for the submitted matrix so repeated source allocations cannot overwrite
 	one another in ``group_items_for_ui``.
 	"""
-	from yrp.stock.secondary_uom import add_secondary_quantities
+	from essdee_yrp.secondary_uom.rule import add_secondary_quantities
 
 	normalized = normalize_cutting_grn_row_indexes(rows)
 	groups = {}

@@ -6,7 +6,7 @@
 </template>
 <script setup>
 import {ref} from 'vue';
-import ItemDimensionFetcher from '../../../../yrp/yrp/public/js/Stock/components/ItemDimensionFetch.vue';
+import ItemDimensionFetcher from './secondary_uom/Stock/components/ItemDimensionFetch.vue';
 const props = defineProps({frm: Object});
 const items = ref([]);
 const fields = [

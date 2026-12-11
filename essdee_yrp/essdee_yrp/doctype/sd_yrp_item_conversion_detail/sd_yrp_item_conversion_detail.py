@@ -2,7 +2,8 @@
 # For license information, please see license.txt
 
 from frappe.model.document import Document
-from yrp.stock.secondary_uom import SecondaryQuantitiesRow
+
+from essdee_yrp.secondary_uom.rule import SecondaryQuantitiesRow
 
 
 class SDYRPItemConversionDetail(SecondaryQuantitiesRow, Document):
