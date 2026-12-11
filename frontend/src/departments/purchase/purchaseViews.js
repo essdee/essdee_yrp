@@ -232,10 +232,8 @@ export function itemKindLabel(attributes = []) {
 	return names.length ? `Item with variants (${names.join(" × ")})` : "Plain item"
 }
 
-export function itemListFilters(mode = "purchase") {
-	if (mode === "disabled") return [["disabled", "=", 1]]
-	const filters = mode === "purchase" ? [["is_purchase_item", "=", 1]] : []
-	return [...filters, ["disabled", "=", 0]]
+export function itemListFilters(mode = "all") {
+	return [["disabled", "=", mode === "disabled" ? 1 : 0]]
 }
 
 export function itemRoutePath(name) {
