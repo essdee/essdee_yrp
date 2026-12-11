@@ -44,6 +44,13 @@ export function purchaseLauncherItems() {
 			to: "/purchase/bill-tracking",
 		},
 		{
+			key: "purchase_invoices",
+			label: "Purchase Invoice",
+			description: "Supplier bills against GRNs, with approval and ERP sync.",
+			icon: "pi pi-file",
+			to: "/purchase/purchase-invoices",
+		},
+		{
 			key: "po_material_requests",
 			label: "PO Material Request",
 			description: "Yarn needed for Lots’ cloth programs; raise yarn Purchase Orders.",

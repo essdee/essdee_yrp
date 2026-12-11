@@ -1153,7 +1153,23 @@ const routes = [
 	},
 	{
 		path: "/purchase/bill-tracking/:billTrackingId", name: PURCHASE_ROUTES.billTracking, component: BillTracking,
-		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit }),
+		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit, purchaseInvoiceNewRouteName: PURCHASE_ROUTES.purchaseInvoiceNew, purchaseInvoiceViewRouteName: PURCHASE_ROUTES.purchaseInvoice }),
+	},
+	{
+		path: "/purchase/purchase-invoices", name: PURCHASE_ROUTES.purchaseInvoices, component: PurchaseInvoices,
+		props: { backTo: "/purchase", backLabel: "Purchase", eyebrow: "Purchase", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, newRouteName: PURCHASE_ROUTES.purchaseInvoiceNew },
+	},
+	{
+		path: "/purchase/purchase-invoices/new", name: PURCHASE_ROUTES.purchaseInvoiceNew, component: PurchaseInvoiceEditorPage,
+		props: { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices },
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId/edit", name: PURCHASE_ROUTES.purchaseInvoiceEdit, component: PurchaseInvoiceEditorPage,
+		props: idProps("purchaseInvoiceId", { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices }),
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId", name: PURCHASE_ROUTES.purchaseInvoice, component: PurchaseInvoice,
+		props: idProps("purchaseInvoiceId", { backTo: "/purchase/purchase-invoices", backLabel: "Purchase Invoices", listRouteName: PURCHASE_ROUTES.purchaseInvoices, editRouteName: PURCHASE_ROUTES.purchaseInvoiceEdit }),
 	},
 	{
 		path: "/purchase/stock-transfers",

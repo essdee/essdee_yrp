@@ -79,6 +79,7 @@
 	"purchase:items",
 	"purchase:item_prices",
 	"purchase:bill_tracking",
+	"purchase:purchase_invoices",
 	"purchase:po_material_requests",
 	"purchase:fabric_bills",
 	"purchase:goods_received_notes",
