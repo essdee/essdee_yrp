@@ -257,8 +257,11 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 				)
 			else:
 				plan = _calculate_new_consumption_plan(self, plan_kind)
-			if not plan and any(
-				flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or []
+			# A manual-entry process consumes only what the user entered, possibly nothing.
+			if (
+				not plan
+				and plan_kind != "manual"
+				and any(flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or [])
 			):
 				frappe.throw(_empty_consumption_plan_message(self, plan_kind))
 			from essdee_yrp.fabric_grn import load_submitted_consumption_plan, populate_grn_deliverables
@@ -678,6 +681,10 @@ def _new_consumption_plan_kind(grn):
 		return "folding"
 	if grn.get("cutting_laysheet"):
 		return "cutting"
+	from essdee_yrp.manual_entry_grn import is_manual_entry_grn
+
+	if is_manual_entry_grn(grn):
+		return "manual"
 	if grn.get("includes_packing"):
 		return "packing"
 
@@ -708,6 +715,10 @@ def preview_consumed_materials(grn):
 	plan_kind = _new_consumption_plan_kind(grn)
 	if not plan_kind or plan_kind == "cutting":
 		return
+	if plan_kind == "manual":
+		from essdee_yrp.manual_entry_grn import prepare_manual_entries
+
+		return prepare_manual_entries(grn)
 	from essdee_yrp.fabric_grn import populate_grn_deliverables
 
 	message_count = len(frappe.local.message_log)
@@ -729,6 +740,12 @@ def preview_consumed_materials(grn):
 
 
 def _calculate_new_consumption_plan(grn, plan_kind):
+	if plan_kind == "manual":
+		from essdee_yrp.manual_entry_grn import calculate_manual_consumption_plan
+
+		return calculate_manual_consumption_plan(
+			grn, work_order_doc=grn.flags.get("cloth_execution_locked_work_order")
+		)
 	if plan_kind == "folding":
 		from essdee_yrp.folding_lot import calculate_folding_consumption_plan
 
