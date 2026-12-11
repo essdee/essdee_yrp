@@ -23,6 +23,16 @@ class YRPSecondaryStockReconciliation(Document):
 		seen = {}
 		for row in self.items:
 			self.validate_row(row, seen)
+		self.keep_changed_rows()
+
+	def keep_changed_rows(self):
+		precision = get_stock_qty_precision()
+		changed = [row for row in self.items if flt(row.difference, precision)]
+		if not changed:
+			frappe.throw(_("No Secondary Qty was changed."))
+		self.set("items", changed)
+		for index, row in enumerate(changed, start=1):
+			row.idx = index
 
 	def validate_row(self, row, seen):
 		if row.secondary_uom not in get_variant_secondary_uoms(row.item).mandatory:
@@ -52,11 +62,6 @@ class YRPSecondaryStockReconciliation(Document):
 	@property
 	def posting_datetime(self):
 		return get_datetime(f"{self.posting_date} {self.posting_time or '00:00:00'}")
-
-	def before_submit(self):
-		precision = get_stock_qty_precision()
-		if not any(flt(row.difference, precision) for row in self.items):
-			frappe.throw(_("No Secondary Qty was changed."))
 
 	def on_submit(self):
 		make_reconciliation_entries(self)

@@ -55,11 +55,15 @@ class TestYRPSecondaryStockReconciliation(FrappeTestCase):
 		receipt.insert(ignore_permissions=True)
 		receipt.submit()
 
-	def _count(self, lot=None, **counted):
+	def _fetch(self, lot=None):
 		doc = frappe.new_doc("YRP Secondary Stock Reconciliation")
 		doc.warehouse = self.warehouse
 		doc.set(self.lot_field, lot)
 		doc.get_stock_items()
+		return doc
+
+	def _count(self, **counted):
+		doc = self._fetch()
 		for row in doc.items:
 			if row.secondary_uom in counted:
 				row.qty = counted[row.secondary_uom]
@@ -79,14 +83,11 @@ class TestYRPSecondaryStockReconciliation(FrappeTestCase):
 		return frappe.db.count("YRP Stock Ledger Entry", {"item": self.item, "warehouse": self.warehouse})
 
 	def test_get_items_lists_each_manage_stock_uom_with_its_balance(self):
-		doc = self._count()
+		doc = self._fetch()
 		rows = [(row.item, row.secondary_uom, flt(row.current_qty), flt(row.qty)) for row in doc.items]
 		self.assertEqual(rows, [(self.item, "Roll", 5, 5), (self.item, "Bag", 3, 3)])
 		self.assertEqual(doc.items[0].get(self.lot_field), self.dimensions[self.lot_field])
-		other_lot = frappe.new_doc("YRP Secondary Stock Reconciliation")
-		other_lot.warehouse = self.warehouse
-		other_lot.set(self.lot_field, "_No Such Lot")
-		other_lot.get_stock_items()
+		other_lot = self._fetch("_No Such Lot")
 		self.assertEqual(other_lot.items, [], "a Lot narrows Get Items")
 
 	def test_submit_writes_only_secondary_ledger_and_cancel_restores(self):
@@ -103,9 +104,15 @@ class TestYRPSecondaryStockReconciliation(FrappeTestCase):
 		doc.cancel()
 		self.assertEqual(self._balances(), {"Roll": 5, "Bag": 3})
 
+	def test_save_keeps_only_changed_rows(self):
+		doc = self._count(Bag=1)
+		self.assertEqual([(row.idx, row.secondary_uom, flt(row.qty)) for row in doc.items], [(1, "Bag", 1)])
+		doc.reload()
+		self.assertEqual([row.secondary_uom for row in doc.items], ["Bag"])
+
 	def test_unchanged_negative_or_unmanaged_counts_are_refused(self):
-		self.assertRaisesRegex(frappe.ValidationError, "No Secondary Qty was changed", self._count().submit)
+		self.assertRaisesRegex(frappe.ValidationError, "No Secondary Qty was changed", self._count)
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be negative", self._count, Roll=-1)
-		doc = self._count()
+		doc = self._count(Roll=4)
 		doc.items[0].secondary_uom = "Kg"
 		self.assertRaisesRegex(frappe.ValidationError, "not a Manage Stock Secondary UOM", doc.save)
