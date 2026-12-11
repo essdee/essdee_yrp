@@ -119,6 +119,7 @@ export const DEPARTMENT_RECORD_ROUTES = {
 		"YRP Production Order": (name) => `/web/purchase/production-orders/${encodeURIComponent(name)}`,
 		"Purchase Order": (name) => `/web/purchase/purchase-orders/${encodeURIComponent(name)}`,
 		"YRP Bill Tracking": (name) => `/web/purchase/bill-tracking/${encodeURIComponent(name)}`,
+		"YRP Purchase Invoice": (name) => `/web/purchase/purchase-invoices/${encodeURIComponent(name)}`,
 		"YRP Goods Received Note": (name) => `/web/purchase/goods-received-notes/${encodeURIComponent(name)}`,
 	},
 	"/pd": {
