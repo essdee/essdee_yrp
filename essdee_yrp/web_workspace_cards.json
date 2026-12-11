@@ -111,6 +111,7 @@
 	"merch-purchase:item_conversions",
 	"merch-purchase:box_stickers",
 	"merch-purchase:excel_stickers",
+	"merch-purchase:item_attribute_values",
 	"merch-purchase:reports",
 	"merch-pd:lots",
 	"merch-pd:item_production_details",
