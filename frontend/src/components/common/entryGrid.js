@@ -144,7 +144,7 @@ function coerceOption(column, text) {
 	if (clean === "") return { value: null, error: "" }
 	const options = optionValues(column)
 	if (!options.length && column.type === "link") return { value: clean, error: "" }
-	const match = options.find((option) => String(option).toLowerCase() === clean.toLowerCase())
+	const match = options.find((option) => String(option).trim().toLowerCase() === clean.toLowerCase())
 	return match === undefined
 		? { value: null, error: `${clean} is not one of the allowed values.` }
 		: { value: match, error: "" }
