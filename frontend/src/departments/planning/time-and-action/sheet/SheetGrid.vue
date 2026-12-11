@@ -8,7 +8,7 @@
 						v-for="column in sizedColumns"
 						:key="column.key"
 						scope="col"
-						draggable="true"
+						:draggable="!column.locked"
 						:data-column="column.key"
 						:class="headerClass(column)"
 						:style="stickyStyle(column)"

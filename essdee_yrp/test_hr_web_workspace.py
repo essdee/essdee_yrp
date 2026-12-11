@@ -132,6 +132,21 @@ class TestBillTrackingActions(TestCase):
 		)
 		self.assertTrue(allowed["request_cancel"]["allowed"])
 
+	def test_supplier_bill_upload_needs_write_and_an_uncancelled_bill(self):
+		submitted = FakeBillTracking(docstatus=1)
+		allowed = web_workspace.bill_tracking_actions(
+			submitted, action_permissions(), role_permissions(), can_acknowledge=False
+		)
+		self.assertTrue(allowed["upload_supplier_bill"]["allowed"])
+		read_only = web_workspace.bill_tracking_actions(
+			submitted, action_permissions(can_write=False), role_permissions(), can_acknowledge=False
+		)
+		self.assertFalse(read_only["upload_supplier_bill"]["allowed"])
+		cancelled = web_workspace.bill_tracking_actions(
+			FakeBillTracking(docstatus=2), action_permissions(), role_permissions(), can_acknowledge=False
+		)
+		self.assertFalse(cancelled["upload_supplier_bill"]["allowed"])
+
 	def test_bill_received_needs_unreceived_last_row(self):
 		doc = FakeBillTracking(
 			bill_tracking_history=[

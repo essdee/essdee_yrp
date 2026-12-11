@@ -425,7 +425,7 @@ const secondaryFieldGroups = computed(() => fieldGroups.value.filter((group) => 
 const afterMatrixFields = computed(() => visibleFields.value.filter((field) => afterMatrixFieldnames.has(field.fieldname)))
 const overviewDefinitions = [
 	{ key: "identity", label: "Document identity", description: "Source and production references", icon: "pi pi-id-card", fields: ["naming_series", "work_order", "purchase_order", "production_detail", "is_rework"] },
-	{ key: "movement", label: "Movement", description: "Dispatch route and destination", icon: "pi pi-truck", fields: ["from_location", "from_location_name", "from_warehouse", "from_address", "supplier", "supplier_name", "to_warehouse", "supplier_address"] },
+	{ key: "movement", label: "Movement", description: "Dispatch route and destination", icon: "pi pi-truck", fields: ["from_location", "from_location_name", "from_warehouse", "sd_yrp_material_request_time", "from_address", "supplier", "supplier_name", "to_warehouse", "supplier_address"] },
 	{ key: "schedule", label: "Logistics", description: "Posting and transport information", icon: "pi pi-calendar", fields: ["posting_date", "posting_time", "actual_date", "vehicle_no", "supplier_document_no"] },
 	{ key: "status", label: "Status & notes", description: "Dispatch controls and comments", icon: "pi pi-clipboard", fields: ["status", "includes_packing", "allow_non_bundle", "is_internal_unit", "transfer_complete", "letter_head", "comments"] },
 ]
@@ -811,7 +811,7 @@ const dcFieldGroups = [
 ]
 const dcGroupFields = {
 	document: ["naming_series", "work_order", "purchase_order", "posting_date", "posting_time", "edit_posting_date_and_time", "actual_date", "production_detail", "allow_non_bundle"],
-	movement: ["from_location", "from_warehouse", "from_address", "from_address_details", "supplier", "to_warehouse", "supplier_address", "supplier_address_details"],
+	movement: ["from_location", "from_warehouse", "sd_yrp_material_request_time", "from_address", "from_address_details", "supplier", "to_warehouse", "supplier_address", "supplier_address_details"],
 	logistics: ["vehicle_no", "supplier_document_no", "letter_head", "comments"],
 	controls: ["includes_packing", "additional_goods_value"],
 	transfer: ["is_internal_unit", "transfer_complete", "ste_transferred", "ste_transferred_percent"],

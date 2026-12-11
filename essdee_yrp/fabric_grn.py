@@ -259,9 +259,10 @@ def is_calculable_fabric_grn(grn):
 	from essdee_yrp.garment_grn import (
 		_is_identity_garment_grn,
 		_is_stitching_garment_grn,
+		_is_stitching_packing_grn,
 	)
 
-	if _is_identity_garment_grn(grn) or _is_stitching_garment_grn(grn):
+	if _is_identity_garment_grn(grn) or _is_stitching_garment_grn(grn) or _is_stitching_packing_grn(grn):
 		return False
 	wo = frappe.get_cached_doc("YRP Work Order", grn.against_id)
 	return bool(wo.get("production_detail") and wo.get("process_name"))
@@ -303,6 +304,7 @@ def calculate_consumption_plan(grn, work_order_doc=None):
 			wo.process_name,
 			demands,
 			identity=bool(identity_row or (step and step.get("shape") == "identity")),
+			dia_locked=is_dia_locked_work_order(wo),
 		)
 		rows = _align_cloth_input_rounding(
 			rows,
@@ -339,6 +341,7 @@ def _align_cloth_input_rounding(rows, wo, ipd, *, identity=False):
 		wo.process_name,
 		_get_output_demands(planned_grn, wo),
 		identity=identity,
+		dia_locked=is_dia_locked_work_order(wo),
 	)
 
 	def key(row, reference):
@@ -547,10 +550,26 @@ def _calculate_saved_work_order_inputs(wo, demands):
 	return _aggregate_rows(rows)
 
 
-def _calculate_consumed_rows(ipd, process_name, demands, identity=False):
-	"""Return matrix principal inputs plus Item BOM process consumables."""
+def get_route_dia_demand(demand):
+	"""Return (matrix demand, physical Dia) for an Actual-Dia output booked on another Dia's route."""
+	dia_attribute = get_dia_attribute()
+	physical_dia = demand["attrs"].get(dia_attribute)
+	reference = demand.get("reference_item_variant")
+	route_dia = _variant_attrs(reference).get(dia_attribute) if reference else None
+	if not (physical_dia and route_dia) or physical_dia == route_dia:
+		return demand, None
+	return {**demand, "attrs": {**demand["attrs"], dia_attribute: route_dia}}, physical_dia
+
+
+def _calculate_consumed_rows(ipd, process_name, demands, identity=False, dia_locked=False):
+	"""Return matrix principal inputs plus Item BOM process consumables.
+
+	On a Dia-locked WO an Actual-Dia output matches its route's matrix by the
+	route Dia; its inputs then carry the physical Dia back.
+	"""
 	from yrp.yrp.utils.ipd_engine import get_consumables, get_process_io
 
+	dia_attribute = get_dia_attribute()
 	rows = []
 	for physical_demand in demands:
 		for demand in _route_demands(physical_demand):
@@ -571,13 +590,15 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False):
 				)
 			else:
 				# Calculate each output separately so exact valuation lineage survives.
-				for input_row in get_process_io(ipd.name, process_name, [demand])["inputs"]:
+				lookup, physical_dia = get_route_dia_demand(demand) if dia_locked else (demand, None)
+				for input_row in get_process_io(ipd.name, process_name, [lookup])["inputs"]:
+					attrs = input_row.get("attrs") or {}
+					if physical_dia and attrs.get(dia_attribute):
+						attrs = {**attrs, dia_attribute: physical_dia}
 					rows.append(
 						{
 							**mapping,
-							"item_variant": _resolve_variant(
-								input_row["item"], input_row.get("attrs") or {}
-							),
+							"item_variant": _resolve_variant(input_row["item"], attrs),
 							"qty": input_row["qty"],
 							"uom": input_row.get("uom"),
 						}

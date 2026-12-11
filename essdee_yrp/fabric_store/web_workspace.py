@@ -216,6 +216,7 @@ STOCK_OPERATION_FIELDS = {
 		"vehicle_no",
 		"terms_and_condition",
 		"additional_amount",
+		"sd_yrp_excess_from_purchase_order",
 		"comments",
 	},
 	"stock_reconciliation": {

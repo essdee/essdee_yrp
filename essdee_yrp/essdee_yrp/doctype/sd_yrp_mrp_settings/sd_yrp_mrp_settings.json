@@ -48,6 +48,7 @@
   "enable_grn_document_no_unique_restriction",
   "fiscal_year_start_date",
   "fiscal_year_end_date",
+  "supplier_bill_i2a_action",
   "work_order_tab",
   "work_order_section",
   "allow_excess_grn",
@@ -396,6 +397,13 @@
    "mandatory_depends_on": "eval: doc.enable_vendor_bill_no_unique_restriction || doc.enable_grn_document_no_unique_restriction"
   },
   {
+   "description": "I2A Action that reads GRN numbers and the supplier from an uploaded supplier bill on Bill Tracking.",
+   "fieldname": "supplier_bill_i2a_action",
+   "fieldtype": "Link",
+   "label": "Supplier Bill I2A Action",
+   "options": "I2A Action"
+  },
+  {
    "fieldname": "senior_merch_role",
    "fieldtype": "Link",
    "label": "Senior Merch Role",
@@ -678,7 +686,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-07 18:00:00.000000",
+ "modified": "2026-12-09 17:20:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",

@@ -232,6 +232,29 @@ class TestDeskWebReports(IntegrationTestCase):
 					if selection not in (None, ""):
 						self.assertTrue(all(int(row["status"]) == int(selection) for row in rows if row.get("name")))
 
+	def test_purchase_order_itemwise_shows_header_ppo_in_desk_and_web(self):
+		self.assertEqual(get_web_reports()["purchase-order-itemwise"].base_columns["ppo"], "PPO")
+		name = f"_Test PO PPO {frappe.generate_hash(length=8)}"
+		# Isolate report rows without running Purchase Order validation.
+		frappe.get_doc({"doctype": "Purchase Order", "name": name, "transaction_date": "2099-01-15"}).db_insert()
+		for idx, item_code in enumerate(("_Test PPO Item A", "_Test PPO Item B"), start=1):
+			frappe.get_doc({
+				"doctype": "Purchase Order Item", "name": frappe.generate_hash(), "idx": idx,
+				"parent": name, "parenttype": "Purchase Order", "parentfield": "items", "item_code": item_code,
+			}).db_insert()
+		for idx, (ppo, item_name) in enumerate((("PPO-T1", "Boxer Trunks"), ("PPO-T2", "Vest")), start=1):
+			frappe.get_doc({
+				"doctype": "SD YRP Purchase Order Production Order", "name": frappe.generate_hash(), "idx": idx,
+				"parent": name, "parenttype": "Purchase Order", "parentfield": "production_orders",
+				"production_order": ppo, "item_name": item_name,
+			}).db_insert()
+		filters = {"purchase_order": name}
+		desk = run_desk_report("SD YRP Purchase Order Itemwise", filters=filters, ignore_prepared_report=True, are_default_filters=True)
+		web = run_web_report("purchase-order-itemwise", filters)
+		self.assertEqual([row["ppo"] for row in desk["result"]], ["PPO-T1 - Boxer Trunks, PPO-T2 - Vest"] * 2)
+		self.assertEqual(web["columns"], desk["columns"])
+		self.assertEqual(web["result"], desk["result"])
+
 	def test_finishing_inward_updates_is_registered(self):
 		self.assertIn("finishing-inward-updates", get_web_reports())
 
@@ -398,6 +421,7 @@ class TestDeskWebReports(IntegrationTestCase):
 				reports = department_report_capabilities(department, True)
 				self.assertEqual("dc_report" in reports, department in (*STOCK_DEPARTMENTS, "accounts"))
 				self.assertEqual("jobwork_issued_items" in reports, department in ("purchase", "accessory-store", "fabric-store", "accounts"))
+				self.assertEqual("purchase_audit_report" in reports, department in ("purchase", "accounts"))
 				self.assertEqual(department_report_capabilities(department, False), {})
 			self.assertEqual(set(department_report_capabilities("accounts", True)), {key.replace("-", "_") for key, _ in PLACEMENT_REPORTS} | {"grn_report", "dc_report", "purchase_order_itemwise", "lot_consumption_report", "purchase_audit_report", "fg_stock_with_lot"})
 

@@ -962,8 +962,6 @@ def get_packing_attributes(ipd):
 def update_order_details(doc_name):
 	doc = frappe.get_doc("SD YRP Lot", doc_name)
 	doc.check_permission("write")
-	if doc.has_time_and_action:
-		frappe.throw("Order Items cannot be recalculated after Time and Action is created.")
 	doc.calculate_order()
 	doc.save()
 
