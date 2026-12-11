@@ -376,6 +376,12 @@ class TestClothProgramAddWeight(IntegrationTestCase):
 			cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(-900))
 		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
 
+	def test_reduction_for_a_cloth_no_longer_demanded_is_ignored(self):
+		additions = self._add_weight(-1)
+		additions[0]["cloth_item"] = "ZZ TEST Dropped Cloth"
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=additions)
+		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
+
 	def test_zero_add_weight_clears_the_stored_additions(self):
 		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(10))
 		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(0))
