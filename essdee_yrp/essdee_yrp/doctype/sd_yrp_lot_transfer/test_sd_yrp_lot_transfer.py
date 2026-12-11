@@ -11,6 +11,7 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer impor
 	SDYRPLotTransfer,
 )
 from essdee_yrp.fabric_store import web_workspace
+from essdee_yrp.secondary_uom.rule import SecondaryUOMs
 
 
 class LotTransferRow(frappe._dict):
@@ -47,7 +48,7 @@ class TestLotTransferEditorParity(TestCase):
 			patch("essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer.get_dimension_fieldnames", return_value=["lot", "received_type", "quality_grade"]),
 			patch("yrp.stock.utils.apply_posting_datetime"),
 			patch("essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer.apply_dimension_defaults"),
-			patch("yrp.stock.uom.resolve_item_uom", return_value=frappe._dict(uom="Box", stock_uom="Nos", conversion_factor=2)),
+			patch("yrp.stock.uom.resolve_item_uom", return_value=frappe._dict(uom="Box", stock_uom="Nos", conversion_factor=2, secondary_uom=None, secondary_rule=SecondaryUOMs([]))),
 			patch("yrp.stock.utils.get_stock_balance", return_value=(100, 10)),
 		]
 		for name in ("validate_disabled", "validate_is_stock_item", "validate_cancelled_item"):

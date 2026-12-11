@@ -140,6 +140,41 @@ fixtures = [
 					"YRP Stock Ledger Entry-main-autoname",
 					"YRP Stock Reservation Entry-main-autoname",
 					"YRP Stock Reservation Entry-voucher_type-options",
+					"YRP Delivery Challan Item-ref_doctype-print_hide",
+					"YRP Delivery Challan Item-ref_docname-print_hide",
+					"YRP Delivery Challan Item-table_index-print_hide",
+					"YRP Delivery Challan Item-row_index-print_hide",
+					"YRP Delivery Challan Item-set_combination-print_hide",
+					"YRP Delivery Challan Item-secondary_qty-print_hide",
+					"YRP Delivery Challan Item-secondary_qty-label",
+					"YRP Delivery Challan Item-secondary_uom-print_hide",
+					"YRP Goods Received Note Item-ref_doctype-print_hide",
+					"YRP Goods Received Note Item-ref_docname-print_hide",
+					"YRP Goods Received Note Item-table_index-print_hide",
+					"YRP Goods Received Note Item-row_index-print_hide",
+					"YRP Goods Received Note Item-set_combination-print_hide",
+					"YRP Goods Received Note Item-secondary_qty-print_hide",
+					"YRP Goods Received Note Item-secondary_qty-label",
+					"YRP Goods Received Note Item-secondary_uom-print_hide",
+					"YRP Stock Entry Detail-table_index-print_hide",
+					"YRP Stock Entry Detail-row_index-print_hide",
+					"YRP Stock Entry Detail-secondary_qty-print_hide",
+					"YRP Stock Entry Detail-secondary_qty-label",
+					"YRP Stock Entry Detail-secondary_uom-print_hide",
+					"YRP Stock Reconciliation Item-table_index-print_hide",
+					"YRP Stock Reconciliation Item-row_index-print_hide",
+					"YRP Stock Reconciliation Item-secondary_qty-print_hide",
+					"YRP Stock Reconciliation Item-secondary_qty-label",
+					"YRP Stock Reconciliation Item-secondary_uom-print_hide",
+					"YRP Stock Reservation Entry-secondary_qty-label",
+					"YRP Stock Update Detail-table_index-print_hide",
+					"YRP Stock Update Detail-row_index-print_hide",
+					"YRP Stock Update Detail-secondary_qty-print_hide",
+					"YRP Stock Update Detail-secondary_qty-label",
+					"YRP Stock Update Detail-secondary_uom-print_hide",
+					"YRP Item Master Template-secondary_unit_of_measure-hidden",
+					"Item-secondary_unit_of_measure-hidden",
+					"Item Group-secondary_unit_of_measure-hidden",
 				],
 			],
 		],
@@ -249,7 +284,11 @@ yrp_registered_experiences = {
 }
 
 # Desk and /web page loads follow the role lists in SD YRP MRP Settings.
-before_request = ["essdee_yrp.navigation_access.gate_navigation"]
+before_request = [
+	"essdee_yrp.secondary_uom.yrp_patches.apply",
+	"essdee_yrp.navigation_access.gate_navigation",
+]
+before_job = ["essdee_yrp.secondary_uom.yrp_patches.apply"]
 
 # Includes in <head>
 # ------------------
@@ -314,6 +353,7 @@ doctype_js = {
 		"public/js/stock_entry.js",
 		"public/js/stock_entry_transfer_cancel_guard.js",
 	],
+	"YRP Stock Reconciliation": "public/js/secondary_uom/stock_reconciliation.js",
 }
 doctype_list_js = {
 	"SD YRP Cutting Plan": "public/js/cutting_plan_list.js",
@@ -369,6 +409,8 @@ jinja = {
 		"essdee_yrp.work_order_cloth_print.get_work_order_cloth_program",
 		"essdee_yrp.bulk_work_order.prints.get_bulk_challan_print",
 		"essdee_yrp.print_helpers.get_grn_structure",
+		"essdee_yrp.print_helpers.get_secondary_total_text",
+		"essdee_yrp.print_helpers.get_document_secondary_text",
 		"essdee_yrp.print_helpers.fetch_order_item_details",
 		"essdee_yrp.print_helpers.fetch_item_details",
 		"essdee_yrp.print_helpers.check_key_value_in_dict_or_list_of_dict",
@@ -540,6 +582,8 @@ doc_events = {
 		"validate": "essdee_yrp.item_validations.validate",
 		"on_update": "essdee_yrp.product_sales.ensure_size_variants",
 	},
+	"Item Group": {"validate": "essdee_yrp.secondary_uom.rule.validate_item_group"},
+	"YRP Item Master Template": {"validate": "essdee_yrp.secondary_uom.item.validate_item_master_template"},
 	"Supplier": {"after_insert": "essdee_yrp.api.supplier_warehouse.create_supplier_warehouse"},
 	"Warehouse": {"autoname": "essdee_yrp.overrides.warehouse.autoname"},
 	"YRP Item Item Attribute Mapping": {
@@ -671,6 +715,7 @@ doc_events = {
 	# doc.flags.from_grn_transfer). Blocks every other cancel path server-side so the
 	# UI hide (public/js/stock_entry_transfer_cancel_guard.js) cannot be bypassed.
 	"YRP Stock Entry": {
+		"before_insert": "essdee_yrp.secondary_uom.yrp_patches.set_grn_completion_secondary_quantities",
 		"before_print": "essdee_yrp.print_helpers.prepare_print_document",
 		"onload": "essdee_yrp.stock_entry_hooks.onload",
 		"before_validate": [
@@ -762,7 +807,15 @@ scheduler_events = {
 #
 # Specify custom mixins to extend the standard doctype controller.
 extend_doctype_class = {
-	"Item": "essdee_yrp.overrides.item.EssdeeItemMixin",
+	"Item": [
+		"essdee_yrp.overrides.item.EssdeeItemMixin",
+		"essdee_yrp.secondary_uom.item.SecondaryUOMItemMixin",
+	],
+	"YRP Delivery Challan Item": "essdee_yrp.secondary_uom.rule.SecondaryQuantitiesRow",
+	"YRP Goods Received Note Item": "essdee_yrp.secondary_uom.rule.SecondaryQuantitiesRow",
+	"YRP Stock Entry Detail": "essdee_yrp.secondary_uom.rule.SecondaryQuantitiesRow",
+	"YRP Stock Reconciliation Item": "essdee_yrp.secondary_uom.rule.SecondaryQuantitiesRow",
+	"YRP Stock Update Detail": "essdee_yrp.secondary_uom.rule.SecondaryQuantitiesRow",
 }
 
 # Base YRP owns ordinary GRNs. This subclass activates only the Essdee
@@ -836,7 +889,8 @@ override_whitelisted_methods = {
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Vouchers mark their own secondary ledger entries cancelled; those entries never block a cancel.
+ignore_links_on_delete = ["YRP Secondary Stock Ledger Entry"]
 
 # Request Events
 # ----------------

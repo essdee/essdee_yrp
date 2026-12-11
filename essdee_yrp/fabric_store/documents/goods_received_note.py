@@ -62,6 +62,7 @@ from essdee_yrp.overrides.goods_received_note import (
 from essdee_yrp.overrides.inspection_entry import (
 	get_initial_payload as get_inspection_initial_payload,
 )
+from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 
 GOODS_RECEIVED_NOTE_FIELDS = (
 	"naming_series",
@@ -872,6 +873,8 @@ def _copy_operator_values(source: Mapping, browser: Mapping) -> dict:
 		row["comments"] = browser.get("comments") or ""
 	if "secondary_qty" in browser:
 		row["secondary_qty"] = _number(browser.get("secondary_qty"), _("Secondary quantity"))
+	if browser.get("secondary_quantities"):
+		row["secondary_quantities"] = clean_secondary_quantities(browser["secondary_quantities"])
 	if "freight_amount" in browser:
 		row["freight_amount"] = _number(browser.get("freight_amount"), _("Freight amount"))
 	return row
