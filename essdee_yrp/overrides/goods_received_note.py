@@ -1537,9 +1537,10 @@ def _update_returned_deliverables(grn, *, cancel):
 			if cancel
 			else flt(deliverable.pending_quantity) + quantity
 		)
-		if pending < -QTY_TOLERANCE or pending > flt(deliverable.qty) + QTY_TOLERANCE:
+		# Over-delivery keeps pending negative, as the Delivery Challan stores it.
+		if pending > flt(deliverable.qty) + QTY_TOLERANCE:
 			frappe.throw(_("Returned pending quantity is invalid for {0}.").format(deliverable.item_variant))
-		deliverable.db_set("pending_quantity", max(pending, 0), update_modified=False)
+		deliverable.db_set("pending_quantity", flt(pending), update_modified=False)
 	_update_work_order_status(work_order.name)
 
 
