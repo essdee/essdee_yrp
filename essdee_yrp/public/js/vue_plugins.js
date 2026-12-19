@@ -286,7 +286,8 @@ frappe.production.ui.AccessoryItems = class {
 		this.vue.load_data(typeof items === "string" ? JSON.parse(items) : items);
 	}
 	get_data() {
-		return JSON.parse(JSON.stringify(this.vue.get_items()));
+		const items = this.vue.get_items();
+		return items == null ? null : JSON.parse(JSON.stringify(items));
 	}
 };
 

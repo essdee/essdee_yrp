@@ -38,6 +38,7 @@ import {ref, onMounted} from 'vue';
 import { SelectionFooter, useRowSelection, vEnterSubmits } from "yrp/public/js/utils/entryGrid.js";
 let root = ref(null)
 let items = ref({})
+let loaded = false
 let sample_doc = ref({})
 let accessoy_item = null
 let part = null
@@ -102,6 +103,7 @@ function close(){
 }
 
 function delete_item(key){
+    loaded = true
     cur_frm.dirty()
     delete items.value[key]
 }
@@ -122,6 +124,7 @@ function add_item(){
         frappe.msgprint("Enter the Value for Accessory")
         return
     }
+    loaded = true
     items.value[acc_name] = val
     accessoy_item.set_value(null)
     $(el).find(".cloth-type").html("")
@@ -133,10 +136,14 @@ function add_item(){
 }
 
 function load_data(item){
-    items.value = item
+    items.value = item && typeof item === "object" ? item : {}
+    loaded = true
 }
 
 function get_items(){
+    if(!loaded){
+        return null
+    }
     return items.value
 }
 
