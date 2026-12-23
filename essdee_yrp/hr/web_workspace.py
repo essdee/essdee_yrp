@@ -10,6 +10,7 @@ from yrp.yrp.doctype.yrp_bill_tracking.yrp_bill_tracking import (
 
 from essdee_yrp.api.duplicate import build_duplicate_values
 from essdee_yrp.erp_purchase_invoice import is_same_site_erp_available
+from essdee_yrp.hr import payroll
 from essdee_yrp.overrides.bill_tracking import (
 	CANCEL_APPROVED_STATUS,
 	CANCEL_PENDING_STATUS,
@@ -108,10 +109,16 @@ def get_capabilities() -> dict:
 				"can_read": bool(frappe.has_permission("YRP Bill Tracking", ptype="read")),
 				"can_create": bool(frappe.has_permission("YRP Bill Tracking", ptype="create")),
 			},
+			"payroll_process": get_payroll_capability(),
 			"reports": {"label": _("Reports"), "can_read": bool(reports)},
 		},
 		"reports": reports,
 	}
+
+
+def get_payroll_capability() -> dict:
+	"""Payroll Process runs on the HR site; see essdee_yrp.hr.payroll."""
+	return payroll.get_capability()
 
 
 def _readable_fieldnames(source):
