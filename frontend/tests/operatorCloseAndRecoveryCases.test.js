@@ -53,15 +53,52 @@ test("F-G01: close and approve close call the server only after shared confirmat
 	}
 })
 
-test("F-D18: cancellation names only submitted DC Completions", () => {
+function constDeclaration(source, name) {
+	const start = source.search(new RegExp(`^const ${name} =`, "m"))
+	assert.ok(start >= 0, name)
+	let depth = 0, quote = ""
+	for (let index = start; index < source.length; index++) {
+		const ch = source[index]
+		if (quote) {
+			if (ch === "\\") index++
+			else if (ch === quote) quote = ""
+			continue
+		}
+		if (ch === "'" || ch === '"' || ch === "`") quote = ch
+		else if (ch === "(" || ch === "{" || ch === "[") depth++
+		else if (ch === ")" || ch === "}" || ch === "]") depth--
+		else if (ch === "\n" && depth === 0) return source.slice(start, index)
+	}
+	return source.slice(start)
+}
+
+function dcCancelMessage(workspace, form) {
 	const source = read("departments/fabric-store/DeliveryChallanWorkspace.vue")
-	const declarations = source.split("\n").filter(line => /^const (completionCancellationMessage|lifecycleConfirmMessage) =/.test(line)).join("\n")
+	const declarations = ["completionCancellationMessage", "lifecycleConfirmMessage"].map(name => constDeclaration(source, name)).join("\n")
+	return new Function("computed", "workspace", "form", "currentName", "pendingLifecycleCommand", `${declarations}\nreturn lifecycleConfirmMessage`)(Vue.computed, workspace, form, Vue.ref("DC-1"), Vue.ref("cancel"))
+}
+
+test("F-D18: cancellation names only submitted DC Completions", () => {
 	const workspace = Vue.ref({ related: { completion_entries: [{ name: "STE-SUBMITTED", docstatus: 1 }, { name: "STE-DRAFT", docstatus: 0 }, { name: "STE-CANCELLED", docstatus: 2 }] } })
-	const message = new Function("computed", "workspace", "currentName", "pendingLifecycleCommand", `${declarations}\nreturn lifecycleConfirmMessage`)(Vue.computed, workspace, Vue.ref("DC-1"), Vue.ref("cancel"))
+	const form = Vue.reactive({})
+	const message = dcCancelMessage(workspace, form)
 	assert.ok(message.value.includes("This also cancels DC Completion STE-SUBMITTED."))
 	assert.ok(!message.value.includes("STE-DRAFT")); assert.ok(!message.value.includes("STE-CANCELLED"))
 	workspace.value.related.completion_entries = []
 	assert.ok(!message.value.includes("DC Completion"))
+})
+
+test("F-D18: cancellation names linked other-lot transfer from record or form", () => {
+	const workspace = Vue.ref({ record: { other_lot_transfer: "STE-LT-1" }, related: { completion_entries: [{ name: "STE-SUBMITTED", docstatus: 1 }] } })
+	const form = Vue.reactive({ other_lot_transfer: "STE-LT-FORM" })
+	const message = dcCancelMessage(workspace, form)
+	assert.ok(message.value.includes("This also cancels DC Completion STE-SUBMITTED."))
+	assert.ok(message.value.includes("This also cancels Lot Transfer STE-LT-1."))
+	assert.ok(!message.value.includes("STE-LT-FORM"))
+	workspace.value.record.other_lot_transfer = ""
+	assert.ok(message.value.includes("This also cancels Lot Transfer STE-LT-FORM."))
+	form.other_lot_transfer = ""
+	assert.ok(!message.value.includes("Lot Transfer"))
 })
 
 test("F-F08: choosing Loose Piece resets quantities and Fill explicitly copies the selected balance", () => {
