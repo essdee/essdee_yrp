@@ -20,7 +20,7 @@
 		</header>
 
 		<Message v-if="!hasActuals" severity="warn" :closable="false">
-			This result was calculated before Budget vs actual existed for this stage. Click Recalculate to see it.
+			This result was calculated before the current Budget vs actual breakdown existed. Click Recalculate to see it.
 		</Message>
 
 		<template v-else>

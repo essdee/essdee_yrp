@@ -34,11 +34,18 @@ const sampleActuals = {
 			items: [{ name: "Cutting", note: "Process cost", total: 251528.0 }],
 		},
 		{
-			key: "accessories",
-			label: "Accessories",
-			total: 82030.97,
+			key: "trims",
+			label: "Trims",
+			total: 12030.97,
 			subnote: "",
-			items: [{ name: "Elastic", note: "via Stitching", total: 82030.97 }],
+			items: [{ name: "Elastic", note: "via Stitching", total: 12030.97 }],
+		},
+		{
+			key: "packing_materials",
+			label: "Packing materials",
+			total: 70000.0,
+			subnote: "",
+			items: [{ name: "Poly Bag", note: "via Packing", total: 70000.0 }],
 		},
 		{
 			key: "not_assigned",
@@ -64,7 +71,8 @@ const sampleBudgetWithPrint = {
 	lines: {
 		cloth: 449845.0 / 12492,
 		cmt: 22.0,
-		accessories: 7.64,
+		trims: 0.0,
+		packing_materials: 7.64,
 		total: 449845.0 / 12492 + 22.0 + 7.64,
 		base_cmt: 12.5,
 		print_in_trims: 9.5,
@@ -72,15 +80,31 @@ const sampleBudgetWithPrint = {
 			{ name: "Print Front", cost: 6.0 },
 			{ name: "Print Back", cost: 3.5 },
 		],
-		trims_after_print: 0.0,
+		trims_total: 9.5,
 		packing_materials_total: 7.64,
 	},
 }
 
-test("hasBudgetActuals requires available budget_actuals payload", () => {
+test("hasBudgetActuals requires split trims + packing_materials lines and rejects legacy accessories-only payload", () => {
 	assert.equal(hasBudgetActuals(null), false)
 	assert.equal(hasBudgetActuals({ root_is_packing: true, summary: {} }), false)
 	assert.equal(hasBudgetActuals({ root_is_packing: false, budget_actuals: { available: false } }), false)
+	// Legacy saved result with combined "accessories" key must return false so UI shows Click Recalculate
+	assert.equal(
+		hasBudgetActuals({
+			root_is_packing: true,
+			budget_actuals: {
+				available: true,
+				lines: [
+					{ key: "cloth", total: 100 },
+					{ key: "cmt", total: 50 },
+					{ key: "accessories", total: 20 },
+					{ key: "not_assigned", total: 0 },
+				],
+			},
+		}),
+		false
+	)
 	assert.equal(hasBudgetActuals({ root_is_packing: true, budget_actuals: sampleActuals }), true)
 })
 
@@ -94,13 +118,15 @@ test("budgetSheetMeta formats creation date as DD-MM-YYYY", () => {
 	})
 })
 
-test("print rows moved from trims to CMT appear in CMT and Accessories budget basis text", () => {
+test("print rows moved from trims to CMT appear in CMT and Trims budget basis text", () => {
 	const data = budgetTableData(sampleActuals, sampleBudgetWithPrint)
 	const cmt = data.rows.find((row) => row.key === "cmt")
-	const acc = data.rows.find((row) => row.key === "accessories")
+	const trims = data.rows.find((row) => row.key === "trims")
+	const pack = data.rows.find((row) => row.key === "packing_materials")
 
 	assert.match(cmt.budgetBasis, /CMT ₹12\.50 \+ printing ₹9\.50 \(Print Front, Print Back, entered under trims\) = ₹22\.00\/pc/)
-	assert.match(acc.budgetBasis, /trims ₹0\.00 \+ packing ₹7\.64 = ₹7\.64\/pc/)
+	assert.match(trims.budgetBasis, /trims ₹9\.50 − printing ₹9\.50 moved to CMT = ₹0\.00\/pc/)
+	assert.match(pack.budgetBasis, /Budget: ₹7\.64\/pc/)
 })
 
 test("under-budget line within Not assigned per piece says 'not clear' in neutral tone while Total is unaffected", () => {
@@ -116,10 +142,15 @@ test("under-budget line within Not assigned per piece says 'not clear' in neutra
 	assert.equal(cmt.diffDisplay.word, "not clear")
 	assert.equal(cmt.diffDisplay.tone, "neutral")
 
-	// Accessories diff = 6.48 - 7.64 = -1.16 (|diff| <= 2.15 => not clear!)
-	const acc = data.rows.find((row) => row.key === "accessories")
-	assert.equal(acc.diffDisplay.word, "not clear")
-	assert.equal(acc.diffDisplay.tone, "neutral")
+	// Trims actual = 0.95 vs 0.00 => over
+	const trims = data.rows.find((row) => row.key === "trims")
+	assert.equal(trims.diffDisplay.word, "over")
+	assert.equal(trims.diffDisplay.tone, "over")
+
+	// Packing materials actual = 5.53 vs 7.64 => -2.11 (|diff| <= 2.15 => not clear!)
+	const pack = data.rows.find((row) => row.key === "packing_materials")
+	assert.equal(pack.diffDisplay.word, "not clear")
+	assert.equal(pack.diffDisplay.tone, "neutral")
 
 	// Not assigned itself has no over/saved/not clear label
 	const notAssigned = data.rows.find((row) => row.key === "not_assigned")
@@ -128,10 +159,10 @@ test("under-budget line within Not assigned per piece says 'not clear' in neutra
 	// Total row is unaffected by the not-clear rule
 	assert.equal(data.total.diffDisplay.word, "saved")
 	assert.equal(data.total.diffDisplay.tone, "saved")
-	assert.match(data.notAssignedNote, /^₹2\.15 per piece could not be traced to a cost line/)
+	assert.match(data.notAssignedNote, /^₹2\.15 per piece could not be traced to a cost line, so Cloth, CMT, Trims or Packing materials/)
 })
 
-test("F0826-20 scenario: Cloth (-17.88) and Accessories (-3.57) under Not assigned (22.28) show 'not clear', CMT and Total stay 'over'", () => {
+test("F0826-20 scenario: Cloth, Trims, and Packing materials under Not assigned (22.28) show 'not clear', CMT and Total stay 'over'", () => {
 	const actuals20 = {
 		available: true,
 		is_packing: true,
@@ -141,24 +172,26 @@ test("F0826-20 scenario: Cloth (-17.88) and Accessories (-3.57) under Not assign
 		lines: [
 			{ key: "cloth", label: "Cloth", total: 0, items: [] },
 			{ key: "cmt", label: "CMT", total: 51770.79, items: [] },
-			{ key: "accessories", label: "Accessories", total: 39263.31, items: [] },
+			{ key: "trims", label: "Trims", total: 24263.31, items: [] },
+			{ key: "packing_materials", label: "Packing materials", total: 15000.0, items: [] },
 			{ key: "not_assigned", label: "Not assigned", total: 115435.86, items: [] },
 		],
 	}
 	const budget20 = {
 		sheet: { name: "8q738bha0u", total_qty: 13642, total_cloth_value: 243900, total_cmt: 9, trims_total: 6.55, packing_materials_total: 4.6 },
-		lines: { cloth: 243900 / 13642, cmt: 9, accessories: 11.15, total: 243900 / 13642 + 9 + 11.15 },
+		lines: { cloth: 243900 / 13642, cmt: 9, trims: 6.55, packing_materials: 4.6, total: 243900 / 13642 + 9 + 11.15 },
 	}
 	const data = budgetTableData(actuals20, budget20)
 	assert.equal(data.rows.find((r) => r.key === "cloth").diffDisplay.word, "not clear")
 	assert.equal(data.rows.find((r) => r.key === "cloth").diffDisplay.tone, "neutral")
-	assert.equal(data.rows.find((r) => r.key === "accessories").diffDisplay.word, "not clear")
+	assert.equal(data.rows.find((r) => r.key === "trims").diffDisplay.word, "not clear")
+	assert.equal(data.rows.find((r) => r.key === "packing_materials").diffDisplay.word, "not clear")
 	assert.equal(data.rows.find((r) => r.key === "cmt").diffDisplay.word, "over")
 	assert.equal(data.total.diffDisplay.word, "over")
 	assert.match(data.notAssignedNote, /₹22\.28 per piece could not be traced/)
 })
 
-test("pre-packing stage uses 'left' when under budget (not 'saved'), still applies 'not clear', and handles missing piece count", () => {
+test("pre-packing stage uses 'left' when under budget on Trims & Packing materials (not 'saved'), still applies 'not clear', and handles missing piece count", () => {
 	const preActuals = {
 		available: true,
 		is_packing: false,
@@ -171,22 +204,25 @@ test("pre-packing stage uses 'left' when under budget (not 'saved'), still appli
 		lines: [
 			{ key: "cloth", label: "Cloth", total: 170000, items: [] },
 			{ key: "cmt", label: "CMT", total: 20000, items: [] },
-			{ key: "accessories", label: "Accessories", total: 0, items: [] },
+			{ key: "trims", label: "Trims", total: 0, items: [] },
+			{ key: "packing_materials", label: "Packing materials", total: 0, items: [] },
 			{ key: "not_assigned", label: "Not assigned", total: 10000, items: [] },
 		],
 	}
 	const preBudget = {
 		sheet: { name: "s1", total_qty: 10000, total_cloth_value: 180000, total_cmt: 15, trims_total: 5, packing_materials_total: 5 },
-		lines: { cloth: 18, cmt: 15, accessories: 10, total: 43 },
+		lines: { cloth: 18, cmt: 15, trims: 5, packing_materials: 5, total: 43 },
 	}
 	const data = budgetTableData(preActuals, preBudget)
 	assert.equal(data.isPacking, false)
 	assert.equal(data.stage, "Cutting")
 	// Not assigned/pc = 1.01; Cloth actual = 17.17 vs 18.00 => -0.83 <= 1.01 => not clear
 	assert.equal(data.rows.find((r) => r.key === "cloth").diffDisplay.word, "not clear")
-	// CMT actual = 2.02 vs 15.00 => -12.98 > 1.01 => 'left' (NOT 'saved')
+	// CMT, Trims, Packing materials all under by > 1.01 => 'left' (NOT 'saved')
 	assert.equal(data.rows.find((r) => r.key === "cmt").diffDisplay.word, "left")
 	assert.equal(data.rows.find((r) => r.key === "cmt").diffDisplay.tone, "left")
+	assert.equal(data.rows.find((r) => r.key === "trims").diffDisplay.word, "left")
+	assert.equal(data.rows.find((r) => r.key === "packing_materials").diffDisplay.word, "left")
 	// Total actual = 20.20 vs 43.00 => 'left' (Total unaffected by not-clear)
 	assert.equal(data.total.diffDisplay.word, "left")
 
@@ -210,13 +246,13 @@ test("budgetTableData omits Not assigned and footnote when zero", () => {
 		lines: sampleActuals.lines.map((line) => (line.key === "not_assigned" ? { ...line, total: 0, items: [] } : line)),
 	}
 	const data = budgetTableData(cleanActuals, sampleBudgetWithPrint)
-	assert.deepEqual(data.rows.map((row) => row.key), ["cloth", "cmt", "accessories"])
+	assert.deepEqual(data.rows.map((row) => row.key), ["cloth", "cmt", "trims", "packing_materials"])
 	assert.equal(data.notAssignedNote, "")
 })
 
 test("budgetTableData still returns all actual lines when budget is not fixed", () => {
 	const data = budgetTableData(sampleActuals, null)
-	assert.equal(data.rows.length, 4)
+	assert.equal(data.rows.length, 5)
 	for (const row of data.rows) {
 		assert.equal(row.budgetPerPc, null)
 		assert.equal(row.diffDisplay.text, "—")

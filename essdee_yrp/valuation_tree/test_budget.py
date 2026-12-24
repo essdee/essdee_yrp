@@ -11,11 +11,15 @@ from essdee_yrp.valuation_tree.budget import (
 
 
 class _StubReader:
-	def __init__(self, templates=None):
+	def __init__(self, templates=None, sles=None):
 		self.templates = templates or {}
+		self.sles = sles or {}
 
 	def item(self, name):
 		return frappe._dict(template=self.templates.get(name, name))
+
+	def sle(self, name):
+		return frappe._dict(self.sles.get(name, {}))
 
 
 class _StubGraph:
@@ -133,16 +137,29 @@ class TestBudgetActualSplit(TestCase):
 			),
 		}
 		graph = _StubGraph(nodes, accessories={"Poly-Bag-1"})
-		actuals = build_budget_actuals(graph, reader, "Vest", ["GARMENT_PACK"], is_packing=True)
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["GARMENT_PACK"], is_packing=True, packing_processes={"Gamma"}
+		)
 		totals = _totals_by_key(actuals)
 
 		self.assertTrue(actuals["available"])
 		self.assertTrue(actuals["is_packing"])
 		self.assertEqual(actuals["piece_reason"], "")
+		self.assertEqual(
+			[(line["key"], line["label"]) for line in actuals["lines"]],
+			[
+				("cloth", "Cloth"),
+				("cmt", "CMT"),
+				("trims", "Trims"),
+				("packing_materials", "Packing materials"),
+				("not_assigned", "Not assigned"),
+			],
+		)
 		self.assertAlmostEqual(actuals["qty"], 10.0)
 		self.assertAlmostEqual(totals["cloth"], 275.0)
 		self.assertAlmostEqual(totals["cmt"], 120.0)
-		self.assertAlmostEqual(totals["accessories"], 33.0)
+		self.assertAlmostEqual(totals["trims"], 0.0)
+		self.assertAlmostEqual(totals["packing_materials"], 33.0)
 		self.assertAlmostEqual(totals["not_assigned"], 0.0)
 		self.assertAlmostEqual(sum(totals.values()), 428.0)
 
@@ -232,12 +249,15 @@ class TestBudgetActualSplit(TestCase):
 			),
 		}
 		graph = _StubGraph(nodes, accessories={"Box-1"})
-		actuals = build_budget_actuals(graph, reader, "Vest", ["ROOT"], is_packing=True)
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["ROOT"], is_packing=True, packing_processes={"Ironing and Packing"}
+		)
 		totals = _totals_by_key(actuals)
 
 		self.assertAlmostEqual(totals["cloth"], 362.0)
 		self.assertAlmostEqual(totals["cmt"], 50.0)
-		self.assertAlmostEqual(totals["accessories"], 25.0)
+		self.assertAlmostEqual(totals["trims"], 0.0)
+		self.assertAlmostEqual(totals["packing_materials"], 25.0)
 		self.assertAlmostEqual(totals["not_assigned"], 18.0)
 		self.assertAlmostEqual(sum(totals.values()), 455.0)
 		cloth_line = next(line for line in actuals["lines"] if line["key"] == "cloth")
@@ -291,19 +311,22 @@ class TestBudgetActualSplit(TestCase):
 			),
 		}
 		graph = _StubGraph(nodes, accessories={"Sticker-1"})
-		actuals = build_budget_actuals(graph, reader, "Vest", ["ROOT"], is_packing=True)
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["ROOT"], is_packing=True, packing_processes={"Packing"}
+		)
 		totals = _totals_by_key(actuals)
 
 		self.assertAlmostEqual(totals["cloth"], 0.0)
 		self.assertAlmostEqual(totals["cmt"], 15.0)
-		self.assertAlmostEqual(totals["accessories"], 0.0)
+		self.assertAlmostEqual(totals["trims"], 0.0)
+		self.assertAlmostEqual(totals["packing_materials"], 0.0)
 		self.assertAlmostEqual(totals["not_assigned"], 155.0)
 		self.assertAlmostEqual(sum(totals.values()), 170.0)
 
 	def test_fails_loudly_when_lines_do_not_match_ledger_value(self):
 		graph = _StubGraph({"ROOT": _node("ROOT", value=500.0, own={"process": 100.0})})
 		with self.assertRaises(frappe.ValidationError):
-			build_budget_actuals(graph, _StubReader(), "Vest", ["ROOT"], is_packing=True)
+			build_budget_actuals(graph, _StubReader(), "Vest", ["ROOT"], is_packing=True, packing_processes=set())
 
 	def test_dag_weight_accumulation_handles_shared_diamond_and_multi_consumer_accessories(self):
 		# 24-level diamond has 2^24 (>16M) paths; topological weight accumulation processes each node once.
@@ -369,20 +392,229 @@ class TestBudgetActualSplit(TestCase):
 			],
 		)
 		graph = _StubGraph(nodes, accessories={"Label-1"})
-		actuals = build_budget_actuals(graph, reader, "Vest", ["PACK"], is_packing=True)
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["PACK"], is_packing=True, packing_processes={"Packing"}
+		)
 		totals = _totals_by_key(actuals)
 
 		self.assertAlmostEqual(totals["cloth"], 1000.0)
 		self.assertAlmostEqual(totals["cmt"], 60.0)
-		self.assertAlmostEqual(totals["accessories"], 100.0)
+		self.assertAlmostEqual(totals["trims"], 40.0)
+		self.assertAlmostEqual(totals["packing_materials"], 60.0)
 		self.assertAlmostEqual(totals["not_assigned"], 0.0)
 
-		acc_items = {
+		trims_items = {
 			item["note"]: item["total"]
-			for item in next(line for line in actuals["lines"] if line["key"] == "accessories")["items"]
+			for item in next(line for line in actuals["lines"] if line["key"] == "trims")["items"]
 		}
-		self.assertAlmostEqual(acc_items["via Stitching"], 40.0)
-		self.assertAlmostEqual(acc_items["via Packing"], 60.0)
+		pack_items = {
+			item["note"]: item["total"]
+			for item in next(line for line in actuals["lines"] if line["key"] == "packing_materials")["items"]
+		}
+		self.assertAlmostEqual(trims_items["via Stitching"], 40.0)
+		self.assertAlmostEqual(pack_items["via Packing"], 60.0)
+
+	def test_includes_packing_flag_decides_not_process_name_with_single_batched_query(self):
+		# "Box Dispatch" has includes_packing=1 (not named Packing); "Packing Prep" has includes_packing=0.
+		reader = _StubReader({"Poly-1": "Poly Bag", "Vest-L": "Vest"})
+		nodes = {
+			"ACC": _node(
+				"ACC",
+				kind="purchase",
+				stage="Purchase",
+				item="Poly-1",
+				item_group="M_Purchase Accessories",
+				value=100.0,
+				own={"accessories": 100.0},
+			),
+			"PREP": _node(
+				"PREP",
+				stage="Packing Prep",
+				item="Vest-L",
+				value=55.0,
+				own={"process": 25.0},
+				children=[{"id": "ACC", "fraction": 0.3, "link": "production"}],
+			),
+			"FINISH": _node(
+				"FINISH",
+				stage="Box Dispatch",
+				item="Vest-L",
+				qty=10.0,
+				value=145.0,
+				own={"process": 20.0},
+				children=[
+					{"id": "PREP", "fraction": 1.0, "link": "production"},
+					{"id": "ACC", "fraction": 0.7, "link": "production"},
+				],
+			),
+		}
+		graph = _StubGraph(nodes, accessories={"Poly-1"})
+		with patch("essdee_yrp.valuation_tree.budget.frappe.get_all", return_value=["Box Dispatch"]) as mock_all:
+			actuals = build_budget_actuals(graph, reader, "Vest", ["FINISH"], is_packing=True)
+
+		mock_all.assert_called_once_with(
+			"YRP Process",
+			filters={"name": ["in", ["Box Dispatch", "Packing Prep"]], "includes_packing": 1},
+			pluck="name",
+		)
+		totals = _totals_by_key(actuals)
+		self.assertAlmostEqual(totals["trims"], 30.0)
+		self.assertAlmostEqual(totals["packing_materials"], 70.0)
+		self.assertAlmostEqual(totals["cmt"], 45.0)
+		self.assertAlmostEqual(sum(totals.values()), 145.0)
+
+	def test_processed_accessory_pi_rounding_and_transfer_split_by_consuming_work_order(self):
+		# Same purchased accessory with PI + rounding passes through transfer and accessory processing,
+		# then splits 40% to Stitching (Trims) and 60% to Box Finish (Packing materials).
+		reader = _StubReader(
+			{
+				"Blank-Label": "Woven Label",
+				"Printed-Label": "Woven Label",
+				"Poly-Bag": "Poly Bag",
+				"Vest-L": "Vest",
+			}
+		)
+		nodes = {
+			"BLANK_LBL": _node(
+				"BLANK_LBL",
+				kind="purchase",
+				stage="Purchase",
+				item="Blank-Label",
+				item_group="M_Purchase Accessories",
+				value=120.1,
+				own={"accessories": 100.0, "pi": 20.0, "rounding": 0.1},
+				info={"rounding_category": "accessories"},
+			),
+			"PROC_LBL": _node(
+				"PROC_LBL",
+				stage="Label Printing",
+				item="Printed-Label",
+				item_group="M_Purchase Accessories",
+				value=180.1,
+				own={"process": 50.0, "pi": 10.0},
+				children=[{"id": "BLANK_LBL", "fraction": 1.0, "link": "production"}],
+			),
+			"POLY_RAW": _node(
+				"POLY_RAW",
+				kind="purchase",
+				stage="Purchase",
+				item="Poly-Bag",
+				item_group="M_Purchase Accessories",
+				value=55.0,
+				own={"accessories": 50.0, "pi": 5.0},
+			),
+			"POLY_XFER": _node(
+				"POLY_XFER",
+				kind="transfer",
+				stage="YRP Stock Entry",
+				voucher_type="YRP Stock Entry",
+				item="Poly-Bag",
+				item_group="M_Purchase Accessories",
+				value=55.0,
+				children=[{"id": "POLY_RAW", "fraction": 1.0, "link": "transfer"}],
+			),
+			"STITCH": _node(
+				"STITCH",
+				stage="Stitching",
+				item="Vest-L",
+				value=102.04,
+				own={"process": 30.0},
+				children=[{"id": "PROC_LBL", "fraction": 0.4, "link": "production"}],
+			),
+			"PACK": _node(
+				"PACK",
+				stage="Box Finish",
+				item="Vest-L",
+				qty=10.0,
+				value=285.1,
+				own={"process": 20.0},
+				children=[
+					{"id": "STITCH", "fraction": 1.0, "link": "production"},
+					{"id": "PROC_LBL", "fraction": 0.6, "link": "production"},
+					{"id": "POLY_XFER", "fraction": 1.0, "link": "production"},
+				],
+			),
+		}
+		graph = _StubGraph(nodes, accessories={"Blank-Label", "Printed-Label", "Poly-Bag"})
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["PACK"], is_packing=True, packing_processes={"Box Finish"}
+		)
+		totals = _totals_by_key(actuals)
+
+		# 40% of (100 + 20 + 0.1 + 50 + 10) = 72.04 -> Trims
+		self.assertAlmostEqual(totals["trims"], 72.04, places=4)
+		# 60% of 180.1 (108.06) + 100% of Poly via transfer (55.0) = 163.06 -> Packing materials
+		self.assertAlmostEqual(totals["packing_materials"], 163.06, places=4)
+		self.assertAlmostEqual(totals["cmt"], 50.0, places=4)
+		self.assertAlmostEqual(totals["not_assigned"], 0.0, places=4)
+		self.assertAlmostEqual(sum(totals.values()), 285.1, places=4)
+
+	def test_wo_close_excess_and_material_issue_split_between_trims_and_packing_materials(self):
+		# Same accessory issued via Material Issue Stock Entry AND written off as WO close excess
+		# on both Stitching (Trims) and Packing (Packing materials).
+		reader = _StubReader(
+			{"Thread-1": "Thread", "Box-1": "Box", "Tape-1": "Tape", "Vest-L": "Vest"},
+			sles={
+				"SLE-WO-STITCH": {"voucher_type": "YRP Work Order"},
+				"SLE-MI-STITCH": {"voucher_type": "YRP Stock Entry"},
+				"SLE-WO-PACK": {"voucher_type": "YRP Work Order"},
+				"SLE-MI-PACK": {"voucher_type": "YRP Stock Entry"},
+			},
+		)
+		nodes = {
+			"THREAD": _node("THREAD", kind="purchase", stage="Purchase", item="Thread-1", value=12.0, own={"accessories": 12.0}),
+			"TAPE_MI_S": _node("TAPE_MI_S", kind="purchase", stage="Purchase", item="Tape-1", value=8.0, own={"accessories": 8.0}),
+			"BOX": _node("BOX", kind="purchase", stage="Purchase", item="Box-1", value=25.0, own={"accessories": 25.0}),
+			"TAPE_MI_P": _node("TAPE_MI_P", kind="purchase", stage="Purchase", item="Tape-1", value=15.0, own={"accessories": 15.0}),
+			"STITCH": _node(
+				"STITCH",
+				stage="Stitching",
+				item="Vest-L",
+				value=60.0,
+				own={"process": 40.0},
+				children=[
+					{"id": "THREAD", "fraction": 1.0, "link": "wo_close", "issue": "SLE-WO-STITCH"},
+					{"id": "TAPE_MI_S", "fraction": 1.0, "link": "wo_close", "issue": "SLE-MI-STITCH"},
+				],
+			),
+			"PACK": _node(
+				"PACK",
+				stage="Packing",
+				item="Vest-L",
+				qty=10.0,
+				value=120.0,
+				own={"process": 20.0},
+				children=[
+					{"id": "STITCH", "fraction": 1.0, "link": "production"},
+					{"id": "BOX", "fraction": 1.0, "link": "wo_close", "issue": "SLE-WO-PACK"},
+					{"id": "TAPE_MI_P", "fraction": 1.0, "link": "wo_close", "issue": "SLE-MI-PACK"},
+				],
+			),
+		}
+		graph = _StubGraph(nodes, accessories={"Thread-1", "Box-1", "Tape-1"})
+		actuals = build_budget_actuals(
+			graph, reader, "Vest", ["PACK"], is_packing=True, packing_processes={"Packing"}
+		)
+		totals = _totals_by_key(actuals)
+
+		self.assertAlmostEqual(totals["trims"], 20.0)
+		self.assertAlmostEqual(totals["packing_materials"], 40.0)
+		self.assertAlmostEqual(totals["cmt"], 60.0)
+		self.assertAlmostEqual(totals["not_assigned"], 0.0)
+		self.assertAlmostEqual(sum(totals.values()), 120.0)
+
+		trims_notes = {
+			item["name"]: item["note"]
+			for item in next(line for line in actuals["lines"] if line["key"] == "trims")["items"]
+		}
+		pack_notes = {
+			item["name"]: item["note"]
+			for item in next(line for line in actuals["lines"] if line["key"] == "packing_materials")["items"]
+		}
+		self.assertEqual(trims_notes["Stitching WO close — Tape"], "Material issue on WO close")
+		self.assertEqual(trims_notes["Stitching WO close — Thread"], "Excess accessory consumed on WO close")
+		self.assertEqual(pack_notes["Packing WO close — Tape"], "Material issue on WO close")
+		self.assertEqual(pack_notes["Packing WO close — Box"], "Excess accessory consumed on WO close")
 
 
 class TestPrePackingPieceResolution(TestCase):
@@ -416,6 +648,7 @@ class TestPrePackingPieceResolution(TestCase):
 			root_stage="Cutting",
 			ipd_spec=spec,
 			variant_attrs=attrs,
+			packing_processes=set(),
 		)
 		self.assertTrue(actuals["available"])
 		self.assertFalse(actuals["is_packing"])
@@ -448,6 +681,7 @@ class TestPrePackingPieceResolution(TestCase):
 			root_stage="Cutting",
 			ipd_spec=spec,
 			variant_attrs=attrs,
+			packing_processes=set(),
 		)
 		self.assertIsNone(actuals["qty"])
 		self.assertIn("unevenly received", actuals["piece_reason"])
@@ -463,6 +697,7 @@ class TestPrePackingPieceResolution(TestCase):
 			root_stage="Bottom Fusing",
 			ipd_spec=spec,
 			variant_attrs=attrs,
+			packing_processes=set(),
 		)
 		self.assertIsNone(only_one["qty"])
 		self.assertIn("1 of 2 IPD panels", only_one["piece_reason"])
@@ -480,6 +715,7 @@ class TestPrePackingPieceResolution(TestCase):
 			root_stage="Stitching",
 			ipd_spec={"is_set_item": False, "panel_attr": "Panel", "set_attr": "", "panels": {"Front": 1}, "panel_parts": {}, "set_parts": []},
 			variant_attrs={"Vest-Blue-M": {"Colour": "Blue", "Size": "M", "Stage": "Piece"}},
+			packing_processes=set(),
 		)
 		self.assertEqual(non_set["piece_reason"], "")
 		self.assertAlmostEqual(non_set["qty"], 50.0)
@@ -511,6 +747,7 @@ class TestPrePackingPieceResolution(TestCase):
 			root_stage="Stitching",
 			ipd_spec=set_spec,
 			variant_attrs=set_attrs,
+			packing_processes=set(),
 		)
 		self.assertEqual(set_res["piece_reason"], "")
 		self.assertAlmostEqual(set_res["qty"], 50.0)
@@ -538,6 +775,7 @@ class TestPrePackingPieceResolution(TestCase):
 			is_packing=False,
 			root_stage="Dyeing",
 			variant_attrs={},
+			packing_processes=set(),
 		)
 		self.assertTrue(actuals["available"])
 		self.assertIsNone(actuals["qty"])
@@ -563,13 +801,15 @@ class TestBudgetSheetSelection(TestCase):
 		)
 		self.assertAlmostEqual(mapped["cloth"], 449845.0 / 12492)
 		self.assertAlmostEqual(mapped["cmt"], 22.0)
-		self.assertAlmostEqual(mapped["accessories"], 7.64)
+		self.assertAlmostEqual(mapped["trims"], 0.0)
+		self.assertAlmostEqual(mapped["packing_materials"], 7.64)
+		self.assertNotIn("accessories", mapped)
 		self.assertAlmostEqual(mapped["total"], 449845.0 / 12492 + 29.64)
 		self.assertEqual([r["name"] for r in mapped["print_rows"]], ["Print Front", "Print Back"])
 		self.assertAlmostEqual(mapped["print_in_trims"], 9.5)
-		self.assertAlmostEqual(mapped["trims_after_print"], 0.0)
+		self.assertAlmostEqual(mapped["trims_total"], 9.5)
 
-		# When trims rows do not add up to trims_total, the discrepancy stays in Accessories so total never changes.
+		# When trims rows do not add up to trims_total, the discrepancy stays in Trims so total never changes.
 		mismatch = map_budget_lines(
 			{
 				"total_qty": 1000,
@@ -584,7 +824,8 @@ class TestBudgetSheetSelection(TestCase):
 			],
 		)
 		self.assertAlmostEqual(mismatch["cmt"], 14.0)
-		self.assertAlmostEqual(mismatch["accessories"], 11.0)  # (10 - 4) + 5; 3.0 discrepancy kept in Accessories
+		self.assertAlmostEqual(mismatch["trims"], 6.0)  # 10 - 4; 3.0 discrepancy kept in Trims
+		self.assertAlmostEqual(mismatch["packing_materials"], 5.0)
 		self.assertAlmostEqual(mismatch["total"], 55.0)  # 30 + 10 + 10 + 5 unchanged
 
 	def test_map_budget_lines_zero_qty(self):
@@ -599,7 +840,8 @@ class TestBudgetSheetSelection(TestCase):
 		)
 		self.assertIsNone(zero["cloth"])
 		self.assertAlmostEqual(zero["cmt"], 12.0)
-		self.assertAlmostEqual(zero["accessories"], 9.0)
+		self.assertAlmostEqual(zero["trims"], 4.0)
+		self.assertAlmostEqual(zero["packing_materials"], 5.0)
 		self.assertIsNone(zero["total"])
 
 	def test_get_lot_budget_filters_type_disabled_picks_latest_and_reads_only_trims_child_rows(self):
@@ -634,7 +876,8 @@ class TestBudgetSheetSelection(TestCase):
 		)
 		self.assertEqual(budget["sheet"]["name"], "LIP-NEW")
 		self.assertAlmostEqual(budget["lines"]["cmt"], 22.0)
-		self.assertAlmostEqual(budget["lines"]["accessories"], 7.64)
+		self.assertAlmostEqual(budget["lines"]["trims"], 0.0)
+		self.assertAlmostEqual(budget["lines"]["packing_materials"], 7.64)
 
 	def test_get_lot_budget_returns_none_when_no_matching_sheet(self):
 		with patch("essdee_yrp.valuation_tree.budget.frappe.get_all", return_value=[]):
