@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from essdee_yrp.valuation_tree.budget import build_budget_actuals, get_ipd_piece_spec
 from essdee_yrp.valuation_tree.graph import CATEGORIES, ValuationGraph
 from essdee_yrp.valuation_tree.ledger import LedgerReader
 from essdee_yrp.valuation_tree.rates import RateBuildUp
@@ -105,10 +106,9 @@ class LotValuation:
 		groups = defaultdict(list)
 		for root in roots:
 			groups[root.voucher_no].append(root.name)
+		root_names = [root.name for root in roots]
 		pieces_per_box = flt(self.lot.get("packing_combo")) if is_packing else 0
-		rates = RateBuildUp(
-			self.graph, self.reader, self.lot.item, [root.name for root in roots], pieces_per_box
-		)
+		rates = RateBuildUp(self.graph, self.reader, self.lot.item, root_names, pieces_per_box)
 		return {
 			"lot": self.lot.name,
 			"item": self.lot.item,
@@ -117,7 +117,16 @@ class LotValuation:
 			"root_stage": roots[0].process_name,
 			"root_is_packing": is_packing,
 			"roots": [self.root_group(grn, names) for grn, names in groups.items()],
-			"summary": self.summary([root.name for root in roots]),
+			"summary": self.summary(root_names),
+			"budget_actuals": build_budget_actuals(
+				self.graph,
+				self.reader,
+				self.lot.item,
+				root_names,
+				is_packing,
+				root_stage=roots[0].process_name,
+				ipd_spec=get_ipd_piece_spec(self.ipd) if not is_packing else None,
+			),
 			"rate_sections": rates.build(),
 			"nodes": {key: serialize(node) for key, node in self.graph.nodes.items()},
 		}

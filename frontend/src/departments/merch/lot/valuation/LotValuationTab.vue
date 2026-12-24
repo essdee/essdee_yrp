@@ -29,6 +29,7 @@
 				No packing receipts yet: the valuation starts at the {{ result.root_stage }} receipts.
 			</Message>
 			<ValuationSummary :summary="result.summary" :root-label="`${result.root_stage} receipts`" :boxes="boxes" />
+			<ValuationBudget :result="result" :budget="state?.budget || null" />
 			<Message v-if="!hasRateSections(result)" severity="warn" :closable="false">
 				This result was calculated before the per-process rate build-up existed. Click Recalculate to see it.
 			</Message>
@@ -65,6 +66,7 @@ import { computed } from "vue"
 import { addColumns, computedAtLabel, formatMoney, hasRateSections, howToRead, isRunning, isZero, packedBoxes, rateReconciliation, shortDoc } from "./lotValuation.js"
 import { provideValuationHover } from "./valuationHover.js"
 import { useLotValuation } from "./useLotValuation.js"
+import ValuationBudget from "./ValuationBudget.vue"
 import ValuationHoverCard from "./ValuationHoverCard.vue"
 import ValuationSection from "./ValuationSection.vue"
 import ValuationSummary from "./ValuationSummary.vue"
