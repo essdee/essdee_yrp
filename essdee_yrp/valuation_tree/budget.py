@@ -12,19 +12,20 @@ PANEL_BALANCE_MIN_RATIO = 0.9
 LINE_SPECS = (
 	("cloth", "Cloth"),
 	("cmt", "CMT"),
-	("accessories", "Accessories"),
+	("trims", "Trims"),
+	("packing_materials", "Packing materials"),
 	("not_assigned", "Not assigned"),
 )
 SUM_TOLERANCE = 1e-4
 
 
 def map_budget_lines(sheet, trims_rows=None):
-	"""Map one Lotwise Item Profit row (and its trims child rows) to Cloth, CMT, Accessories and Total."""
+	"""Map one Lotwise Item Profit row (and its trims child rows) to Cloth, CMT, Trims, Packing materials and Total."""
 	qty = flt(sheet.get("total_qty"))
 	cloth = flt(sheet.get("total_cloth_value")) / qty if qty > 0 else None
 	base_cmt = flt(sheet.get("total_cmt"))
 	trims_total = flt(sheet.get("trims_total"))
-	packing_total = flt(sheet.get("packing_materials_total"))
+	packing_materials = flt(sheet.get("packing_materials_total"))
 
 	print_rows = [
 		{"name": (row.get("costing_name") or "").strip(), "cost": flt(row.get("cost"))}
@@ -34,20 +35,20 @@ def map_budget_lines(sheet, trims_rows=None):
 	print_total = sum(row["cost"] for row in print_rows)
 
 	cmt = base_cmt + print_total
-	# Keep any difference between trims child rows and trims_total inside Accessories so total never changes.
-	trims_after_print = trims_total - print_total
-	accessories = trims_after_print + packing_total
-	total = cloth + cmt + accessories if cloth is not None else None
+	# Keep any difference between trims child rows and trims_total inside Trims so total never changes.
+	trims = trims_total - print_total
+	total = cloth + cmt + trims + packing_materials if cloth is not None else None
 	return {
 		"cloth": cloth,
 		"cmt": cmt,
-		"accessories": accessories,
+		"trims": trims,
+		"packing_materials": packing_materials,
 		"total": total,
 		"base_cmt": base_cmt,
 		"print_in_trims": print_total,
 		"print_rows": print_rows,
-		"trims_after_print": trims_after_print,
-		"packing_materials_total": packing_total,
+		"trims_total": trims_total,
+		"packing_materials_total": packing_materials,
 	}
 
 
@@ -359,6 +360,26 @@ def _pieces_from_garments(piece_qtys, attrs_map, ipd_spec, stage):
 	return total_pcs, basis, ""
 
 
+def _load_packing_processes(graph):
+	"""Batch-load which production process names in `graph` have YRP Process.includes_packing ticked."""
+	processes = sorted(
+		{
+			node["stage"]
+			for node in graph.nodes.values()
+			if node.get("kind") == "production" and node.get("stage")
+		}
+	)
+	if not processes:
+		return set()
+	return set(
+		frappe.get_all(
+			"YRP Process",
+			filters={"name": ["in", processes], "includes_packing": 1},
+			pluck="name",
+		)
+	)
+
+
 def build_budget_actuals(
 	graph,
 	reader,
@@ -370,8 +391,9 @@ def build_budget_actuals(
 	ipd_spec=None,
 	variant_attrs=None,
 	uom_factors=None,
+	packing_processes=None,
 ):
-	"""Split a ValuationGraph (at packing or any earlier stage) into Cloth, CMT, Accessories and Not assigned."""
+	"""Split a ValuationGraph (at packing or any earlier stage) into Cloth, CMT, Trims, Packing materials and Not assigned."""
 	nodes = [graph.nodes[name] for name in root_names]
 	stage = root_stage or nodes[0]["stage"]
 	ledger = sum(node["value"] for node in nodes)
@@ -389,7 +411,7 @@ def build_budget_actuals(
 		uom_factors=uom_factors,
 	)
 
-	collector = _ActualCollector(graph, reader, lot_item)
+	collector = _ActualCollector(graph, reader, lot_item, packing_processes=packing_processes)
 	collector.collect(root_names)
 	lines = collector.finalize(ledger)
 	return {
@@ -407,17 +429,42 @@ def build_budget_actuals(
 
 
 class _ActualCollector:
-	"""DAG weight-accumulating traversal partitioning every ValuationGraph contribution into the four lines."""
+	"""DAG weight-accumulating traversal partitioning every ValuationGraph contribution into the five lines."""
 
-	def __init__(self, graph, reader, lot_item):
+	def __init__(self, graph, reader, lot_item, packing_processes=None):
 		self.graph = graph
 		self.reader = reader
 		self.lot_item = lot_item
+		self.packing_processes = (
+			set(packing_processes) if packing_processes is not None else _load_packing_processes(graph)
+		)
 		self.entries = {key: {} for key, _ in LINE_SPECS}
 		self.has_reco_cloth = False
 
 	def template_of(self, item):
 		return self.reader.item(item).template if self.reader else item
+
+	def _accessory_line(self, consumer_stage):
+		return "packing_materials" if consumer_stage in self.packing_processes else "trims"
+
+	def _is_consuming_wo_node(self, node):
+		"""True for a non-accessory Work Order production node that owns the consuming stage for its inputs."""
+		if node.get("kind") != "production":
+			return False
+		if self.graph.is_accessory(node["item"]):
+			return False
+		voucher_type = node.get("voucher_type") or ""
+		if voucher_type == "YRP Work Order":
+			return True
+		if voucher_type == "YRP Goods Received Note":
+			return (node.get("against") or "") in ("", "YRP Work Order")
+		return False
+
+	def _issue_voucher_type(self, edge):
+		issue = edge.get("issue") if edge else None
+		if not issue or not self.reader or not hasattr(self.reader, "sle"):
+			return ""
+		return self.reader.sle(issue).get("voucher_type") or ""
 
 	def add(self, line_key, entry_key, name, note, value, order_hint=""):
 		if not value:
@@ -464,16 +511,31 @@ class _ActualCollector:
 			node = self.graph.nodes[node_id]
 			if weight:
 				self._collect_node(node, weight, consumed_weights[node_id])
+			is_consumer = self._is_consuming_wo_node(node)
 			for child in node["children"]:
 				child_weight = weight * child["fraction"]
 				if child["link"] == "wo_close":
 					if child_weight:
-						self._collect_wo_close(node, self.graph.nodes[child["id"]], child_weight)
+						wo_consumers = (
+							{node["stage"]: child_weight}
+							if is_consumer
+							else {
+								stage: cw * child["fraction"]
+								for stage, cw in consumed_weights[node_id].items()
+								if cw
+							}
+						)
+						self._collect_wo_close(node, self.graph.nodes[child["id"]], child_weight, child, wo_consumers)
 				else:
 					cid = child["id"]
 					if child_weight:
 						node_weight[cid] += child_weight
-						consumed_weights[cid][node["stage"]] += child_weight
+						if is_consumer:
+							consumed_weights[cid][node["stage"]] += child_weight
+						else:
+							for consumer_stage, cw in consumed_weights[node_id].items():
+								if cw:
+									consumed_weights[cid][consumer_stage] += cw * child["fraction"]
 					in_degree[cid] -= 1
 					if in_degree[cid] == 0:
 						queue.append(cid)
@@ -495,7 +557,7 @@ class _ActualCollector:
 		for consumed_by, consumer_weight in by_consumer.items():
 			if consumer_weight:
 				self._add_material_and_accessories(node, own, consumer_weight, consumed_by, template, cloth, posting)
-		self._add_process_and_adjustments(node, own, weight, template, cloth, garment, accessory, stage, posting)
+		self._add_process_and_adjustments(node, own, weight, by_consumer, template, cloth, garment, accessory, stage, posting)
 		self._add_unattributed(node, own, weight, template, cloth, stage, posting)
 
 	def _add_material_and_accessories(self, node, own, weight, consumed_by, template, cloth, posting):
@@ -512,10 +574,11 @@ class _ActualCollector:
 
 		acc_val = own.get("accessories", 0.0) + (own.get("rounding", 0.0) if rounding_cat == "accessories" else 0.0)
 		if acc_val:
+			line_key = self._accessory_line(consumed_by)
 			note = f"via {consumed_by}" if consumed_by else "Purchased accessory"
-			self.add("accessories", ("acc", template, consumed_by), template, note, weight * acc_val, f"01|{template}")
+			self.add(line_key, ("acc", template, consumed_by), template, note, weight * acc_val, f"01|{template}")
 
-	def _add_process_and_adjustments(self, node, own, weight, template, cloth, garment, accessory, stage, posting):
+	def _add_process_and_adjustments(self, node, own, weight, by_consumer, template, cloth, garment, accessory, stage, posting):
 		rounding_cat = node["info"].get("rounding_category", "process")
 		proc_val = (
 			own.get("process", 0.0)
@@ -528,7 +591,19 @@ class _ActualCollector:
 			elif cloth:
 				self.add("cloth", ("proc", stage), stage, "Pre-cutting process cost", weight * proc_val, f"03|{posting}")
 			elif accessory:
-				self.add("accessories", ("proc", stage, template), f"{stage} — {template}", "Accessory process cost", weight * proc_val, f"02|{posting}")
+				for consumed_by, consumer_weight in by_consumer.items():
+					if not consumer_weight:
+						continue
+					line_key = self._accessory_line(consumed_by)
+					note = f"Accessory process cost (via {consumed_by})" if consumed_by else "Accessory process cost"
+					self.add(
+						line_key,
+						("proc", stage, template, consumed_by),
+						f"{stage} — {template}",
+						note,
+						consumer_weight * proc_val,
+						f"02|{posting}",
+					)
 			else:
 				self.add("not_assigned", ("proc", stage), f"{stage} cost", "Unclassified process cost", weight * proc_val, f"05|{posting}")
 
@@ -536,7 +611,23 @@ class _ActualCollector:
 		if pi_val:
 			if node["kind"] in ("purchase", "stock_entry"):
 				if accessory:
-					self.add("accessories", ("pi", template), f"{template} PI adjustment", "Purchase invoice rate difference", weight * pi_val, f"03|{template}")
+					for consumed_by, consumer_weight in by_consumer.items():
+						if not consumer_weight:
+							continue
+						line_key = self._accessory_line(consumed_by)
+						note = (
+							f"Purchase invoice rate difference (via {consumed_by})"
+							if consumed_by
+							else "Purchase invoice rate difference"
+						)
+						self.add(
+							line_key,
+							("pi", template, consumed_by),
+							f"{template} PI adjustment",
+							note,
+							consumer_weight * pi_val,
+							f"03|{template}",
+						)
 				elif cloth:
 					self.add("cloth", ("pi_mat", template), f"{template} PI adjustment", "Purchase invoice rate difference", weight * pi_val, f"04|{posting}")
 				else:
@@ -545,6 +636,24 @@ class _ActualCollector:
 				self.add("cmt", ("pi", stage), f"{stage} PI adjustment", "Purchase invoice rate difference", weight * pi_val, f"01|{posting}|z")
 			elif cloth:
 				self.add("cloth", ("pi", stage), f"{stage} PI adjustment", "Purchase invoice rate difference", weight * pi_val, f"03|{posting}|z")
+			elif accessory:
+				for consumed_by, consumer_weight in by_consumer.items():
+					if not consumer_weight:
+						continue
+					line_key = self._accessory_line(consumed_by)
+					note = (
+						f"Purchase invoice rate difference (via {consumed_by})"
+						if consumed_by
+						else "Purchase invoice rate difference"
+					)
+					self.add(
+						line_key,
+						("pi", stage, template, consumed_by),
+						f"{stage} — {template} PI adjustment",
+						note,
+						consumer_weight * pi_val,
+						f"03|{posting}|z",
+					)
 			else:
 				self.add("not_assigned", ("pi", stage), f"{stage} PI adjustment", "Purchase invoice rate difference", weight * pi_val, f"06|{posting}")
 
@@ -584,7 +693,7 @@ class _ActualCollector:
 			if val:
 				self.add("not_assigned", ("res", key, stage), f"{label} — {stage}", "", weight * val, f"08|{label}")
 
-	def _collect_wo_close(self, parent_node, child_node, weight):
+	def _collect_wo_close(self, parent_node, child_node, weight, edge=None, wo_consumers=None):
 		val = weight * child_node["value"]
 		if not val:
 			return
@@ -596,7 +705,22 @@ class _ActualCollector:
 		if parent_is_cloth:
 			self.add("cloth", ("wo", parent_stage, child_template), f"{parent_stage} WO close — {child_template}", "Pre-cutting WO close", val, f"03|{posting}|zz")
 		elif self.graph.is_accessory(child_node["item"]):
-			self.add("accessories", ("wo", parent_stage, child_template), f"{parent_stage} WO close — {child_template}", "Excess accessory consumed on WO close", val, f"04|{child_template}")
+			issue_vt = self._issue_voucher_type(edge)
+			note = "Material issue on WO close" if issue_vt == "YRP Stock Entry" else "Excess accessory consumed on WO close"
+			consumers = wo_consumers if wo_consumers is not None else {parent_stage: weight}
+			for consumed_by, consumer_weight in consumers.items():
+				c_val = consumer_weight * child_node["value"]
+				if not c_val:
+					continue
+				line_key = self._accessory_line(consumed_by)
+				self.add(
+					line_key,
+					("wo", parent_stage, child_template, issue_vt, consumed_by),
+					f"{parent_stage} WO close — {child_template}",
+					note,
+					c_val,
+					f"04|{child_template}",
+				)
 		elif is_cloth_item(child_node):
 			self.add("cloth", ("wo", parent_stage, child_template), f"{parent_stage} WO close — {child_template}", "Excess cloth consumed on WO close", val, f"05|{posting}")
 		else:
@@ -607,7 +731,7 @@ class _ActualCollector:
 		grand_total = 0.0
 		for key, label in LINE_SPECS:
 			raw_items = [item for item in self.entries[key].values() if abs(item["total"]) > 1e-9]
-			if key in ("accessories", "not_assigned"):
+			if key in ("trims", "packing_materials", "not_assigned"):
 				raw_items.sort(key=lambda item: (-abs(item["total"]), item["name"]))
 			else:
 				raw_items.sort(key=lambda item: (item["order"], -abs(item["total"]), item["name"]))

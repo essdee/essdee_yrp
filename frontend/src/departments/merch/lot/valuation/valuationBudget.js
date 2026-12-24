@@ -1,9 +1,12 @@
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
 import { formatMoney, formatQty, isZero } from "./lotValuation.js"
 
-/** True when a saved valuation result includes a usable budget_actuals payload. */
+/** True when a saved valuation result includes a usable budget_actuals payload with split Trims and Packing materials. */
 export function hasBudgetActuals(result) {
-	return Boolean(result?.budget_actuals?.available)
+	const actuals = result?.budget_actuals
+	if (!actuals?.available || !Array.isArray(actuals.lines)) return false
+	const keys = new Set(actuals.lines.map((line) => line.key))
+	return keys.has("trims") && keys.has("packing_materials")
 }
 
 /** Header metadata for the active Cutting Qty sheet, or null when no sheet is linked. */
@@ -18,7 +21,7 @@ export function budgetSheetMeta(budget) {
 	}
 }
 
-/** Build display rows (Cloth, CMT, Accessories, optional Not assigned), Total, and stage/footnote metadata. */
+/** Build display rows (Cloth, CMT, Trims, Packing materials, optional Not assigned), Total, and stage/footnote metadata. */
 export function budgetTableData(budgetActuals, budget) {
 	const isPacking = budgetActuals?.is_packing !== false
 	const stage = budgetActuals?.stage || "Packing"
@@ -58,9 +61,9 @@ export function budgetTableData(budgetActuals, budget) {
 function buildNotAssignedNote(notAssignedTotal, notAssignedPerPc) {
 	if (isZero(notAssignedTotal)) return ""
 	if (notAssignedPerPc != null) {
-		return `${formatMoney(notAssignedPerPc)} per piece could not be traced to a cost line, so Cloth, CMT or Accessories may be higher than shown. The Total is correct.`
+		return `${formatMoney(notAssignedPerPc)} per piece could not be traced to a cost line, so Cloth, CMT, Trims or Packing materials may be higher than shown. The Total is correct.`
 	}
-	return `${formatMoney(notAssignedTotal)} could not be traced to a cost line, so Cloth, CMT or Accessories may be higher than shown. The Total is correct.`
+	return `${formatMoney(notAssignedTotal)} could not be traced to a cost line, so Cloth, CMT, Trims or Packing materials may be higher than shown. The Total is correct.`
 }
 
 function buildRow(line, qty, sheet, budgetLines, isPacking, notAssignedPerPc) {
@@ -154,7 +157,7 @@ export function formatBudgetDiff(row, { isPacking = true, notAssignedPerPc = 0 }
 
 function lineBudgetBasis(key, sheet, budgetLines) {
 	if (key === "not_assigned") {
-		return "No budget line — these costs could not be placed in Cloth, CMT, or Accessories."
+		return "No budget line — these costs could not be placed in Cloth, CMT, Trims, or Packing materials."
 	}
 	if (!sheet) return "Budget not fixed — showing actual costs only."
 	if (key === "cloth") {
@@ -176,17 +179,21 @@ function lineBudgetBasis(key, sheet, budgetLines) {
 		}
 		return `Budget: ${formatMoney(sheet.total_cmt)}/pc (sheet ${sheet.name}).`
 	}
-	if (key === "accessories") {
+	if (key === "trims") {
 		const moved = Number(budgetLines?.print_in_trims) || 0
 		const trimsPart =
-			budgetLines?.trims_after_print != null
-				? Number(budgetLines.trims_after_print)
-				: (Number(sheet.trims_total) || 0) - moved
-		const packingPart = Number(sheet.packing_materials_total) || 0
+			budgetLines?.trims != null ? Number(budgetLines.trims) : (Number(sheet.trims_total) || 0) - moved
 		if (!isZero(moved)) {
-			return `Budget: trims ${formatMoney(trimsPart)} + packing ${formatMoney(packingPart)} = ${formatMoney(budgetLines.accessories)}/pc (${formatMoney(moved)} printing moved to CMT, sheet ${sheet.name}).`
+			return `Budget: trims ${formatMoney(sheet.trims_total)} − printing ${formatMoney(moved)} moved to CMT = ${formatMoney(trimsPart)}/pc (sheet ${sheet.name}).`
 		}
-		return `Budget: trims ${formatMoney(trimsPart)} + packing ${formatMoney(packingPart)} = ${formatMoney(budgetLines.accessories)}/pc (sheet ${sheet.name}).`
+		return `Budget: ${formatMoney(trimsPart)}/pc (sheet ${sheet.name}).`
+	}
+	if (key === "packing_materials") {
+		const packingPart =
+			budgetLines?.packing_materials != null
+				? Number(budgetLines.packing_materials)
+				: Number(sheet.packing_materials_total) || 0
+		return `Budget: ${formatMoney(packingPart)}/pc (sheet ${sheet.name}).`
 	}
 	return ""
 }
