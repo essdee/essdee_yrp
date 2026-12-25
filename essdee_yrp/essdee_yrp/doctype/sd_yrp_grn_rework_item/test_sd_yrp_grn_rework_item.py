@@ -227,34 +227,43 @@ class TestRevertReworkedItem(IntegrationTestCase):
 		self.receive(10)
 		self.rework = self.make_rework_item(quantity=10)
 
-	def receive(self, qty):
+	def receive(self, qty, rate=20, warehouse=None, posting_date=None, posting_time=None):
 		from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
-		frappe.get_doc(
-			{
-				"doctype": "YRP Stock Entry",
-				"purpose": "Material Receipt",
-				"to_warehouse": self.warehouse,
-				"items": [
-					{
-						"item": self.source.item_variant,
-						"qty": qty,
-						"rate": 20,
-						"uom": frappe.db.get_value(
-							"Item", get_parent_item(self.source.item_variant), "stock_uom"
-						),
-						"row_index": 0,
-						"table_index": 0,
-						"lot": self.source.lot,
-						"received_type": self.source.received_type,
-					}
-				],
-			}
-		).insert().submit()
+		doc_dict = {
+			"doctype": "YRP Stock Entry",
+			"purpose": "Material Receipt",
+			"to_warehouse": warehouse or self.warehouse,
+			"items": [
+				{
+					"item": self.source.item_variant,
+					"qty": qty,
+					"rate": rate,
+					"uom": frappe.db.get_value(
+						"Item", get_parent_item(self.source.item_variant), "stock_uom"
+					),
+					"row_index": 0,
+					"table_index": 0,
+					"lot": self.source.lot,
+					"received_type": self.source.received_type,
+				}
+			],
+		}
+		if posting_date and posting_time:
+			doc_dict.update(
+				{
+					"edit_posting_date_and_time": 1,
+					"posting_date": posting_date,
+					"posting_time": posting_time,
+				}
+			)
+		frappe.get_doc(doc_dict).insert().submit()
 
-	def make_rework_item(self, quantity):
+	def make_rework_item(self, quantity, warehouse=None):
 		rework = frappe.new_doc("SD YRP GRN Rework Item")
-		rework.update({"naming_series": "RW-", "lot": self.source.lot, "warehouse": self.warehouse})
+		rework.update(
+			{"naming_series": "RW-", "lot": self.source.lot, "warehouse": warehouse or self.warehouse}
+		)
 		rework.append(
 			"grn_rework_item_details",
 			{
@@ -336,3 +345,121 @@ class TestRevertReworkedItem(IntegrationTestCase):
 	def test_revert_without_rework_entries_fails(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "no rework entries"):
 			grn_rework_item.revert_reworked_item(self.rework.name)
+
+	def _bucket_sles(self, warehouse, received_type):
+		return frappe.get_all(
+			"YRP Stock Ledger Entry",
+			filters={
+				"item": self.source.item_variant,
+				"warehouse": warehouse,
+				"lot": self.source.lot,
+				"received_type": received_type,
+				"is_cancelled": 0,
+			},
+			fields=[
+				"name",
+				"voucher_type",
+				"voucher_no",
+				"posting_datetime",
+				"qty",
+				"rate",
+				"outgoing_rate",
+				"qty_after_transaction",
+				"valuation_rate",
+				"stock_value",
+				"stock_value_difference",
+				"stock_queue",
+			],
+			order_by="posting_datetime asc, creation asc, name asc",
+		)
+
+	def _assert_queue_matches_ledger(self, sles):
+		import json
+
+		for sle in sles:
+			queue = json.loads(sle.stock_queue or "[]")
+			q_qty = sum(flt(layer[0]) for layer in queue)
+			q_val = sum(flt(layer[0]) * flt(layer[1]) for layer in queue)
+			self.assertAlmostEqual(q_qty, flt(sle.qty_after_transaction), places=4)
+			self.assertAlmostEqual(q_val, flt(sle.stock_value), places=4)
+
+	def test_partial_then_rejected_single_rate_keeps_consistent_stock_value(self):
+		import json
+
+		row_name = self.rework.grn_rework_item_details[0].name
+		grn_rework_item.update_partial_quantity(frappe.as_json([{"row_name": row_name, "rework": 4}]))
+		grn_rework_item.update_rejected_quantity(
+			frappe.as_json([{"row_name": row_name, "rejected": 2}]), completed=1
+		)
+
+		source_sles = self._bucket_sles(self.warehouse, self.source.received_type)
+		accepted_sles = self._bucket_sles(self.warehouse, self.accepted)
+		rejected_sles = self._bucket_sles(self.warehouse, self.rejected)
+
+		self._assert_queue_matches_ledger(source_sles)
+		self._assert_queue_matches_ledger(accepted_sles)
+		self._assert_queue_matches_ledger(rejected_sles)
+
+		self.assertAlmostEqual(flt(source_sles[-1].qty_after_transaction), 0.0, places=4)
+		self.assertAlmostEqual(flt(source_sles[-1].stock_value), 0.0, places=4)
+		self.assertEqual(json.loads(source_sles[-1].stock_queue or "[]"), [])
+
+		self.assertAlmostEqual(flt(accepted_sles[-1].qty_after_transaction), 8.0, places=4)
+		self.assertAlmostEqual(flt(accepted_sles[-1].stock_value), 160.0, places=4)
+		self.assertAlmostEqual(flt(accepted_sles[-1].valuation_rate), 20.0, places=4)
+
+		self.assertAlmostEqual(flt(rejected_sles[-1].qty_after_transaction), 2.0, places=4)
+		self.assertAlmostEqual(flt(rejected_sles[-1].stock_value), 40.0, places=4)
+
+	def test_partial_then_rejected_two_fifo_rates_conserves_value(self):
+		import json
+
+		fifo_wh = (
+			frappe.get_doc(
+				{
+					"doctype": "Warehouse",
+					"warehouse_name": f"_Test Rework FIFO {frappe.generate_hash(length=8)}",
+					"company": frappe.db.get_value("Company", {}, "name"),
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+		# Two FIFO layers: 4 @ 10 (= 40) then 6 @ 30 (= 180), total 10 = 220.
+		self.receive(4, rate=10, warehouse=fifo_wh)
+		self.receive(6, rate=30, warehouse=fifo_wh)
+		rework = self.make_rework_item(quantity=10, warehouse=fifo_wh)
+		row_name = rework.grn_rework_item_details[0].name
+
+		# Partial rework consumes 4 @ 10 (-40 -> Accepted +4 @ 10).
+		grn_rework_item.update_partial_quantity(frappe.as_json([{"row_name": row_name, "rework": 4}]))
+		# Completed rejection splits remaining 6 into 4 Accepted (@ 30 = 120) + 2 Rejected (@ 30 = 60).
+		grn_rework_item.update_rejected_quantity(
+			frappe.as_json([{"row_name": row_name, "rejected": 2}]), completed=1
+		)
+
+		source_sles = self._bucket_sles(fifo_wh, self.source.received_type)
+		accepted_sles = self._bucket_sles(fifo_wh, self.accepted)
+		rejected_sles = self._bucket_sles(fifo_wh, self.rejected)
+
+		self._assert_queue_matches_ledger(source_sles)
+		self._assert_queue_matches_ledger(accepted_sles)
+		self._assert_queue_matches_ledger(rejected_sles)
+
+		rw_out = [s for s in source_sles if s.voucher_no == rework.name]
+		self.assertEqual(len(rw_out), 3)
+		self.assertAlmostEqual(flt(rw_out[0].stock_value_difference), -40.0, places=4)
+		self.assertAlmostEqual(flt(rw_out[1].stock_value_difference), -120.0, places=4)
+		self.assertAlmostEqual(flt(rw_out[2].stock_value_difference), -60.0, places=4)
+		self.assertAlmostEqual(flt(rw_out[2].stock_value), 0.0, places=4)
+		self.assertAlmostEqual(flt(rw_out[2].qty_after_transaction), 0.0, places=4)
+		self.assertEqual(json.loads(rw_out[2].stock_queue or "[]"), [])
+
+		self.assertAlmostEqual(flt(accepted_sles[-1].qty_after_transaction), 8.0, places=4)
+		self.assertAlmostEqual(flt(accepted_sles[-1].stock_value), 160.0, places=4)
+		self.assertAlmostEqual(flt(accepted_sles[-1].valuation_rate), 20.0, places=4)
+		self.assertEqual(json.loads(accepted_sles[-1].stock_queue or "[]"), [[4.0, 10.0], [4.0, 30.0]])
+
+		self.assertAlmostEqual(flt(rejected_sles[-1].qty_after_transaction), 2.0, places=4)
+		self.assertAlmostEqual(flt(rejected_sles[-1].stock_value), 60.0, places=4)
+		self.assertAlmostEqual(flt(rejected_sles[-1].valuation_rate), 30.0, places=4)
