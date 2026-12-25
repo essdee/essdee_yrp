@@ -2,6 +2,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+	BUDGET_BAR_MARK,
+	budgetBarGeometry,
+	budgetBarScale,
 	budgetSheetMeta,
 	budgetTableData,
 	formatBudgetDiff,
@@ -311,4 +314,132 @@ test("formatBudgetDiff handles even, over, saved, left, not clear, and Not assig
 		word: "",
 		tone: "neutral",
 	})
+})
+
+test("budgetBarGeometry handles under, over, far over, zero, negative, and no budget without overflowing", () => {
+	const scale = { overCap: 0.3, maxActual: 100, mark: BUDGET_BAR_MARK }
+
+	// Under budget (saved & left)
+	const underSaved = budgetBarGeometry(
+		{ budgetPerPc: 50, actualPerPc: 40, isNotAssigned: false, diffDisplay: { tone: "saved", word: "saved" } },
+		scale
+	)
+	assert.equal(underSaved.hasMarker, true)
+	assert.equal(underSaved.markerPct, BUDGET_BAR_MARK)
+	assert.equal(underSaved.overPct, 0)
+	assert.equal(underSaved.baseTone, "saved")
+	assert.ok(underSaved.basePct > 0 && underSaved.basePct < BUDGET_BAR_MARK)
+	assert.match(underSaved.label, /80% of ₹50\.00 budget \(saved\)/)
+
+	const underLeft = budgetBarGeometry(
+		{ budgetPerPc: 50, actualPerPc: 25, isNotAssigned: false, diffDisplay: { tone: "left", word: "left" } },
+		scale
+	)
+	assert.equal(underLeft.baseTone, "left")
+	assert.equal(underLeft.overPct, 0)
+	assert.match(underLeft.label, /50% of ₹50\.00 budget \(left\)/)
+
+	// Over budget (within scale)
+	const over = budgetBarGeometry(
+		{ budgetPerPc: 100, actualPerPc: 115, isNotAssigned: false, diffDisplay: { tone: "over", word: "over" } },
+		scale
+	)
+	assert.equal(over.hasMarker, true)
+	assert.equal(over.basePct, BUDGET_BAR_MARK)
+	assert.equal(over.baseTone, "base")
+	assert.equal(over.overLeftPct, BUDGET_BAR_MARK)
+	assert.ok(over.overPct > 0 && over.overLeftPct + over.overPct < 100)
+	assert.equal(over.clamped, false)
+	assert.match(over.label, /115% of ₹100\.00 budget.*over/)
+
+	// Far over budget (must clamp at 100% and never overflow)
+	const farOver = budgetBarGeometry(
+		{ budgetPerPc: 10, actualPerPc: 150, isNotAssigned: false, diffDisplay: { tone: "over", word: "over" } },
+		scale
+	)
+	assert.equal(farOver.hasMarker, true)
+	assert.equal(farOver.clamped, true)
+	assert.equal(farOver.overLeftPct + farOver.overPct, 100)
+
+	// Zero actual with positive budget
+	const zeroActual = budgetBarGeometry(
+		{ budgetPerPc: 20, actualPerPc: 0, isNotAssigned: false, diffDisplay: { tone: "left", word: "left" } },
+		scale
+	)
+	assert.equal(zeroActual.hasMarker, true)
+	assert.equal(zeroActual.basePct, 0)
+	assert.equal(zeroActual.overPct, 0)
+	assert.match(zeroActual.label, /₹0\.00 per piece, 0% of ₹20\.00 budget/)
+
+	// Zero budget with positive actual
+	const zeroBudget = budgetBarGeometry(
+		{ budgetPerPc: 0, actualPerPc: 12, isNotAssigned: false, diffDisplay: { tone: "over", word: "over" } },
+		scale
+	)
+	assert.equal(zeroBudget.hasMarker, true)
+	assert.equal(zeroBudget.markerPct, 0)
+	assert.equal(zeroBudget.overLeftPct, 0)
+	assert.ok(zeroBudget.overPct > 0 && zeroBudget.overPct <= 100)
+
+	// Negative actual with positive budget
+	const negActual = budgetBarGeometry(
+		{ budgetPerPc: 30, actualPerPc: -4.5, isNotAssigned: false, diffDisplay: { tone: "saved", word: "saved" } },
+		scale
+	)
+	assert.equal(negActual.hasMarker, true)
+	assert.equal(negActual.isNegative, true)
+	assert.equal(negActual.basePct, 0)
+	assert.equal(negActual.overPct, 0)
+	assert.match(negActual.label, /Negative actual −₹4\.50/)
+
+	// No budget ("Budget not fixed"): no marker, no red bar, never overflows
+	const noBudget = budgetBarGeometry(
+		{ budgetPerPc: null, actualPerPc: 40, isNotAssigned: false, diffDisplay: { tone: "neutral", word: "" } },
+		scale
+	)
+	assert.equal(noBudget.hasMarker, false)
+	assert.equal(noBudget.markerPct, null)
+	assert.equal(noBudget.overPct, 0)
+	assert.equal(noBudget.baseTone, "neutral")
+	assert.equal(noBudget.basePct, 40)
+
+	// Not assigned: no marker, no red bar, warn tone, clamps if actual > maxActual
+	const notAssigned = budgetBarGeometry(
+		{ budgetPerPc: null, actualPerPc: 250, isNotAssigned: true, diffDisplay: { tone: "neutral", word: "" } },
+		scale
+	)
+	assert.equal(notAssigned.hasMarker, false)
+	assert.equal(notAssigned.markerPct, null)
+	assert.equal(notAssigned.overPct, 0)
+	assert.equal(notAssigned.baseTone, "warn")
+	assert.equal(notAssigned.basePct, 100)
+
+	// Missing actual per piece (unknown piece count)
+	const noActual = budgetBarGeometry(
+		{ budgetPerPc: 20, actualPerPc: null, isNotAssigned: false, diffDisplay: { tone: "neutral", word: "" } },
+		scale
+	)
+	assert.equal(noActual.hasMarker, true)
+	assert.equal(noActual.basePct, 0)
+	assert.equal(noActual.overPct, 0)
+})
+
+test("budgetBarScale sizes overCap from largest overrun and attaches bar geometry in budgetTableData", () => {
+	const scale = budgetBarScale(
+		[
+			{ budgetPerPc: 50, actualPerPc: 75, isNotAssigned: false }, // +50% over
+			{ budgetPerPc: null, actualPerPc: 20, isNotAssigned: true },
+		],
+		{ budgetPerPc: 100, actualPerPc: 110, isNotAssigned: false }
+	)
+	assert.ok(scale.overCap >= 0.5 * 1.15 - 1e-9)
+	assert.equal(scale.maxActual, 110)
+
+	const data = budgetTableData(sampleActuals, sampleBudgetWithPrint)
+	for (const row of data.rows) {
+		assert.ok(row.bar && typeof row.bar.label === "string" && row.bar.label.length > 0)
+		assert.ok(row.bar.basePct >= 0 && row.bar.basePct <= 100)
+		assert.ok(row.bar.overLeftPct + row.bar.overPct <= 100)
+	}
+	assert.ok(data.total.bar && data.total.bar.hasMarker)
 })
