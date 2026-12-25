@@ -1,6 +1,8 @@
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
 import { formatMoney, formatQty, isZero } from "./lotValuation.js"
 
+export const BUDGET_BAR_MARK = 72
+
 /** True when a saved valuation result includes a usable budget_actuals payload with split Trims and Packing materials. */
 export function hasBudgetActuals(result) {
 	const actuals = result?.budget_actuals
@@ -43,6 +45,13 @@ export function budgetTableData(budgetActuals, budget) {
 	const totalActual = Number(budgetActuals?.ledger_value) || rows.reduce((sum, row) => sum + row.actualTotal, 0)
 	const totalActualPerPc = qty != null ? totalActual / qty : null
 	const totalBudgetPerPc = budgetLines?.total ?? null
+	const total = buildTotalRow(totalActual, totalActualPerPc, totalBudgetPerPc, isPacking)
+
+	const barScale = budgetBarScale(rows, total)
+	for (const row of rows) {
+		row.bar = budgetBarGeometry(row, barScale)
+	}
+	total.bar = budgetBarGeometry(total, barScale)
 
 	return {
 		isPacking,
@@ -53,8 +62,195 @@ export function budgetTableData(budgetActuals, budget) {
 		pieceReason: budgetActuals?.piece_reason || "",
 		hasNotAssigned,
 		notAssignedNote: buildNotAssignedNote(notAssignedTotal, notAssignedPerPc),
+		barScale,
 		rows,
-		total: buildTotalRow(totalActual, totalActualPerPc, totalBudgetPerPc, isPacking),
+		total,
+	}
+}
+
+/** Shared scale for a panel's bars so overruns fit past the budget mark without overflowing. */
+export function budgetBarScale(rows = [], total = null) {
+	const all = total ? [...rows, total] : [...rows]
+	const overRatios = []
+	let maxActual = 0
+	for (const row of all) {
+		if (!row) continue
+		const actual = Number(row.actualPerPc)
+		if (row.actualPerPc != null && Number.isFinite(actual) && actual > maxActual) {
+			maxActual = actual
+		}
+		if (
+			!row.isNotAssigned &&
+			row.budgetPerPc != null &&
+			row.actualPerPc != null &&
+			Number(row.budgetPerPc) > 0 &&
+			actual > Number(row.budgetPerPc)
+		) {
+			overRatios.push((actual - Number(row.budgetPerPc)) / Number(row.budgetPerPc))
+		}
+	}
+	return {
+		overCap: Math.max(0.3, ...overRatios.map((ratio) => ratio * 1.15)),
+		maxActual: maxActual > 0 ? maxActual : 1,
+		mark: BUDGET_BAR_MARK,
+	}
+}
+
+function formatBarMoney(value) {
+	const num = Number(value) || 0
+	return num < -0.005 ? `−${formatMoney(Math.abs(num))}` : formatMoney(num)
+}
+
+/** Pure bar geometry (0..100%) and accessible text equivalent for one budget-vs-actual row. */
+export function budgetBarGeometry(row, { overCap = 0.3, maxActual = 1, mark = BUDGET_BAR_MARK } = {}) {
+	const safeMark = Math.max(20, Math.min(90, Number(mark) || BUDGET_BAR_MARK))
+	const overSpace = 100 - safeMark
+	const safeOverCap = Number(overCap) > 0 ? Number(overCap) : 0.3
+	const safeMaxActual = Number(maxActual) > 0 ? Number(maxActual) : 1
+
+	const isNotAssigned = Boolean(row?.isNotAssigned)
+	const budget = !isNotAssigned && row?.budgetPerPc != null ? Number(row.budgetPerPc) : null
+	const actual = row?.actualPerPc != null ? Number(row.actualPerPc) : null
+	const tone = row?.diffDisplay?.tone || "neutral"
+	const word = row?.diffDisplay?.word || ""
+
+	const base = {
+		hasMarker: false,
+		markerPct: null,
+		basePct: 0,
+		baseTone: "neutral",
+		overLeftPct: safeMark,
+		overPct: 0,
+		clamped: false,
+		isNegative: false,
+		label: "",
+	}
+
+	if (actual == null || !Number.isFinite(actual)) {
+		if (budget != null && budget > 0) {
+			return {
+				...base,
+				hasMarker: true,
+				markerPct: safeMark,
+				label: `Actual per piece not available; budget ${formatBarMoney(budget)} per piece.`,
+			}
+		}
+		return { ...base, label: "Actual per piece not available." }
+	}
+
+	const negative = actual < -0.005
+
+	// Not assigned or missing budget: no budget mark, no red bar, actual share only.
+	if (isNotAssigned || budget == null || !Number.isFinite(budget)) {
+		const prefix = isNotAssigned ? "Not assigned" : "No budget"
+		if (negative) {
+			return {
+				...base,
+				isNegative: true,
+				baseTone: "negative",
+				label: `${prefix}: negative actual ${formatBarMoney(actual)} per piece.`,
+			}
+		}
+		if (isZero(actual)) {
+			return {
+				...base,
+				baseTone: isNotAssigned ? "warn" : "neutral",
+				label: `${prefix}: ${formatBarMoney(0)} per piece.`,
+			}
+		}
+		const pct = Math.min(100, Math.max(1.5, (actual / Math.max(safeMaxActual, actual)) * 100))
+		return {
+			...base,
+			basePct: Number(pct.toFixed(2)),
+			baseTone: isNotAssigned ? "warn" : "neutral",
+			label: `${prefix}: actual ${formatBarMoney(actual)} per piece${isNotAssigned ? " (no budget line)" : ""}.`,
+		}
+	}
+
+	// Zero budget line (e.g. Trims after moving printing to CMT)
+	if (isZero(budget)) {
+		if (negative) {
+			return {
+				...base,
+				hasMarker: true,
+				markerPct: 0,
+				isNegative: true,
+				baseTone: "negative",
+				overLeftPct: 0,
+				label: `Negative actual ${formatBarMoney(actual)} per piece vs ${formatBarMoney(0)} budget.`,
+			}
+		}
+		if (isZero(actual)) {
+			return {
+				...base,
+				hasMarker: true,
+				markerPct: 0,
+				overLeftPct: 0,
+				label: `Actual ${formatBarMoney(0)} per piece vs ${formatBarMoney(0)} budget.`,
+			}
+		}
+		const overPct = Math.min(100, Math.max(3, (actual / Math.max(safeMaxActual, actual)) * 100))
+		return {
+			...base,
+			hasMarker: true,
+			markerPct: 0,
+			overLeftPct: 0,
+			overPct: Number(overPct.toFixed(2)),
+			clamped: actual > safeMaxActual,
+			label: `Actual ${formatBarMoney(actual)} per piece vs ${formatBarMoney(0)} budget (over).`,
+		}
+	}
+
+	// Positive budget line
+	if (negative) {
+		return {
+			...base,
+			hasMarker: true,
+			markerPct: safeMark,
+			isNegative: true,
+			baseTone: "negative",
+			label: `Negative actual ${formatBarMoney(actual)} per piece vs ${formatBarMoney(budget)} budget.`,
+		}
+	}
+
+	if (isZero(actual)) {
+		return {
+			...base,
+			hasMarker: true,
+			markerPct: safeMark,
+			label: `Actual ${formatBarMoney(0)} per piece, 0% of ${formatBarMoney(budget)} budget${word ? ` (${word})` : ""}.`,
+		}
+	}
+
+	const pctOfBudget = Math.round((actual / budget) * 100)
+	if (actual > budget && !isZero(actual - budget)) {
+		const overRatio = (actual - budget) / budget
+		const rawFrac = overRatio / safeOverCap
+		const clamped = rawFrac > 1
+		const overPct = Math.min(overSpace, Math.max(1.5, Math.min(1, rawFrac) * overSpace))
+		return {
+			...base,
+			hasMarker: true,
+			markerPct: safeMark,
+			basePct: safeMark,
+			baseTone: "base",
+			overLeftPct: safeMark,
+			overPct: Number(overPct.toFixed(2)),
+			clamped,
+			label: `Actual ${formatBarMoney(actual)} per piece, ${pctOfBudget}% of ${formatBarMoney(budget)} budget (+${formatMoney(actual - budget)} over).`,
+		}
+	}
+
+	const ratio = Math.min(1, actual / budget)
+	const basePct = Math.min(safeMark, Math.max(1.2, ratio * safeMark))
+	const baseTone = tone === "saved" ? "saved" : tone === "left" ? "left" : "neutral"
+	return {
+		...base,
+		hasMarker: true,
+		markerPct: safeMark,
+		basePct: Number(basePct.toFixed(2)),
+		baseTone,
+		label: `Actual ${formatBarMoney(actual)} per piece, ${pctOfBudget}% of ${formatBarMoney(budget)} budget${word ? ` (${word})` : ""}.`,
 	}
 }
 
