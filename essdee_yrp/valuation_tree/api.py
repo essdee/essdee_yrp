@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import now_datetime
 from frappe.utils.background_jobs import is_job_enqueued
 
+from essdee_yrp.valuation_tree.budget import get_lot_budget
 from essdee_yrp.valuation_tree.lot import LotValuation
 
 CACHE_DOCTYPE = "SD YRP Lot Valuation"
@@ -56,8 +57,9 @@ def get_lot_valuation(lot: str) -> dict:
 	"""Status of the Lot's valuation job and its last computed tree; never computes."""
 	require_access(lot)
 	state = get_cache(lot, with_result=True)
+	budget = get_lot_budget(lot)
 	if not state:
-		return {"lot": lot, "status": "Not Calculated", "result": None}
+		return {"lot": lot, "status": "Not Calculated", "result": None, "budget": budget}
 	return {
 		"lot": lot,
 		"status": state.status,
@@ -67,6 +69,7 @@ def get_lot_valuation(lot: str) -> dict:
 		"duration": state.duration,
 		"error": state.error,
 		"result": json.loads(state.result) if state.result else None,
+		"budget": budget,
 	}
 
 
