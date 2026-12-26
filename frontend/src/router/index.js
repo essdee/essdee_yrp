@@ -1406,21 +1406,36 @@ const router = createRouter({
 	routes,
 })
 
-let chunkReloadTarget = null
+let didStartInitialNav = false
 let activePrefetchNavId = null
+router.beforeEach((to, from) => {
+	const isInitial = !didStartInitialNav && !from?.matched?.length
+	didStartInitialNav = true
+	activePrefetchNavId = beginPrefetchNavigation({ isInitial: isInitial && Boolean(to.meta?.salesPortal) })
+})
+router.afterEach((_to, _from, failure) => {
+	if (activePrefetchNavId !== null) {
+		const navId = activePrefetchNavId
+		activePrefetchNavId = null
+		finishPrefetchNavigation(navId, { cancelled: Boolean(failure) })
+	}
+})
+router.onError(() => {
+	if (activePrefetchNavId !== null) {
+		const navId = activePrefetchNavId
+		activePrefetchNavId = null
+		finishPrefetchNavigation(navId, { cancelled: true })
+	}
+})
+
+let chunkReloadTarget = null
 router.beforeEach(async (to, from) => {
 	chunkReloadTarget = to
-	const isInitial = !from?.matched?.length
-	const navId = beginPrefetchNavigation({ isInitial })
-	activePrefetchNavId = navId
 	if (!to.meta?.salesPortal && globalThis.window?.frappe?.boot?.user?._partial_perms) {
 		await ensureFullBootPermissions()
 	}
 	const redirect = getLockedRedirect(to) || getPermissionRedirect(to)
-	if (redirect) {
-		finishPrefetchNavigation(navId, { cancelled: true })
-		return redirect
-	}
+	if (redirect) return redirect
 	if (to.meta?.salesPortal) {
 		// Start matched portal component chunks in parallel with the guard and boot instead of waiting for beforeEach.
 		for (const record of to.matched) {
@@ -1428,34 +1443,17 @@ router.beforeEach(async (to, from) => {
 			if (typeof component === "function") Promise.resolve().then(component).catch(() => null)
 		}
 		const { guardSalesPortalRoute } = await import("../departments/sales/portalGuard.js")
-		const result = await guardSalesPortalRoute(to, from, navId)
-		if (result !== true && result !== undefined) {
-			finishPrefetchNavigation(navId, { cancelled: true })
-		}
-		return result
+		return guardSalesPortalRoute(to, from)
 	}
-	finishPrefetchNavigation(navId, { cancelled: true })
 	return undefined
 })
-router.afterEach((_to, _from, failure) => {
-	chunkReloadTarget = null
-	if (activePrefetchNavId !== null) {
-		const navId = activePrefetchNavId
-		activePrefetchNavId = null
-		finishPrefetchNavigation(navId, { cancelled: Boolean(failure) })
-	}
-})
+router.afterEach(() => { chunkReloadTarget = null })
 
 export function reloadRouteChunk(to = chunkReloadTarget || router.currentRoute.value) {
 	return reloadChunkTarget(router.resolve(to).href)
 }
 
 router.onError((error, to) => {
-	if (activePrefetchNavId !== null) {
-		const navId = activePrefetchNavId
-		activePrefetchNavId = null
-		finishPrefetchNavigation(navId, { cancelled: true })
-	}
 	if (isChunkLoadError(error)) reloadRouteChunk(to)
 })
 
