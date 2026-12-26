@@ -43,7 +43,7 @@ async function load() {
 	loadError.value = ""
 	try {
 		const all = await getDepartmentCapabilities() || {}
-		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all) : null
+		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all, { includePartner: false }) : null
 		sections.value = await getReadableSections(view.sections, all)
 		reports.value = source?.reports || []
 		reportQueryKey.value = source?.reportQueryKey || "report"

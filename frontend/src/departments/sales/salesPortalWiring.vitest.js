@@ -25,6 +25,7 @@ import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
 import { PORTAL_CONTAINER_ID, portalTarget } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from "./portalBoot.js"
+import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
 import SalesPortalShell from "./SalesPortalShell.vue"
 import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
@@ -742,5 +743,54 @@ describe("Sales portal wiring inside /web", () => {
 
 		app.unmount()
 		host.remove()
+	})
+
+	it("keeps portalCards.js lightweight (no @/router/routes, no layout/page/workspace configs) and matches partner navigation permissions", async () => {
+		const cardsSource = readFileSync(resolve(process.cwd(), "src/departments/sales/portalCards.js"), "utf8")
+		expect(cardsSource).not.toContain("@/router/routes")
+		expect(cardsSource).not.toContain("@/config/navigation")
+		expect(cardsSource).not.toContain("@/config/workspaces")
+		expect(cardsSource).not.toContain("@/config/lists")
+		expect(cardsSource).not.toContain("@/config/reports")
+		expect(cardsSource).not.toContain("AppShell")
+		expect(cardsSource).not.toContain("AppSidebar")
+		expect(cardsSource).not.toContain("BottomNav")
+
+		const { navigation } = await import("@/config/navigation")
+		const { canAccessItem } = await import("@/permissions")
+
+		const scenarios = [
+			makeBootPayload({ roles: ["Sales User"] }),
+			makeBootPayload({
+				roles: ["Fabric User"],
+				policy: ["pages.fabricBills"],
+				permissions: { "SD YRP Fabric Bill": { read: true } },
+			}),
+			makeBootPayload({
+				roles: ["Relay Communication User"],
+				policy: [],
+				permissions: {},
+				can_open_relay: true,
+			}),
+		]
+
+		for (const payload of scenarios) {
+			resetPartnerBootForTests()
+			setActivePinia(createPinia())
+			vi.restoreAllMocks()
+			vi.spyOn(globalThis, "fetch").mockResolvedValue({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				json: async () => ({ message: payload }),
+			})
+			const lightKeys = await getLightPortalCardKeys()
+			const guardKeys = await getPermittedPortalCardKeys()
+			expect([...lightKeys].sort()).toEqual([...guardKeys].sort())
+
+			const expectedNav = navigation.filter(canAccessItem).map((entry) => entry.name)
+			const actualNav = getPermittedPortalNavItems().map((entry) => entry.name)
+			expect(actualNav).toEqual(expectedNav)
+		}
 	})
 })

@@ -17,9 +17,9 @@ export function getWorkspaceView(departmentKey, lock = lockedDepartment, boot = 
 export const toLauncherCard = (entry) => ({ ...entry.card, key: entry.id })
 
 /** Card keys each department's landing page would show the user, from the `get_department_capabilities` payload. */
-async function getReadableCardKeys(departmentKeys, all) {
+async function getReadableCardKeys(departmentKeys, all, options = {}) {
 	const entries = await Promise.all(departmentKeys.map(async (key) => {
-		const source = await DEPARTMENT_CARD_SOURCES[key](all)
+		const source = await DEPARTMENT_CARD_SOURCES[key](all, options)
 		return [key, new Set(source.cards.map((card) => card.key))]
 	}))
 	return Object.fromEntries(entries)
@@ -29,7 +29,8 @@ async function getReadableCardKeys(departmentKeys, all) {
 export async function getReadableSections(sections, all = {}, boot = undefined) {
 	const resolved = sections.map((section) => ({ label: section.label, cards: section.cards.map(getCatalogueCard).filter(Boolean) }))
 	const departmentKeys = [...new Set(resolved.flatMap((section) => section.cards.map((entry) => entry.department.key)))]
-	const readable = await getReadableCardKeys(departmentKeys, all)
+	const includePartner = resolved.some((section) => section.cards.some((entry) => Boolean(entry.card.partner)))
+	const readable = await getReadableCardKeys(departmentKeys, all, { includePartner })
 	return resolved
 		.map((section) => ({
 			label: section.label,

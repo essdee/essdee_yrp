@@ -20,7 +20,7 @@
 		</span>
 		<div v-if="query" :id="listId" class="department-search__results erp-card" role="listbox" aria-label="Matching cards">
 			<p v-if="loadError" class="department-search__message">{{ loadError }} <button type="button" @click="load">Retry</button></p>
-			<p v-else-if="loading" class="department-search__message" role="status">Loading cards…</p>
+			<p v-else-if="loading || (partnerLoading && !results.length)" class="department-search__message" role="status">Loading cards…</p>
 			<p v-else-if="!results.length" class="department-search__message">No card or report matches “{{ query }}”.</p>
 			<template v-else>
 				<RouterLink
@@ -53,7 +53,7 @@ import { RouterLink, useRouter } from "vue-router"
 
 import { getDepartmentCapabilities } from "../../api/departmentSearch.js"
 import { isWorkspaceSearchShortcut } from "../../components/common/workspaceSearch.js"
-import { getDepartmentEntries } from "./departmentCards.js"
+import { getDepartmentEntries, getSalesPartnerEntries } from "./departmentCards.js"
 import { dedupeEntries, searchResults } from "./departmentSearch.js"
 
 /** Search the cards and reports of every department the user can open. */
@@ -65,19 +65,44 @@ const input = ref(null)
 const query = ref("")
 const activeIndex = ref(0)
 const loading = ref(true)
+const partnerLoading = ref(false)
+const partnerLoaded = ref(false)
 const loadError = ref("")
+let baseEntries = []
+let partnerEntries = []
 const allResults = ref([])
 const results = computed(() => searchResults(allResults.value, query.value))
 const activeResult = computed(() => results.value[activeIndex.value])
 const optionId = (index) => `${listId}-${index}`
 
-watch(query, () => { activeIndex.value = 0 })
+function rebuildResults() {
+	allResults.value = dedupeEntries([...baseEntries, ...partnerEntries])
+}
+
+async function ensurePartnerResults() {
+	if (partnerLoaded.value || partnerLoading.value || !globalThis.window?.frappe?.boot?.partner_installed) return
+	partnerLoading.value = true
+	try {
+		partnerEntries = await getSalesPartnerEntries()
+		rebuildResults()
+		partnerLoaded.value = true
+	} finally {
+		partnerLoading.value = false
+	}
+}
+
+watch(query, (value) => {
+	activeIndex.value = 0
+	if (value.trim()) ensurePartnerResults()
+})
 
 async function load() {
 	loading.value = true
 	loadError.value = ""
 	try {
-		allResults.value = dedupeEntries(await getDepartmentEntries(await getDepartmentCapabilities() || {}))
+		baseEntries = await getDepartmentEntries(await getDepartmentCapabilities() || {}, { includePartner: false })
+		rebuildResults()
+		if (query.value.trim()) ensurePartnerResults()
 	} catch (reason) {
 		loadError.value = reason?.message || "Unable to load department cards."
 	} finally {
