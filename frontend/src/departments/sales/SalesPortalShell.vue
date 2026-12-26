@@ -11,6 +11,7 @@ import { useBootStore } from "@/stores/boot"
 import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
 import { readSalesPortalDensity, salesPortalDensity } from "./portalDensity.js"
+import { markSalesPortalReady } from "./portalReadiness.js"
 import "@/styles/web-portal.css"
 
 const NewsLetterDialog = defineAsyncComponent(() => import("@/components/layout/NewsLetterDialog.vue").then((m) => m.default))
@@ -59,12 +60,18 @@ async function loadBoot({ force = false } = {}) {
 	}
 }
 
+let readyFallbackTimer = null
+
 onMounted(() => {
 	setPortalContainer(popupContainer.value)
 	if (!isPartnerBootLoaded()) loadBoot()
+	// Ensure non-list Sales portal pages (editors, access-denied, report tabs) still hydrate the sidebar promptly.
+	const delay = !partnerAvailable.value || bootError.value ? 0 : route.meta?.workspace ? 1200 : 300
+	readyFallbackTimer = setTimeout(markSalesPortalReady, delay)
 })
 
 onBeforeUnmount(() => {
+	clearTimeout(readyFallbackTimer)
 	setPortalContainer(null)
 })
 </script>

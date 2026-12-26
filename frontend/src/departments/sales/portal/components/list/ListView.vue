@@ -23,6 +23,7 @@ import { filterReportRows, filterRows, getCardModel, getTabColumns, getTotalCell
 import { matchesFuzzy } from "./fuzzy"
 import { getServerArgs, isUnpaged, parseListQuery, toListQuery } from "./query"
 import { createServerListResource } from "./server-resource"
+import { markSalesPortalReady } from "../../../portalReadiness.js"
 
 const BackgroundListExport = defineAsyncComponent(() => import("./BackgroundListExport.vue").then((m) => m.default))
 const ListCards = defineAsyncComponent(() => import("./ListCards.vue").then((m) => m.default))
@@ -133,6 +134,11 @@ watch(search, (value) => {
 	searchTimer = setTimeout(loadFirstPage, delay)
 })
 watch(() => ({ ...state.counts }), (counts) => emit("counts", counts), { deep: true })
+watch(
+	() => state.hasLoaded || Boolean(state.error),
+	(ready) => { if (ready) markSalesPortalReady() },
+	{ immediate: true },
+)
 /** Order lists retain selection on refresh; applying a query still clears it. */
 watch(
 	() => [state.isLoading, isSelectable.value],
