@@ -1,0 +1,281 @@
+/* Fusion layout values with the Essdee colours of the mobile app (lib/constants/app_tokens.dart). Burgundy is for
+ * highlights only: selected tab, primary action, badges, active chips, focus. */
+@font-face {
+	font-family: InterVariable;
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("/assets/frappe/css/fonts/inter/InterVariable.woff2") format("woff2");
+}
+
+:root {
+	--brand: #330223;
+	--brand-pressed: #4d1038;
+	--brand-soft: #f4edf2;
+	--brand-outline: #74345b;
+
+	--canvas: #f4f7fa;
+	--accent: var(--brand);
+	--accent-hover: var(--brand-pressed);
+	--accent-soft: var(--brand-soft);
+	--accent-ring: rgba(51, 2, 35, 0.3);
+
+	/* App glass (GlassSurface): navigation and toasts only, never page content. */
+	--glass-surface: rgba(255, 255, 255, 0.68);
+	--glass-blur: 14px;
+	--glass-shadow: 0 8px 24px rgba(13, 15, 17, 0.08);
+
+	--surface-white: #ffffff;
+	--surface-cards: #ffffff;
+	--surface-modal: #ffffff;
+	--surface-menu-bar: #ffffff;
+	--surface-selected: var(--brand-soft);
+	--surface-gray-1: #f4f7fa;
+	--surface-gray-2: #eef2f6;
+	--surface-gray-3: #e7ebf1;
+	--surface-gray-4: #d4dde8;
+	--surface-gray-5: #5b6573;
+	--surface-gray-6: #43515d;
+	--surface-gray-7: #1a1d20;
+	--surface-red-1: #fdecea;
+	--surface-red-5: #b42318;
+	--surface-red-6: #912018;
+	--surface-green-1: #e6f4ea;
+	--surface-green-3: #1e7b3a;
+	--surface-amber-1: #fff2de;
+	--surface-amber-3: #9a5800;
+	--surface-blue-1: #e8f0fb;
+	--surface-blue-3: #1f5aa6;
+	--surface-orange-1: #fff2de;
+	--surface-orange-3: #9a5800;
+	--surface-yellow-1: #fff2de;
+	--surface-yellow-3: #9a5800;
+
+	--ink-white: #ffffff;
+	--ink-gray-3: #b9c3cf;
+	--ink-gray-4: #8f99a4;
+	--ink-gray-5: #5b6573;
+	--ink-gray-6: #5b6573;
+	--ink-gray-7: #3b4650;
+	--ink-gray-8: #1a1d20;
+	--ink-gray-9: #1a1d20;
+	--ink-red-3: #b42318;
+	--ink-red-4: #b42318;
+	--ink-green-3: #1e7b3a;
+	--ink-amber-3: #9a5800;
+	--ink-blue-3: #1f5aa6;
+	--ink-blue-link: #1f5aa6;
+	--ink-orange-3: #9a5800;
+	--ink-yellow-3: #9a5800;
+
+	--outline-gray-1: #e7ebf1;
+	--outline-gray-2: #e7ebf1;
+	--outline-gray-3: #d4dde8;
+	--outline-gray-4: #8f99a4;
+	--outline-gray-modals: #e7ebf1;
+	--outline-card: rgba(91, 101, 115, 0.2);
+	--outline-red-2: #f3b4ae;
+	--outline-red-3: #b42318;
+
+	--overlay: rgba(23, 23, 23, 0.42);
+
+	--motion-fast: 120ms;
+	--motion-normal: 180ms;
+	--motion-slow: 240ms;
+	--ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-overlay: cubic-bezier(0.19, 1, 0.22, 1);
+
+	--elevation-sm: 0 1px 2px rgba(23, 23, 23, 0.035);
+	--elevation-md: 0 8px 22px -20px rgba(20, 30, 50, 0.45);
+	--elevation-lg: 0 16px 40px rgba(23, 23, 23, 0.14);
+	--elevation-xl: 0 14px 36px rgba(23, 23, 23, 0.09);
+	--elevation-2xl: 0 24px 56px rgba(23, 23, 23, 0.16), 0 4px 16px rgba(23, 23, 23, 0.08);
+	--elevation-popover: 0 8px 32px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+	--outline-popover: rgba(158, 158, 158, 0.12);
+
+	--control-height: 36px;
+	--row-height: 44px;
+	--page-gutter: 12px;
+}
+
+:root[data-density="compact"] {
+	--control-height: 30px;
+	--row-height: 32px;
+	--page-gutter: 6px;
+}
+
+@media (max-width: 639px) {
+	:root,
+	:root[data-density="compact"] {
+		--control-height: 40px;
+		--page-gutter: 8px;
+	}
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--canvas: #0d0f11;
+	/* Fills keep the app's burgundy edge; text and icons need a lighter tint to read on the dark page. */
+	--accent: color-mix(in srgb, var(--brand-outline) 75%, white);
+	--accent-hover: var(--brand-outline);
+	--accent-soft: var(--brand);
+	--accent-ring: rgba(116, 52, 91, 0.55);
+
+	--glass-surface: rgba(26, 29, 32, 0.72);
+	--glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+
+	--surface-white: #0d0f11;
+	--surface-cards: #14171a;
+	--surface-modal: #14171a;
+	--surface-menu-bar: #14171a;
+	--surface-selected: var(--brand);
+	--surface-gray-1: #1a1d20;
+	--surface-gray-2: #20262b;
+	--surface-gray-3: #2e3a40;
+	--surface-gray-4: #43515d;
+	--surface-gray-5: #b9c3cf;
+	--surface-gray-6: #d5dde6;
+	--surface-gray-7: #eef2f6;
+	--surface-red-1: #3d1210;
+	--surface-red-5: #ffb4ab;
+	--surface-red-6: #f04438;
+	--surface-green-1: #102d1a;
+	--surface-green-3: #8bd6a0;
+	--surface-amber-1: #35240e;
+	--surface-amber-3: #ffc477;
+	--surface-blue-1: #142840;
+	--surface-blue-3: #a6c8ff;
+	--surface-orange-1: #35240e;
+	--surface-orange-3: #ffc477;
+	--surface-yellow-1: #35240e;
+	--surface-yellow-3: #ffc477;
+
+	--ink-white: #ffffff;
+	--ink-gray-3: #43515d;
+	--ink-gray-4: #7f8a96;
+	--ink-gray-5: #b9c3cf;
+	--ink-gray-6: #b9c3cf;
+	--ink-gray-7: #d5dde6;
+	--ink-gray-8: #eef2f6;
+	--ink-gray-9: #eef2f6;
+	--ink-red-3: #ffb4ab;
+	--ink-red-4: #ffb4ab;
+	--ink-green-3: #8bd6a0;
+	--ink-amber-3: #ffc477;
+	--ink-blue-3: #a6c8ff;
+	--ink-blue-link: #a6c8ff;
+	--ink-orange-3: #ffc477;
+	--ink-yellow-3: #ffc477;
+
+	--outline-gray-1: #2e3a40;
+	--outline-gray-2: #2e3a40;
+	--outline-gray-3: #43515d;
+	--outline-gray-4: #7f8a96;
+	--outline-gray-modals: #2e3a40;
+	--outline-red-2: #7a271a;
+	--outline-red-3: #ffb4ab;
+
+	--overlay: rgba(0, 0, 0, 0.6);
+	--elevation-popover: 0 8px 32px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
+	--outline-popover: rgba(255, 255, 255, 0.1);
+}
+
+@theme inline {
+	--color-*: initial;
+	--color-transparent: transparent;
+	--color-current: currentColor;
+	--color-overlay: var(--overlay);
+	--color-canvas: var(--canvas);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--accent-soft);
+	--color-accent-ring: var(--accent-ring);
+
+	--color-surface-white: var(--surface-white);
+	--color-surface-cards: var(--surface-cards);
+	--color-surface-modal: var(--surface-modal);
+	--color-surface-menu-bar: var(--surface-menu-bar);
+	--color-surface-selected: var(--surface-selected);
+	--color-surface-gray-1: var(--surface-gray-1);
+	--color-surface-gray-2: var(--surface-gray-2);
+	--color-surface-gray-3: var(--surface-gray-3);
+	--color-surface-gray-4: var(--surface-gray-4);
+	--color-surface-gray-5: var(--surface-gray-5);
+	--color-surface-gray-6: var(--surface-gray-6);
+	--color-surface-gray-7: var(--surface-gray-7);
+	--color-surface-red-1: var(--surface-red-1);
+	--color-surface-red-5: var(--surface-red-5);
+	--color-surface-red-6: var(--surface-red-6);
+	--color-surface-green-1: var(--surface-green-1);
+	--color-surface-green-3: var(--surface-green-3);
+	--color-surface-amber-1: var(--surface-amber-1);
+	--color-surface-amber-3: var(--surface-amber-3);
+	--color-surface-blue-1: var(--surface-blue-1);
+	--color-surface-blue-3: var(--surface-blue-3);
+	--color-surface-orange-1: var(--surface-orange-1);
+	--color-surface-orange-3: var(--surface-orange-3);
+	--color-surface-yellow-1: var(--surface-yellow-1);
+	--color-surface-yellow-3: var(--surface-yellow-3);
+
+	--color-ink-white: var(--ink-white);
+	--color-ink-gray-3: var(--ink-gray-3);
+	--color-ink-gray-4: var(--ink-gray-4);
+	--color-ink-gray-5: var(--ink-gray-5);
+	--color-ink-gray-6: var(--ink-gray-6);
+	--color-ink-gray-7: var(--ink-gray-7);
+	--color-ink-gray-8: var(--ink-gray-8);
+	--color-ink-gray-9: var(--ink-gray-9);
+	--color-ink-red-3: var(--ink-red-3);
+	--color-ink-red-4: var(--ink-red-4);
+	--color-ink-green-3: var(--ink-green-3);
+	--color-ink-amber-3: var(--ink-amber-3);
+	--color-ink-blue-3: var(--ink-blue-3);
+	--color-ink-blue-link: var(--ink-blue-link);
+	--color-ink-orange-3: var(--ink-orange-3);
+	--color-ink-yellow-3: var(--ink-yellow-3);
+
+	--color-outline-gray-1: var(--outline-gray-1);
+	--color-outline-card: var(--outline-card);
+	--color-outline-gray-2: var(--outline-gray-2);
+	--color-outline-gray-3: var(--outline-gray-3);
+	--color-outline-gray-4: var(--outline-gray-4);
+	--color-outline-gray-modals: var(--outline-gray-modals);
+	--color-outline-red-2: var(--outline-red-2);
+	--color-outline-red-3: var(--outline-red-3);
+
+	--font-sans: InterVariable, Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+	--text-2xs: 11px;
+	--text-xs: 12px;
+	--text-sm: 13px;
+	--text-base: 14px;
+	--text-lg: 16px;
+	--text-xl: 18px;
+	--text-2xl: 20px;
+	--text-3xl: 24px;
+
+	--font-weight-normal: 400;
+	--font-weight-medium: 500;
+	--font-weight-semibold: 600;
+	--font-weight-bold: 700;
+
+	--radius-xs: 4px;
+	--radius-sm: 6px;
+	--radius-md: 8px;
+	--radius-lg: 10px;
+	--radius-xl: 14px;
+	--radius-2xl: 16px;
+
+	--shadow-sm: var(--elevation-sm);
+	--shadow-md: var(--elevation-md);
+	--shadow-lg: var(--elevation-lg);
+	--shadow-xl: var(--elevation-xl);
+	--shadow-2xl: var(--elevation-2xl);
+	--shadow-glass: var(--glass-shadow);
+
+	--spacing-control: var(--control-height);
+	--spacing-row: var(--row-height);
+	--spacing-gutter: var(--page-gutter);
+	/* Clearance for the phone bottom nav (3.5rem) plus a gap. */
+	--spacing-nav: calc(4.5rem + env(safe-area-inset-bottom));
+}
