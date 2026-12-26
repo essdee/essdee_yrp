@@ -1,5 +1,6 @@
 import { onBeforeUnmount } from "vue"
 import { useBootStore } from "@/stores/boot"
+import { invalidatePrefetches } from "../../portalListPrefetch.js"
 import { acquireSocket, releaseSocket } from "./socket"
 
 const DELAY = 300
@@ -15,6 +16,7 @@ export function useDoctypeUpdates(doctype, onChange, { name } = {}) {
 	let hasConnected = Boolean(socket.connected)
 	let timer = null
 	const schedule = () => {
+		invalidatePrefetches()
 		clearTimeout(timer)
 		timer = setTimeout(onChange, DELAY)
 	}

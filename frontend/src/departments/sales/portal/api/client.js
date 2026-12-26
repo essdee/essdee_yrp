@@ -1,5 +1,6 @@
 import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
+import { invalidatePrefetches } from "../../portalListPrefetch.js"
 import { networkError, parseFrappeError, parseServerMessages } from "./errors"
 import { notifyError, notifyServerMessages } from "./notify"
 
@@ -70,12 +71,15 @@ async function send(url, init, { signal, timeout = DEFAULT_TIMEOUT }) {
 async function request(method, args, options) {
 	const boot = useBootStore()
 	const httpMethod = options.httpMethod ?? "POST"
+	const isMutation = String(httpMethod).toUpperCase() !== "GET"
+	if (isMutation) invalidatePrefetches()
 	const token = () => boot.csrfToken || globalThis.window?.csrf_token || globalThis.window?.frappe?.csrf_token || ""
 	let result = await send(...buildRequest(method, args, httpMethod, token()), options)
 	if (result.body.exc_type === "CSRFTokenError") {
 		await boot.refresh()
 		result = await send(...buildRequest(method, args, httpMethod, token()), options)
 	}
+	if (isMutation) invalidatePrefetches()
 	return result
 }
 

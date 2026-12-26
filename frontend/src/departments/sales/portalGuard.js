@@ -7,7 +7,15 @@ import { translateFusionState } from "@/router/fusion-state"
 import { fromSalesRouteName, resolvePortalLocation, SALES_PORTAL_BASE } from "@/router/sales-route-names"
 import { evaluatePortalAccess } from "./portalAccessEval.js"
 import { ensurePartnerBoot, isPartnerInstalled } from "./portalBoot.js"
-import { hasCountPrefetch, hasListPrefetch, seedCountPrefetch, seedListPrefetch } from "./portalListPrefetch.js"
+import {
+	clearListPrefetch,
+	getPrefetchNavId,
+	getPrefetchWriteSeq,
+	hasCountPrefetch,
+	hasListPrefetch,
+	seedCountPrefetch,
+	seedListPrefetch,
+} from "./portalListPrefetch.js"
 import { syncPartnerSession } from "./portalSession.js"
 
 export { getPermittedPortalCardKeys } from "./portalCards.js"
@@ -122,20 +130,55 @@ function attachWorkspaceObjects(location, workspace) {
 	Object.assign(location.meta, merged)
 }
 
-function prefetchWorkspaceList(to, workspace) {
-	if (!workspace) return
+function getWorkspaceKeyFromLocation(location) {
+	if (!location) return null
+	if (location.meta?.workspace?.key) return location.meta.workspace.key
+	if (location.meta?.workspaceKey) return location.meta.workspaceKey
+	for (const record of location.matched ?? []) {
+		if (record.meta?.workspace?.key) return record.meta.workspace.key
+		if (record.meta?.workspaceKey) return record.meta.workspaceKey
+	}
+	return null
+}
+
+function isWorkspaceRootRoute(to, workspace) {
+	if (!to || !workspace) return false
+	const matched = to.matched ?? []
+	if (!matched.length) return false
+	const leaf = matched[matched.length - 1]
+	return leaf?.meta?.workspaceKey === workspace.key && !leaf?.meta?.listKey
+}
+
+function prefetchWorkspaceList(to, workspace, from, navId) {
+	if (!workspace) {
+		clearListPrefetch()
+		return
+	}
+	const isInitial = !from || !Array.isArray(from.matched) || from.matched.length === 0
+	const fromWorkspaceKey = getWorkspaceKeyFromLocation(from)
+	const willMountWorkspace = isInitial || fromWorkspaceKey !== workspace.key
+	if (!willMountWorkspace || !isWorkspaceRootRoute(to, workspace)) {
+		clearListPrefetch()
+		return
+	}
+
 	const visibleTabs = getVisibleTabs(workspace)
 	const active = getActiveTab(workspace, to.query?.tab)
-	const panelOpen = Boolean(active?.panelQuery?.some((key) => to.query?.[key]))
+	const panelOpen = Boolean(to.query?.panel) || Boolean(active?.panelQuery?.some((key) => to.query?.[key]))
+	if (panelOpen) {
+		clearListPrefetch()
+		return
+	}
+	const writeSeq = getPrefetchWriteSeq()
 
-	if (active?.type === "list" && active.list && !active.list.localState && !panelOpen && isListRoute(to, active.list.key)) {
+	if (active?.type === "list" && active.list && !active.list.localState && isListRoute(to, active.list.key)) {
 		const queryOptions = { tabKey: active.fixedTab ? "tab" : "subtab", fixedTab: active.fixedTab ?? "" }
 		const parsed = parseListQuery(active.list, to.query, queryOptions)
 		const listTab = active.list.tabs.find((item) => item.key === parsed.tab)
 		if (listTab && typeof listTab.api === "function") {
 			const args = getServerArgs(active.list, parsed, { page: 1, search: "" })
 			if (!hasListPrefetch(active.list.key, listTab.key, args)) {
-				seedListPrefetch(active.list.key, listTab.key, args, listTab.api(args))
+				seedListPrefetch(active.list.key, listTab.key, args, listTab.api(args), { navId, writeSeq })
 			}
 		}
 	}
@@ -144,24 +187,31 @@ function prefetchWorkspaceList(to, workspace) {
 		if (!tab.preloadCount || tab.key === active?.key) continue
 		const countTab = tab.list?.tabs?.find((item) => item.key === tab.fixedTab)
 		if (countTab && typeof countTab.count === "function" && !hasCountPrefetch(tab.list.key, tab.fixedTab)) {
-			seedCountPrefetch(tab.list.key, tab.fixedTab, countTab.count({ filters: [], limit: 0 }))
+			seedCountPrefetch(tab.list.key, tab.fixedTab, countTab.count({ filters: [], limit: 0 }), { navId, writeSeq })
 		}
 	}
 }
 
 /** Route guard for `/web/sales/<partner-route>` pages; lazily loaded only on Sales portal navigations. */
-export async function guardSalesPortalRoute(to) {
+export async function guardSalesPortalRoute(to, from = null, navId = getPrefetchNavId()) {
 	if (!to.meta?.salesPortal) return undefined
-	if (!isPartnerInstalled()) return { path: "/sales", replace: true }
+	if (!isPartnerInstalled()) {
+		clearListPrefetch()
+		return { path: "/sales", replace: true }
+	}
 
 	const matchedKnown = hydrateSalesPortalRoute(to)
 	const redirectKnown = !to.redirectedFrom || !to.redirectedFrom.meta?.salesPortal || hydrateSalesPortalRoute(to.redirectedFrom)
 
 	if (!matchedKnown || !redirectKnown) {
+		clearListPrefetch()
 		return { name: "sales-access-denied", replace: true }
 	}
 
-	if (to.meta.public) return true
+	if (to.meta.public) {
+		clearListPrefetch()
+		return true
+	}
 
 	const workspaceKey = to.meta.workspaceKey
 	const workspacePromise = workspaceKey ? loadWorkspaceConfig(workspaceKey) : Promise.resolve(null)
@@ -177,27 +227,37 @@ export async function guardSalesPortalRoute(to) {
 	if (boot) syncPartnerSession(boot)
 
 	if (workspaceKey && !workspace) {
+		clearListPrefetch()
 		return { name: "sales-access-denied", replace: true }
 	}
 	if (workspace) attachWorkspaceObjects(to, workspace)
 
 	if (bootFailed) {
+		clearListPrefetch()
 		// Let SalesPortalShell render its retry state instead of aborting navigation silently.
 		return true
 	}
 
 	const translated = translateFusionState(to)
-	if (translated) return resolvePortalLocation(translated)
+	if (translated) {
+		clearListPrefetch()
+		return resolvePortalLocation(translated)
+	}
 
 	if (to.redirectedFrom && !canAccess(to.redirectedFrom)) {
+		clearListPrefetch()
 		return { name: "sales-access-denied", replace: true }
 	}
 	if (!to.matched?.some((record) => Boolean(record.meta?.access))) {
+		clearListPrefetch()
 		return { name: "sales-access-denied", replace: true }
 	}
 	if (!canAccess(to)) {
+		clearListPrefetch()
 		return { name: "sales-access-denied", replace: true }
 	}
-	prefetchWorkspaceList(to, workspace)
+	// If another navigation already superseded this guard while awaiting boot/workspace, do not seed stale entries.
+	if (navId !== getPrefetchNavId()) return true
+	prefetchWorkspaceList(to, workspace, from, navId)
 	return true
 }

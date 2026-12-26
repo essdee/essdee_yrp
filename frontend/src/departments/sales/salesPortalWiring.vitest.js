@@ -29,6 +29,18 @@ import { SALES_DENSITY_STORAGE_KEY, salesPortalDensity, setSalesPortalDensity } 
 import { PORTAL_NAV_ACCESS, PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
 import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
+import {
+	beginPrefetchNavigation,
+	finishPrefetchNavigation,
+	hasCountPrefetch,
+	hasListPrefetch,
+	invalidatePrefetches,
+	resetPrefetchStateForTests,
+	seedCountPrefetch,
+	seedListPrefetch,
+	takeCountPrefetch,
+	takeListPrefetch,
+} from "./portalListPrefetch.js"
 import SalesBottomNav from "./SalesBottomNav.vue"
 import SalesPortalShell from "./SalesPortalShell.vue"
 import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
@@ -1244,5 +1256,228 @@ describe("Sales portal wiring inside /web", () => {
 		const wsSrc = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/pages/WorkspacePage.vue"), "utf8")
 		expect(wsSrc).toContain("markSalesPortalReady")
 		expect(wsSrc).toMatch(/type !== "list"/)
+	})
+
+	it("never prefetches on document open, back, panel open, or same-workspace tab switch/return, and drops unconsumed prefetches on workspace switch and navigation cancel", async () => {
+		resetPartnerBootForTests()
+		resetPrefetchStateForTests()
+		const payload = makeBootPayload({
+			policy: [
+				"pages.orders",
+				"navigation.orders",
+				"components.orderTabs.operations",
+				"routePolicies.orderDetail",
+				"pages.packingSlips",
+			],
+		})
+		window.partnerBoot = payload
+
+		const fetchUrls = []
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+			fetchUrls.push(String(url))
+			return {
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				json: async () => ({ message: String(url).includes("_count") ? 3 : [{ name: "ORD-1" }] }),
+			}
+		})
+
+		const makeOrdersRoot = (tab = "all", extraQuery = {}) => ({
+			name: "sales-orders",
+			path: "/sales/orders",
+			fullPath: `/sales/orders?tab=${tab}`,
+			query: { tab, ...extraQuery },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+			],
+		})
+		const makeOrdersDetail = (name = "ORD-000006", tab = "all") => ({
+			name: "sales-orders-detail",
+			path: `/sales/orders/${name}`,
+			fullPath: `/sales/orders/${name}?tab=${tab}`,
+			params: { name },
+			query: { tab },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+				{ name: "sales-orders-detail", path: "/sales/orders/:name", meta: { salesPortal: true } },
+			],
+		})
+		const makePackingSlipsRoot = (tab = "all") => ({
+			name: "sales-packing-slips",
+			path: "/sales/packing-slips",
+			fullPath: `/sales/packing-slips?tab=${tab}`,
+			query: { tab },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-packing-slips", path: "/sales/packing-slips", meta: { salesPortal: true } },
+			],
+		})
+		const makePackingSlipsDetail = (name = "SD-2627-00004", tab = "all") => ({
+			name: "sales-packing-slips-detail",
+			path: `/sales/packing-slips/${name}`,
+			fullPath: `/sales/packing-slips/${name}?tab=${tab}`,
+			params: { name },
+			query: { tab },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-packing-slips", path: "/sales/packing-slips", meta: { salesPortal: true } },
+				{ name: "sales-packing-slips-detail", path: "/sales/packing-slips/:name", meta: { salesPortal: true } },
+			],
+		})
+
+		try {
+			// 1. Initial load of /sales/orders?tab=all prefetches list + pending count
+			const nav1 = beginPrefetchNavigation({ isInitial: true })
+			const initialOrders = makeOrdersRoot("all")
+			expect(await guardSalesPortalRoute(initialOrders, null, nav1)).toBe(true)
+			expect(fetchUrls.some((u) => u.includes("get_all_orders"))).toBe(true)
+			expect(fetchUrls.some((u) => u.includes("get_pending_orders_count"))).toBe(true)
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(1)
+			expect(window.__salesPortalEarlyPrefetch.count.size).toBe(1)
+			finishPrefetchNavigation(nav1, { cancelled: false })
+			await new Promise((r) => setTimeout(r, 10))
+			// Unconsumed prefetches do not outlive their navigation
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+			expect(window.__salesPortalEarlyPrefetch.count.size).toBe(0)
+
+			// 2. Open a row (/sales/orders?tab=all -> /sales/orders/ORD-000006?tab=all): NO list/count request, store empty
+			fetchUrls.length = 0
+			const nav2 = beginPrefetchNavigation({ isInitial: false })
+			const detailLoc = makeOrdersDetail("ORD-000006", "all")
+			expect(await guardSalesPortalRoute(detailLoc, initialOrders, nav2)).toBe(true)
+			expect(fetchUrls).toEqual([])
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+			expect(window.__salesPortalEarlyPrefetch.count.size).toBe(0)
+
+			// 3. Back (/sales/orders/ORD-000006?tab=all -> /sales/orders?tab=all): same workspace mounted -> NO prefetch
+			const nav3 = beginPrefetchNavigation({ isInitial: false })
+			const backOrders = makeOrdersRoot("all")
+			expect(await guardSalesPortalRoute(backOrders, detailLoc, nav3)).toBe(true)
+			expect(fetchUrls).toEqual([])
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+			expect(window.__salesPortalEarlyPrefetch.count.size).toBe(0)
+
+			// 4. Tab switch and return (All -> Draft -> All): same workspace -> NO guard prefetch, fresh API on every load
+			const nav4 = beginPrefetchNavigation({ isInitial: false })
+			const draftOrders = makeOrdersRoot("draft")
+			expect(await guardSalesPortalRoute(draftOrders, backOrders, nav4)).toBe(true)
+			const nav5 = beginPrefetchNavigation({ isInitial: false })
+			const returnAll = makeOrdersRoot("all")
+			expect(await guardSalesPortalRoute(returnAll, draftOrders, nav5)).toBe(true)
+			expect(fetchUrls).toEqual([])
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+
+			// 5. Panel open over workspace (?panel=invoice) or direct detail URL: NO list or count prefetch
+			const navPanel = beginPrefetchNavigation({ isInitial: true })
+			expect(await guardSalesPortalRoute(makeOrdersRoot("all", { panel: "invoice" }), null, navPanel)).toBe(true)
+			expect(fetchUrls).toEqual([])
+			const navDirectDetail = beginPrefetchNavigation({ isInitial: true })
+			expect(await guardSalesPortalRoute(makePackingSlipsDetail("SD-2627-00004", "all"), null, navDirectDetail)).toBe(true)
+			expect(fetchUrls).toEqual([])
+
+			// 6. Workspace to workspace (/sales/orders -> /sales/packing-slips): drops prior unconsumed, prefetches new workspace
+			seedListPrefetch("orders", "all", { filters: [], order_by: "modified desc", start: 0, page_length: 200 }, Promise.resolve([{ name: "STALE" }]))
+			seedCountPrefetch("orders", "pending", Promise.resolve(99))
+			const navWs = beginPrefetchNavigation({ isInitial: false })
+			expect(hasListPrefetch("orders", "all", { filters: [], order_by: "modified desc", start: 0, page_length: 200 })).toBe(false)
+			expect(hasCountPrefetch("orders", "pending")).toBe(false)
+			expect(await guardSalesPortalRoute(makePackingSlipsRoot("all"), returnAll, navWs)).toBe(true)
+			expect(fetchUrls.some((u) => u.includes("get_all_packing_slips"))).toBe(true)
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(1)
+
+			// 7. Late navigation cancel: cancelled navigation clears immediately, and superseded guard does not seed
+			finishPrefetchNavigation(navWs, { cancelled: true })
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+			expect(window.__salesPortalEarlyPrefetch.count.size).toBe(0)
+
+			fetchUrls.length = 0
+			const staleNav = beginPrefetchNavigation({ isInitial: false })
+			// Supersede staleNav before guard finishes
+			beginPrefetchNavigation({ isInitial: false })
+			expect(await guardSalesPortalRoute(makePackingSlipsRoot("all"), returnAll, staleNav)).toBe(true)
+			expect(fetchUrls).toEqual([])
+			expect(window.__salesPortalEarlyPrefetch.list.size).toBe(0)
+		} finally {
+			delete window.partnerBoot
+			resetPrefetchStateForTests()
+		}
+	})
+
+	it("never serves a pre-write list or count response after a non-GET portal call or realtime refresh, even when already in flight", async () => {
+		resetPartnerBootForTests()
+		resetPrefetchStateForTests()
+		window.partnerBoot = makeBootPayload()
+		await ensurePartnerBoot()
+
+		const { call } = await import("@/api/client")
+		const { createServerListResource } = await import("@/components/list/server-resource")
+
+		const args = { filters: [], order_by: "modified desc", start: 0, page_length: 200 }
+		let resolveOldRows
+		let resolveOldCount
+		const oldRowsPromise = new Promise((r) => { resolveOldRows = r })
+		const oldCountPromise = new Promise((r) => { resolveOldCount = r })
+
+		seedListPrefetch("orders", "all", args, oldRowsPromise)
+		seedCountPrefetch("orders", "pending", oldCountPromise)
+
+		// Take both prefetches BEFORE the write completes (simulates in-flight consumption!)
+		const takenRows = takeListPrefetch("orders", "all", args)
+		const takenCount = takeCountPrefetch("orders", "pending")
+		expect(takenRows).not.toBeNull()
+		expect(takenCount).not.toBeNull()
+
+		// Also seed a second unconsumed pair to verify pending entries are dropped by POST
+		seedListPrefetch("orders", "all", args, Promise.resolve([{ name: "STALE-PENDING" }]))
+		seedCountPrefetch("orders", "pending", Promise.resolve(42))
+
+		// Execute a non-GET (POST) portal API call
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: { ok: true } }),
+		})
+		await call("essdee_yrp_partner.api.orders.submit_order", { name: "ORD-1" })
+
+		// Pending prefetches were cleared immediately
+		expect(hasListPrefetch("orders", "all", args)).toBe(false)
+		expect(hasCountPrefetch("orders", "pending")).toBe(false)
+
+		// Even when the pre-write in-flight promises resolve AFTER the write, they MUST resolve to null
+		resolveOldRows([{ name: "ORD-1", status: "Draft" }])
+		resolveOldCount(7)
+		expect(await takenRows).toBeNull()
+		expect(await takenCount).toBeNull()
+
+		// createServerListResource falls through to a fresh tab.api call when an in-flight prefetch is invalidated mid-flight
+		let resolvePrefetch2
+		const prefetch2 = new Promise((r) => { resolvePrefetch2 = r })
+		seedListPrefetch("orders", "all", args, prefetch2)
+		const freshApi = vi.fn(async () => [{ name: "ORD-1", status: "Submitted" }])
+		const resource = createServerListResource({
+			key: "orders",
+			pageLength: 200,
+			defaultSort: "modified desc",
+			filters: [],
+			tabs: [{ key: "all", api: freshApi, count: vi.fn(async () => 1) }],
+		})
+		const loadPromise = resource.load({ tab: "all", filters: {}, sort: { field: "modified", order: "desc" }, pageLength: 200 })
+		// Simulate realtime refresh invalidating prefetches before the pre-write prefetch settles
+		invalidatePrefetches()
+		resolvePrefetch2([{ name: "ORD-1", status: "Draft" }])
+		await loadPromise
+		expect(freshApi).toHaveBeenCalledTimes(1)
+		expect(resource.state.rows).toEqual([{ name: "ORD-1", status: "Submitted" }])
+
+		delete window.partnerBoot
+		resetPrefetchStateForTests()
 	})
 })

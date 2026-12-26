@@ -1,6 +1,6 @@
 import { reactive } from "vue"
 import { notifyError } from "@/api/notify"
-import { clearListPrefetch, takeListPrefetch } from "../../../portalListPrefetch.js"
+import { invalidatePrefetches, takeListPrefetch } from "../../../portalListPrefetch.js"
 import { getServerArgs } from "./query"
 
 /** Desk list's `count_upper_bound`: a count that reaches it reads `1000+`; `config.countUpperBound` sets a list's own (Fusion packing slips: 501 reads `500+`). */
@@ -56,7 +56,7 @@ export function createServerListResource(config) {
 	/** `recount` (Reload, or a change made in a detail dialog) asks for the count again, as a desk refresh does. */
 	async function load(query, { page = 1, recount = false, search = "" } = {}) {
 		if (recount || config.recountOnLoad) countedKey = null
-		if (recount) clearListPrefetch()
+		if (recount) invalidatePrefetches()
 		controller?.abort()
 		controller = new AbortController()
 		const { signal } = controller

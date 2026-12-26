@@ -28,8 +28,11 @@ const WORKSPACE_TO_CARD_KEY = {
 }
 
 function getStore(win) {
-	if (!win[GLOBAL_SLOT]) win[GLOBAL_SLOT] = { list: new Map(), count: new Map() }
-	return win[GLOBAL_SLOT]
+	if (!win[GLOBAL_SLOT]) win[GLOBAL_SLOT] = { list: new Map(), count: new Map(), writeSeq: 0, navId: 0 }
+	const store = win[GLOBAL_SLOT]
+	if (typeof store.writeSeq !== "number") store.writeSeq = 0
+	if (typeof store.navId !== "number") store.navId = 0
+	return store
 }
 
 function toBootState(raw) {
@@ -98,7 +101,7 @@ export function runEarlySalesPrefetch({
 	const routeMeta = Object.prototype.hasOwnProperty.call(PORTAL_ROUTE_ACCESS.byPath, partnerPath)
 		? PORTAL_ROUTE_ACCESS.byPath[partnerPath]
 		: null
-	if (!routeMeta || routeMeta.public || !routeMeta.workspaceKey || routeMeta.access === undefined) return false
+	if (!routeMeta || routeMeta.public || !routeMeta.workspaceKey || routeMeta.listKey || routeMeta.access === undefined) return false
 
 	const workspaceKey = routeMeta.workspaceKey
 	if (!isAllowedByLayoutLock(workspaceKey, webBoot)) return false
@@ -126,6 +129,8 @@ export function runEarlySalesPrefetch({
 	const csrfToken = rawPartnerBoot.csrf_token || win.csrf_token || win.frappe?.csrf_token || ""
 	const store = getStore(win)
 	const expiresAt = Date.now() + PREFETCH_TTL_MS
+	const navId = store.navId
+	const writeSeq = store.writeSeq
 	let started = false
 
 	if (active.type === "list" && active.method && active.listKey && active.tabKey) {
@@ -139,7 +144,7 @@ export function runEarlySalesPrefetch({
 		const key = `${active.listKey}:${active.tabKey}:${JSON.stringify(args)}`
 		if (!store.list.has(key)) {
 			const promise = fetchFrappeGet(active.method, args, csrfToken, fetchFn)
-			store.list.set(key, { promise, expiresAt })
+			store.list.set(key, { promise, expiresAt, navId, writeSeq })
 			started = true
 		}
 	}
@@ -150,7 +155,7 @@ export function runEarlySalesPrefetch({
 		const key = `${listKey}:${tabKey}`
 		if (!store.count.has(key)) {
 			const promise = fetchFrappeGet(method, { filters: [], limit: 0 }, csrfToken, fetchFn)
-			store.count.set(key, { promise, expiresAt })
+			store.count.set(key, { promise, expiresAt, navId, writeSeq })
 			started = true
 		}
 	}
