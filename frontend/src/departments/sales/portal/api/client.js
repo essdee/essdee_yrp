@@ -130,7 +130,11 @@ export async function call(method, args, options = {}) {
 export function createApi(module) {
 	const quiet = { toastErrors: false }
 	const get = (method, args, options = {}) => call(`${module}.${method}`, args, { httpMethod: "GET", ...quiet, ...options })
-	const listCall = (method) => (args, { signal } = {}) => get(method, args, { toastErrors: true, signal })
+	const listCall = (method) => {
+		const fn = (args, { signal } = {}) => get(method, args, { toastErrors: true, signal })
+		fn.__method = `${module}.${method}`
+		return fn
+	}
 	return {
 		get,
 		post: (method, args, options = {}) => call(`${module}.${method}`, args, { ...quiet, ...options }),

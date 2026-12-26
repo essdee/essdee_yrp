@@ -1057,8 +1057,6 @@ describe("Sales portal wiring inside /web", () => {
 		expect(viteConfig).toContain("includeDependenciesRecursively: false")
 		expect(viteConfig).toContain("sales-portal-boot")
 		expect(viteConfig).toContain("sales-portal-core")
-		expect(viteConfig).toContain("sales-portal-ws-orders")
-		expect(viteConfig).toContain("sales-portal-ws-packing-slips")
 
 		const workspacePage = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/pages/WorkspacePage.vue"), "utf8")
 		expect(workspacePage).not.toMatch(/^import ReportView from /m)
@@ -1162,6 +1160,78 @@ describe("Sales portal wiring inside /web", () => {
 		expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes("get_all_orders")).length).toBe(beforeCount + 1)
 
 		delete window.partnerBoot
+		clearListPrefetch()
+	})
+
+	it("salesEarlyPrefetch fails closed when boot/permissions/layout lock deny access, and prefetches exact list APIs when permitted", async () => {
+		const { runEarlySalesPrefetch } = await import("./salesEarlyPrefetch.js")
+		const { clearListPrefetch, takeCountPrefetch, takeListPrefetch } = await import("./portalListPrefetch.js")
+		clearListPrefetch()
+
+		const makeWin = ({ pathname = "/web/sales/orders", search = "?tab=all", webBoot = { partner_installed: true }, partnerBoot = null } = {}) => ({
+			location: { pathname, search },
+			csrf_token: "tok-123",
+			frappe: { boot: webBoot },
+			partnerBoot,
+		})
+
+		const fetchFn = vi.fn(async (url) => ({
+			ok: true,
+			status: 200,
+			json: async () => ({ message: String(url).includes("_count") ? 5 : [{ name: "ORD-1" }] }),
+		}))
+
+		// 1. Missing embedded partnerBoot -> fail closed, 0 fetches
+		expect(runEarlySalesPrefetch({ win: makeWin({ partnerBoot: null }), fetchFn })).toBe(false)
+		expect(fetchFn).not.toHaveBeenCalled()
+
+		// 2. Denied user (missing policy/perm) -> fail closed, 0 fetches
+		expect(runEarlySalesPrefetch({ win: makeWin({ partnerBoot: makeBootPayload({ policy: [], permissions: {} }) }), fetchFn })).toBe(false)
+		expect(fetchFn).not.toHaveBeenCalled()
+
+		// 3. User locked to another department -> fail closed, 0 fetches
+		const permittedBoot = makeBootPayload({
+			is_internal: true,
+			policy: ["pages.orders", "navigation.orders", "components.orderTabs.operations"],
+			permissions: { "YRP Sales Order": { read: true } },
+		})
+		const lockedOtherDept = {
+			partner_installed: true,
+			ui_config: { meta: { render_mode: "Registered Experience", experience_key: "cutting", department_layout: "Cutting" } },
+		}
+		expect(runEarlySalesPrefetch({ win: makeWin({ webBoot: lockedOtherDept, partnerBoot: permittedBoot }), fetchFn })).toBe(false)
+		expect(fetchFn).not.toHaveBeenCalled()
+
+		// 4. Filtered URL -> skips early prefetch so parseListQuery handles complex filters
+		expect(runEarlySalesPrefetch({ win: makeWin({ search: "?tab=all&customer=Malabar", partnerBoot: permittedBoot }), fetchFn })).toBe(false)
+		expect(fetchFn).not.toHaveBeenCalled()
+
+		// 5. Permitted clean URL -> fires exact get_all_orders + get_pending_orders_count and hands off via window slot
+		const win = makeWin({ partnerBoot: permittedBoot })
+		expect(runEarlySalesPrefetch({ win, fetchFn })).toBe(true)
+		const calledUrls = fetchFn.mock.calls.map(([u]) => String(u))
+		expect(calledUrls.some((u) => u.includes("essdee_yrp_partner.api.orders.get_all_orders") && u.includes("page_length=200"))).toBe(true)
+		expect(calledUrls.some((u) => u.includes("essdee_yrp_partner.api.orders.get_pending_orders_count"))).toBe(true)
+
+		// Handoff into portalListPrefetch works once and clears
+		window.__salesPortalEarlyPrefetch = win.__salesPortalEarlyPrefetch
+		const args = { filters: [], order_by: "modified desc", start: 0, page_length: 200 }
+		const rowsPromise = takeListPrefetch("orders", "all", args)
+		expect(rowsPromise).not.toBeNull()
+		expect(await rowsPromise).toEqual([{ name: "ORD-1" }])
+		expect(takeListPrefetch("orders", "all", args)).toBeNull()
+		const countPromise = takeCountPrefetch("orders", "pending")
+		expect(await countPromise).toBe(5)
+
+		// 6. Non-OK HTTP response resolves to null so createServerListResource falls back to normal tab.api
+		const errWin = makeWin({ pathname: "/web/sales/packing-slips", search: "?tab=all", partnerBoot: makeBootPayload({ policy: ["pages.packingSlips"], permissions: { "YRP Delivery Note": { read: true } } }) })
+		const failFetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }))
+		expect(runEarlySalesPrefetch({ win: errWin, fetchFn: failFetch })).toBe(true)
+		window.__salesPortalEarlyPrefetch = errWin.__salesPortalEarlyPrefetch
+		const psArgs = { filters: [], order_by: "creation desc", start: 0, page_length: 200 }
+		expect(await takeListPrefetch("packing-slips", "all", psArgs)).toBeNull()
+
+		delete window.__salesPortalEarlyPrefetch
 		clearListPrefetch()
 	})
 })

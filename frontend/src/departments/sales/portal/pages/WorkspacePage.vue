@@ -60,7 +60,8 @@ function setCounts(listKey, values) {
 
 async function preloadCount(tab) {
 	const prefetched = takeCountPrefetch(tab.list.key, tab.fixedTab)
-	const count = await (prefetched ?? tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 }))
+	let count = prefetched ? await prefetched : null
+	if (count === null) count = await tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 })
 	setCounts(tab.list.key, { [tab.fixedTab]: count })
 }
 

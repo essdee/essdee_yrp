@@ -180,6 +180,7 @@ def get_context(context):
 	preload_js, preload_css = _resolve_sales_preloads(entry_js=js_file, entry_css=css_file)
 	context.sales_preload_js = preload_js
 	context.sales_preload_css = preload_css
+	context.sales_prefetch_js = _resolve_sales_early_prefetch()
 
 	return context
 
@@ -240,6 +241,22 @@ def _resolve_frontend_assets():
 		css_file = base + os.path.basename(css_matches[0])
 
 	return js_file, css_file
+
+
+def _resolve_sales_early_prefetch(request_path=None, *, manifest=None):
+	"""Return the standalone early-prefetch module URL on direct /web/sales/<portal> loads, else ''."""
+	normalized = _normalize_request_path(request_path)
+	if not _is_sales_portal_route(normalized):
+		return ""
+	if "essdee_yrp_partner" not in frappe.get_installed_apps():
+		return ""
+	data = manifest if manifest is not None else _load_vite_manifest()
+	if not data:
+		return ""
+	entry = data.get("src/departments/sales/salesEarlyPrefetch.js")
+	if isinstance(entry, dict) and entry.get("file"):
+		return _FRONTEND_BASE + entry["file"]
+	return ""
 
 
 def _resolve_sales_preloads(request_path=None, *, entry_js="", entry_css="", manifest=None):
@@ -329,10 +346,31 @@ def _apply_accurate_web_perms(user):
 
 
 def get_boot():
-	raw_user = frappe.get_user().load_user()
-	user = {key: raw_user.get(key) for key in _WEB_USER_KEYS if key in raw_user}
+	user_obj = frappe.get_user()
+	user_fields = frappe.db.get_value(
+		"User",
+		user_obj.name,
+		[
+			"email",
+			"first_name",
+			"last_name",
+			"full_name",
+			"user_image",
+			"user_type",
+			"language",
+			"desk_theme",
+			"mute_sounds",
+		],
+		as_dict=True,
+	) or {}
+	if not user_obj.can_read:
+		user_obj.build_permissions()
+	user = {key: user_fields.get(key) for key in _WEB_USER_KEYS if key in user_fields}
+	user["name"] = user_obj.name
+	user["roles"] = list(user_obj.get_roles())
+	for key in _PTYPE_KEYS:
+		user[key] = list(getattr(user_obj, key, None) or [])
 	_apply_accurate_web_perms(user)
-	user["full_name"], user["user_image"] = frappe.db.get_value("User", user["name"], ["full_name", "user_image"])
 	return {
 		"site_name": frappe.local.site,
 		# The SPA uses the separate socket port only under the development server.

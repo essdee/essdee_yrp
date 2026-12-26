@@ -109,3 +109,21 @@ class TestWebPartnerBoot(FrappeTestCase):
 			self.assertIn(kept, user)
 		for dropped in ("all_read", "can_print", "can_search", "can_get_report", "can_export", "can_email", "defaults"):
 			self.assertNotIn(dropped, user)
+
+	def test_sales_early_prefetch_only_emits_for_sales_portal_routes_with_manifest(self):
+		sample_manifest = {
+			"src/departments/sales/salesEarlyPrefetch.js": {"file": "assets/salesEarlyPrefetch-abc.js"},
+		}
+		with patch.object(frappe, "get_installed_apps", return_value=["frappe", "essdee_yrp", "essdee_yrp_partner"]):
+			self.assertEqual(
+				web._resolve_sales_early_prefetch(request_path="/web/sales/orders?tab=all", manifest=sample_manifest),
+				"/assets/essdee_yrp/frontend/assets/salesEarlyPrefetch-abc.js",
+			)
+			for path in ("/web", "/web/cutting/plans", "/web/sales", "/web/sales/production-orders"):
+				self.assertEqual(
+					web._resolve_sales_early_prefetch(request_path=path, manifest=sample_manifest),
+					"",
+					f"expected no early prefetch for {path}",
+				)
+		with patch.object(web, "_load_vite_manifest", return_value=None):
+			self.assertEqual(web._resolve_sales_early_prefetch(request_path="/web/sales/orders"), "")

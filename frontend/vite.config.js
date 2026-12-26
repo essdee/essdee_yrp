@@ -32,23 +32,18 @@ export default defineConfig({
 					includeDependenciesRecursively: false,
 					groups: [
 						{
+							name: "sales-portal-access",
+							priority: 35,
+							test: (id) =>
+								id.includes("virtual:sales-portal-access") ||
+								/\/src\/departments\/sales\/portalAccessEvalCore\.js$/.test(id),
+						},
+						{
 							name: "sales-portal-boot",
 							priority: 30,
 							test: (id) =>
-								/\/src\/departments\/sales\/(portalBoot|portalAccessEval|portalCards)\.js$/.test(id) ||
+								/\/src\/departments\/sales\/(portalBoot|portalAccessEval)\.js$/.test(id) ||
 								/\/src\/departments\/sales\/portal\/(stores\/(boot|session|toast)|api\/(errors|client|notify)|auth\/)/.test(id),
-						},
-						{
-							name: "sales-portal-ws-orders",
-							priority: 25,
-							test: (id) =>
-								/\/src\/departments\/sales\/portal\/(config\/workspaces\/orders|config\/lists\/(orders|payment-commitments|cancellation)|api\/orders|config\/reports\/(order-|itemwise-)|components\/orders\/export)\.js$/.test(id),
-						},
-						{
-							name: "sales-portal-ws-packing-slips",
-							priority: 25,
-							test: (id) =>
-								/\/src\/departments\/sales\/portal\/(config\/workspaces\/packing-slips|config\/lists\/(packing-slips|pickup-manifests)|api\/packing-slips|config\/reports\/(daily-carton-count|datewise-item-packed)|components\/packing-slips\/status)\.js$/.test(id),
 						},
 						{
 							name: "sales-portal-core",
@@ -56,7 +51,12 @@ export default defineConfig({
 							test: (id) => {
 								// Portal-only npm packages (never imported by non-Sales /web pages)
 								if (/\/node_modules\/(@tanstack\/|@floating-ui\/|defu\/|aria-hidden\/)/.test(id)) return true
-								if (/\/node_modules\/reka-ui\//.test(id) && !/(Date|Calendar|TimeField|\/index\.js$)/.test(id)) return true
+								if (
+									/\/node_modules\/reka-ui\/dist\/(Dialog|Popover|Tooltip|Toast|Select|DismissableLayer|FocusScope|Presence|Primitive|Teleport|Portal|Popper|ConfigProvider|VisuallyHidden|Collection|RovingFocus|HoverCard|shared)\//.test(id) &&
+									!/(date|Date|Calendar|Time)/.test(id)
+								) {
+									return true
+								}
 								if (/\/src\/departments\/sales\/(SalesPortalShell\.vue|portalGuard\.js|salesPortalPrefetch\.js|portalListPrefetch\.js)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/pages\/WorkspacePage\.vue/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/(permissions\/|router\/(sales-route-names|fusion-state)|composables\/|realtime\/)/.test(id)) return true

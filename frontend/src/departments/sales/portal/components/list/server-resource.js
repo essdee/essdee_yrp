@@ -68,7 +68,9 @@ export function createServerListResource(config) {
 		state.error = null
 		try {
 			const prefetched = !recount ? takeListPrefetch(config.key, tab.key, args) : null
-			const rows = await (prefetched ?? tab.api(args, { signal }))
+			let rows = prefetched ? await prefetched : null
+			if (signal.aborted) return
+			if (rows === null) rows = await tab.api(args, { signal })
 			if (signal.aborted) return
 			state.rows = rows
 			state.hasLoaded = true

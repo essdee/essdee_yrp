@@ -12,6 +12,7 @@
 	<link rel="icon" href="{{ favicon }}" />
 	{% if frontend_css %}<link rel="stylesheet" crossorigin href="{{ frontend_css }}">{% endif %}
 	{% for href in sales_preload_css or [] %}<link rel="stylesheet" crossorigin href="{{ href }}">{% endfor %}
+	{% if sales_prefetch_js %}<script type="module" crossorigin src="{{ sales_prefetch_js }}"></script>{% endif %}
 	<script type="module" crossorigin src="{{ frontend_js }}"></script>
 	{% for href in sales_preload_js or [] %}<link rel="modulepreload" crossorigin href="{{ href }}">{% endfor %}
 </head>

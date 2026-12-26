@@ -156,11 +156,47 @@ export async function extractPortalAccessData() {
 	const workspaceByAccessFn = new Map(workspaces.map((ws) => [ws.access, ws.key]))
 
 	const workspacesAccess = {}
+	const listPrefetch = {}
 	for (const ws of workspaces) {
 		workspacesAccess[ws.key] = {
 			gate: serializeAccess(ws.gate, workspaceByAccessFn) ?? { allow: true },
 			tabAccesses: ws.tabs.map((tab) => serializeAccess(getTabAccess(tab), workspaceByAccessFn) ?? { allow: true }),
 		}
+		listPrefetch[ws.key] = ws.tabs.map((tab) => {
+			const entry = {
+				key: tab.key,
+				type: tab.type,
+				access: serializeAccess(getTabAccess(tab), workspaceByAccessFn) ?? { allow: true },
+				default: tab.default === true ? true : (serializeAccess(tab.default, workspaceByAccessFn) ?? false),
+			}
+			if (tab.panelQuery?.length) entry.panelQuery = [...tab.panelQuery]
+			if (tab.type === "list" && tab.list && !tab.list.localState) {
+				const listTabs = tab.list.tabs ?? []
+				const targetTab = tab.fixedTab
+					? listTabs.find((item) => item.key === tab.fixedTab)
+					: (listTabs.find((item) => item.default) ?? listTabs[0])
+				if (targetTab?.api?.__method && tab.list.sort) {
+					entry.listKey = tab.list.key
+					entry.tabKey = targetTab.key
+					entry.method = targetTab.api.__method
+					entry.sort = `${tab.list.sort.fieldname} ${tab.list.sort.order}`
+					entry.pageLength = tab.list.pageLengths?.[0] ?? 20
+					entry.unpaged = Boolean(targetTab.unpaged)
+					if (tab.list.serverSearch) entry.serverSearch = true
+				}
+			}
+			if (tab.preloadCount && tab.list && tab.fixedTab) {
+				const countTab = tab.list.tabs?.find((item) => item.key === tab.fixedTab)
+				if (countTab?.count?.__method) {
+					entry.preloadCount = {
+						listKey: tab.list.key,
+						tabKey: tab.fixedTab,
+						method: countTab.count.__method,
+					}
+				}
+			}
+			return entry
+		})
 	}
 
 	const navAccess = navigation.map((entry) => ({
@@ -196,6 +232,7 @@ export async function extractPortalAccessData() {
 			PORTAL_NAV_ACCESS: navAccess,
 			PORTAL_WORKSPACES_ACCESS: workspacesAccess,
 			PORTAL_ROUTE_ACCESS: routeAccess,
+			PORTAL_LIST_PREFETCH: listPrefetch,
 		},
 	}
 }
@@ -218,11 +255,12 @@ export function salesPortalAccessPlugin() {
 			for (const file of cached.watchedFiles) {
 				this.addWatchFile(file)
 			}
-			const { PORTAL_NAV_ACCESS, PORTAL_WORKSPACES_ACCESS, PORTAL_ROUTE_ACCESS } = cached.data
+			const { PORTAL_NAV_ACCESS, PORTAL_WORKSPACES_ACCESS, PORTAL_ROUTE_ACCESS, PORTAL_LIST_PREFETCH } = cached.data
 			return [
 				`export const PORTAL_NAV_ACCESS = ${JSON.stringify(PORTAL_NAV_ACCESS)}`,
 				`export const PORTAL_WORKSPACES_ACCESS = ${JSON.stringify(PORTAL_WORKSPACES_ACCESS)}`,
 				`export const PORTAL_ROUTE_ACCESS = ${JSON.stringify(PORTAL_ROUTE_ACCESS)}`,
+				`export const PORTAL_LIST_PREFETCH = ${JSON.stringify(PORTAL_LIST_PREFETCH)}`,
 			].join("\n")
 		},
 		handleHotUpdate(ctx) {

@@ -7,9 +7,11 @@ import { translateFusionState } from "@/router/fusion-state"
 import { fromSalesRouteName, resolvePortalLocation, SALES_PORTAL_BASE } from "@/router/sales-route-names"
 import { evaluatePortalAccess } from "./portalAccessEval.js"
 import { ensurePartnerBoot, isPartnerInstalled } from "./portalBoot.js"
-import { seedCountPrefetch, seedListPrefetch } from "./portalListPrefetch.js"
+import { hasCountPrefetch, hasListPrefetch, seedCountPrefetch, seedListPrefetch } from "./portalListPrefetch.js"
 
 export { getPermittedPortalCardKeys } from "./portalCards.js"
+// Kept as a dynamic import so Vite emits standalone `salesEarlyPrefetch` in `.vite/manifest.json` for web.html.
+export const loadEarlySalesPrefetch = () => import("./salesEarlyPrefetch.js")
 
 const WORKSPACE_LOADERS = {
 	orders: () => import("@/config/workspaces/orders").then((m) => m.ordersWorkspace),
@@ -131,14 +133,16 @@ function prefetchWorkspaceList(to, workspace) {
 		const listTab = active.list.tabs.find((item) => item.key === parsed.tab)
 		if (listTab && typeof listTab.api === "function") {
 			const args = getServerArgs(active.list, parsed, { page: 1, search: "" })
-			seedListPrefetch(active.list.key, listTab.key, args, listTab.api(args))
+			if (!hasListPrefetch(active.list.key, listTab.key, args)) {
+				seedListPrefetch(active.list.key, listTab.key, args, listTab.api(args))
+			}
 		}
 	}
 
 	for (const tab of visibleTabs) {
 		if (!tab.preloadCount || tab.key === active?.key) continue
 		const countTab = tab.list?.tabs?.find((item) => item.key === tab.fixedTab)
-		if (countTab && typeof countTab.count === "function") {
+		if (countTab && typeof countTab.count === "function" && !hasCountPrefetch(tab.list.key, tab.fixedTab)) {
 			seedCountPrefetch(tab.list.key, tab.fixedTab, countTab.count({ filters: [], limit: 0 }))
 		}
 	}
