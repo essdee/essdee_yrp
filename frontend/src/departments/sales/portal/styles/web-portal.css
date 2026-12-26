@@ -312,7 +312,9 @@
 	}
 
 	.sales-portal,
-	.sales-portal :where(*, *::before, *::after) {
+	.sales-portal *,
+	.sales-portal *::before,
+	.sales-portal *::after {
 		box-sizing: border-box;
 		border-width: 0;
 		border-style: solid;

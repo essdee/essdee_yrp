@@ -201,6 +201,9 @@ describe("Sales portal wiring inside /web", () => {
 		expect(css).toContain("--surface-cards: var(--erp-surface);")
 		expect(css).toContain(":root.erp-dark .sales-portal")
 		expect(css).toContain(':root[data-theme="dark"] .sales-portal')
+		// Pseudo-elements are invalid inside :where() and get stripped by LightningCSS.
+		expect(css).not.toMatch(/:where\([^)]*::(?:before|after)/)
+		expect(css).toContain(".sales-portal *,\n\t.sales-portal *::before,\n\t.sales-portal *::after")
 	})
 
 	it("provides a portal router proxy and scoped pop-up container inside SalesPortalShell", async () => {
