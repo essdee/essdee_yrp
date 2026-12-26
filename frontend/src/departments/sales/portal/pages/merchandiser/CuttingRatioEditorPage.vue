@@ -13,6 +13,7 @@ import Icon from "@/components/ui/Icon.vue"
 import IndicatorPill from "@/components/ui/IndicatorPill.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import Textarea from "@/components/ui/Textarea.vue"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useToastStore } from "@/stores/toast"
 import { captureScreenshot } from "@/utils/screenshot"
 
@@ -23,7 +24,7 @@ const router = useRouter()
 const toast = useToastStore()
 const editor = useCrcEditor()
 const screenshot = useTemplateRef("screenshot")
-const isNew = computed(() => route.name === "merchandiser-new")
+const isNew = computed(() => fromSalesRouteName(route.name) === "merchandiser-new")
 const conflicts = ref([])
 const isConfirmOpen = ref(false)
 const header = editor.header

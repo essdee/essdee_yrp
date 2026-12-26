@@ -15,6 +15,7 @@ import LinkInput from "@/components/ui/LinkInput.vue"
 import Select from "@/components/ui/Select.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import Textarea from "@/components/ui/Textarea.vue"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useItemSizesStore } from "@/stores/item-sizes"
 import { useToastStore } from "@/stores/toast"
 import { DATE_RANGE, emptyForm, getFormTotals, toPayload, validateForm } from "./form"
@@ -25,7 +26,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToastStore()
 const itemSizes = useItemSizesStore()
-const name = computed(() => (route.name === "return-goods-edit" ? String(route.params.name) : ""))
+const name = computed(() => (fromSalesRouteName(route.name) === "return-goods-edit" ? String(route.params.name) : ""))
 const form = reactive(emptyForm())
 const salesperson = computed(() => form.type === "Salesperson Return")
 const options = ref({ types: [], receipt_types: [], uoms: [], deduction_types: [] })

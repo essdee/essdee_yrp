@@ -13,6 +13,7 @@ import { ACCOUNTS_ROUTES } from "../departments/accounts/accountsRoutes.js"
 import { MERCH_PD_ROUTES } from "../departments/merch-pd/merchPdRoutes.js"
 import { MERCH_PURCHASE_ROUTES } from "../departments/merch-purchase/merchPurchaseRoutes.js"
 import { QUALITY_ROUTES } from "../departments/quality/qualityRoutes.js"
+import { SALES_PORTAL_ROUTES } from "../departments/sales/salesPortalRoutes.js"
 
 const AdministratorPage = () => import("../components/AdministratorPage.vue")
 const ConfiguredWorkspace = () => import("../departments/workspace/ConfiguredWorkspace.vue")
@@ -415,6 +416,7 @@ const routes = [
 	{ path: "/sales/production-orders/:productionOrderId", name: "sales-production-order", component: ProductionOrder, props: true },
 	{ path: "/sales/item-prices", name: "sales-item-prices", component: SalesItemPricePage },
 	{ path: "/sales/reports", name: "sales-reports", component: SalesReports },
+	...(typeof SALES_PORTAL_ROUTES === "undefined" ? [] : SALES_PORTAL_ROUTES),
 	{ path: "/pd/products", name: PD_ROUTES.products, component: PdSection, props: { section: "products" } },
 	{ path: "/pd/products/new", name: PD_ROUTES.productNew, component: ProductPage },
 	{ path: "/pd/products/:productId/edit", name: PD_ROUTES.productEdit, component: ProductPage, props: true },
@@ -1403,9 +1405,15 @@ const router = createRouter({
 })
 
 let chunkReloadTarget = null
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
 	chunkReloadTarget = to
-	return getLockedRedirect(to) || getPermissionRedirect(to)
+	const redirect = getLockedRedirect(to) || getPermissionRedirect(to)
+	if (redirect) return redirect
+	if (to.meta?.salesPortal) {
+		const { guardSalesPortalRoute } = await import("../departments/sales/portalGuard.js")
+		return guardSalesPortalRoute(to)
+	}
+	return undefined
 })
 router.afterEach(() => { chunkReloadTarget = null })
 

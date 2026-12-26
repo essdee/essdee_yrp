@@ -7,6 +7,7 @@ import Dialog from "@/components/ui/Dialog.vue"
 import Input from "@/components/ui/Input.vue"
 import LinkInput from "@/components/ui/LinkInput.vue"
 import MultiLinkInput from "@/components/ui/MultiLinkInput.vue"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useToastStore } from "@/stores/toast"
 import { fromPerson, getChanges, getCustomerQuery } from "./sales-person"
 
@@ -18,7 +19,7 @@ const form = reactive(fromPerson())
 const baseline = ref(fromPerson())
 const loaded = ref(null)
 const isSaving = ref(false)
-const name = computed(() => (route.name === "sales-person-edit" ? String(route.params.name) : ""))
+const name = computed(() => (fromSalesRouteName(route.name) === "sales-person-edit" ? String(route.params.name) : ""))
 const changes = computed(() => getChanges(form, baseline.value))
 const isValid = computed(() => Boolean(form.sales_person_name.trim() && (form.is_group || form.yrp_sales_partner)))
 const open = computed({ get: () => true, set: (value) => !value && close() })

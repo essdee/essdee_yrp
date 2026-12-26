@@ -1,4 +1,5 @@
 import { documentWorkspaces } from "./fabric-store/storeWorkspaces.js"
+import { SALES_PORTAL_CARDS } from "./sales/salesPortalViews.js"
 
 /** Launcher cards of the departments whose landing page has no views module of its own. */
 export const CUTTING_WORKSPACES = [
@@ -59,4 +60,5 @@ export const SALES_WORKSPACES = [
 	{ key: "production_orders", label: "Production Orders", description: "Plan quantities, prices, delivery dates and approvals in one compact workflow.", icon: "pi pi-file-edit", to: "/sales/production-orders" },
 	{ key: "item_prices", label: "Sales Item Price", description: "Update MRP, Distributor and Retail rates per piece for each Item size.", icon: "pi pi-tag", to: "/sales/item-prices" },
 	{ key: "reports", label: "Reports", description: "Review Production Orders by delivery period, status, category and size.", icon: "pi pi-chart-bar", to: "/sales/reports" },
+	...SALES_PORTAL_CARDS,
 ]

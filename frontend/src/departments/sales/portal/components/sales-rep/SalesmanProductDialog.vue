@@ -14,6 +14,7 @@ import Select from "@/components/ui/Select.vue"
 import Textarea from "@/components/ui/Textarea.vue"
 import { shiftToday } from "@/config/reports/dates"
 import { useRouteDocument } from "@/composables/useRouteDocument"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { productDraft, productStatus } from "./salesman-product"
 
 /** Fusion's Salesman Product detail (verify, dispatch, receive, revert, cancel) and create dialog. */
@@ -22,7 +23,7 @@ const route = useRoute()
 const router = useRouter()
 const { name, close: closeDocument } = useRouteDocument()
 const mode = ref("")
-const creating = computed(() => route.name === "salesman-product-new" || Boolean(mode.value))
+const creating = computed(() => fromSalesRouteName(route.name) === "salesman-product-new" || Boolean(mode.value))
 const title = computed(() => mode.value ? `${mode.value === "edit" ? "Edit" : "Duplicate"} Salesman Product ${name.value}` : creating.value ? "Create Salesman Product" : `Salesman Product ${name.value}`)
 const open = computed({ get: () => true, set: (value) => !value && close() })
 const detail = ref(null)

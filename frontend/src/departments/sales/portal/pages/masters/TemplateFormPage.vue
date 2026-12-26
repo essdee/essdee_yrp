@@ -12,6 +12,7 @@ import Input from "@/components/ui/Input.vue"
 import LinkInput from "@/components/ui/LinkInput.vue"
 import MultiLinkInput from "@/components/ui/MultiLinkInput.vue"
 import Spinner from "@/components/ui/Spinner.vue"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useToastStore } from "@/stores/toast"
 
 /** New sales Item template from a YRP Item Master Template, or edit of the fields the server allows. */
@@ -27,7 +28,7 @@ const tagsDirty = computed(() => JSON.stringify(tags.value) !== JSON.stringify(l
 const isLoading = ref(false)
 const isSaving = ref(false)
 
-const isNew = computed(() => route.name === "template-new")
+const isNew = computed(() => fromSalesRouteName(route.name) === "template-new")
 const title = computed(() => (isNew.value ? "New Item" : loaded.value?.item_name || route.params.name))
 const payload = computed(() => getPayload(form, baseline.value, isNew.value))
 const isDirty = computed(() => hasTemplateChanges(form, baseline.value, isNew.value) || tagsDirty.value)

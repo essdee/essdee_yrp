@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue"
 import { RouterLink, useRoute } from "vue-router"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { getFabricBills } from "@/api/fabric-bills"
 import Button from "@/components/ui/Button.vue"
 import Icon from "@/components/ui/Icon.vue"
@@ -45,7 +46,7 @@ watch(search, () => {
 })
 // Coming back from the create or edit sheet shows the saved bill.
 watch(() => route.name, (name, previous) => {
-	if (name === "fabric-bills" && previous && previous !== name) load()
+	if (fromSalesRouteName(name) === "fabric-bills" && previous && previous !== name) load()
 })
 onMounted(load)
 </script>

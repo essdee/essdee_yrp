@@ -49,6 +49,8 @@ const PATH_DOCTYPES = {
 	"ie/hourly": "SD YRP Hourly Operator Entry",
 	"ie/npt": "SD YRP Sewing NPT Log",
 	"ie/reports": "SD YRP Operation Bulletin",
+	// Sales Fabric Bill is gated by the partner policy (`pages.fabricBills`: Fabric User, bypass: false), not /web's DocType list guard.
+	"sales/fabric-bills": null,
 }
 
 /** DocType a list page at `target` (path or route location) shows, or null when it is not a DocType list. */
@@ -56,7 +58,9 @@ export function getListDoctype(target) {
 	const path = typeof target === "string" ? target : target?.path
 	const segments = String(path || "").toLowerCase().split(/[?#]/)[0].split("/").filter(Boolean)
 	if (segments.length !== 2) return null
-	return PATH_DOCTYPES[segments.join("/")] || SEGMENT_DOCTYPES[segments[1]] || null
+	const fullPath = segments.join("/")
+	if (Object.prototype.hasOwnProperty.call(PATH_DOCTYPES, fullPath)) return PATH_DOCTYPES[fullPath]
+	return SEGMENT_DOCTYPES[segments[1]] || null
 }
 
 export function canOpenList(target, boot) {

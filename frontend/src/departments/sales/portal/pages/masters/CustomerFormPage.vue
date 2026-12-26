@@ -19,6 +19,7 @@ import LinkInput from "@/components/ui/LinkInput.vue"
 import Select from "@/components/ui/Select.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import Textarea from "@/components/ui/Textarea.vue"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useToastStore } from "@/stores/toast"
 
 /** New customer, or edit of the fields the server lets this user change. */
@@ -32,7 +33,7 @@ const loaded = ref(null)
 const isLoading = ref(false)
 const isSaving = ref(false)
 
-const isNew = computed(() => route.name === "customer-new")
+const isNew = computed(() => fromSalesRouteName(route.name) === "customer-new")
 const title = computed(() => (isNew.value ? "New Customer" : loaded.value?.customer_name || route.params.name))
 const changes = computed(() => getChanges(form, baseline.value))
 const isDirty = computed(() => Object.keys(changes.value).length > 0)

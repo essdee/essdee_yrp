@@ -9,6 +9,7 @@ import Dialog from "@/components/ui/Dialog.vue"
 import { acquireSocket, releaseSocket } from "@/realtime/socket"
 import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { decodeStoredHtml, getNewsLetterRoute } from "./news-letter"
 
 /** Fusion NewsLetterDialog: on each route change, unread news letters for the page show one at a time until "Okay".
@@ -29,7 +30,7 @@ async function refresh() {
 	const request = ++requestSequence
 	queue.value = []
 	/** Fusion's Access Denied is a public route, so it shows no news letter either. */
-	const isShell = route.matched.length && !route.meta.public && route.name !== "access-denied"
+	const isShell = route.matched.length && !route.meta.public && fromSalesRouteName(route.name) !== "access-denied"
 	if (hasFailed || !boot.hasNewsLetters || !session.isLoggedIn || !isShell) return
 
 	try {

@@ -176,6 +176,7 @@ def get_boot():
 		# Desk's sound list (frappe hooks `sounds`): name, src, volume.
 		"sounds": frappe.get_hooks("sounds"),
 		"user": user,
+		"partner_installed": "essdee_yrp_partner" in frappe.get_installed_apps(),
 		# Per-user UI config is resolved by Essdee and injected synchronously.
 		# On failure, the SPA uses its compiled-in workspace defaults.
 		"ui_config": _safe_ui_config(),

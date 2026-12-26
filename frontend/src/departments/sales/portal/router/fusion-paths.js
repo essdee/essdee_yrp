@@ -1,3 +1,5 @@
+import { fromSalesRouteName } from "./sales-route-names"
+
 /** Fusion's path for each portal page that moved, by route name, so EYP News Letter targets written for Fusion keep
  * matching. A details dialog that had no URL of its own in Fusion maps to its list page. */
 export const FUSION_PATHS = {
@@ -25,7 +27,11 @@ export const FUSION_PATHS = {
 
 /** The Fusion path of a resolved route, with its params filled in; a page that did not move keeps its own path. */
 export function getFusionPath(route) {
-	const template = FUSION_PATHS[`${String(route.name)}?tab=${route.query?.tab}`] ?? FUSION_PATHS[route.name]
-	if (!template) return route.path
+	const name = fromSalesRouteName(route.name)
+	const template = FUSION_PATHS[`${String(name)}?tab=${route.query?.tab}`] ?? FUSION_PATHS[name]
+	if (!template) {
+		const path = String(route.path ?? "")
+		return path === "/sales" ? "/" : path.startsWith("/sales/") ? path.slice(6) : path
+	}
 	return template.replace(/:(\w+)/g, (match, key) => encodeURIComponent(route.params[key]))
 }

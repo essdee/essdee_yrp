@@ -29,6 +29,7 @@ import Select from "@/components/ui/Select.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import Textarea from "@/components/ui/Textarea.vue"
 import { can } from "@/permissions"
+import { fromSalesRouteName } from "@/router/sales-route-names"
 import { useToastStore } from "@/stores/toast"
 
 /** Fusion OrderEditorView: new order, draft edit and the quick edit of an open submitted order. */
@@ -52,8 +53,8 @@ let retailSequence = 0
 let comboSequence = 0
 let loadSequence = 0
 
-const isNew = computed(() => route.name === "order-new")
-const mode = computed(() => ({ isNew: isNew.value, isEaseEdit: route.name === "order-edit" }))
+const isNew = computed(() => fromSalesRouteName(route.name) === "order-new")
+const mode = computed(() => ({ isNew: isNew.value, isEaseEdit: fromSalesRouteName(route.name) === "order-edit" }))
 const headerMode = computed(() => getHeaderMode(form, mode.value))
 const canEdit = computed(() => canEditOrder(form, mode.value))
 const canEditItems = computed(() => getCanEditItems(form, mode.value))

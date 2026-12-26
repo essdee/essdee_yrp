@@ -1,0 +1,87 @@
+/** Sales portal launcher cards and department section ownership under `/sales/...`. */
+
+/** Maps each partner card key to its partner navigation/workspace entry key. */
+export const SALES_PORTAL_CARD_NAV_KEYS = {
+	orders: "orders",
+	order_process: "order-process",
+	packing_slips: "packing-slips",
+	stock: "stock",
+	scheme: "scheme",
+	accounts: "accounts",
+	supplier: "supplier",
+	agent: "agent",
+	return_goods: "return-goods",
+	sales_representative: "sales-representative",
+	distributor_stock: "distributor-stock",
+	masters: "masters",
+	merchandiser: "merchandiser",
+	fabric_bills: "fabric-bills",
+	audit: "audit",
+	whatsapp_dashboard: "relay-dashboard",
+}
+
+/** Sales launcher & sidebar cards backed by the partner portal (shown only when `essdee_yrp_partner` is installed and permitted). */
+export const SALES_PORTAL_CARDS = [
+	{ key: "orders", label: "Orders", description: "Create and track orders, pending items and payment commitments.", icon: "pi pi-shopping-cart", to: "/sales/orders", partner: true },
+	{ key: "order_process", label: "Process Order", description: "Categorise pending demand and pack pick-listed items into packing slips.", icon: "pi pi-box", to: "/sales/order-process", partner: true },
+	{ key: "packing_slips", label: "Packing Slips", description: "Manage packing stages, cartons, pickup manifests and invoicing.", icon: "pi pi-truck", to: "/sales/packing-slips", partner: true },
+	{ key: "stock", label: "Stock", description: "PPO Projection, FG stock entries, balances, inward/outward and verification.", icon: "pi pi-warehouse", to: "/sales/stock", partner: true },
+	{ key: "scheme", label: "Scheme", description: "Review customer-wise scheme eligibility and achievement.", icon: "pi pi-percentage", to: "/sales/scheme", partner: true },
+	{ key: "accounts", label: "Accounts", description: "Party-wise sales, outstanding balances, LR entries and collection follow-up.", icon: "pi pi-wallet", to: "/sales/accounts", partner: true },
+	{ key: "supplier", label: "Supplier", description: "Supplier ledger, outstanding balances and bulk payment tracking.", icon: "pi pi-building", to: "/sales/supplier", partner: true },
+	{ key: "agent", label: "Agent", description: "Points, chats, retail orders, sales comparison and commission statements.", icon: "pi pi-users", to: "/sales/agents", partner: true },
+	{ key: "return_goods", label: "Return Goods", description: "Manage returns, verification, approval and credit workflows.", icon: "pi pi-replay", to: "/sales/return-goods", partner: true },
+	{ key: "sales_representative", label: "Sales Representative", description: "Attendance, field visits, performance and salesman product tracking.", icon: "pi pi-id-card", to: "/sales/sales-representative", partner: true },
+	{ key: "distributor_stock", label: "Distributor Stock", description: "Review live distributor stock snapshots.", icon: "pi pi-chart-pie", to: "/sales/distributor-stock", partner: true },
+	{ key: "masters", label: "Masters", description: "Customers, item templates, Price Lists, sales partners and schemes.", icon: "pi pi-database", to: "/sales/masters", partner: true },
+	{ key: "merchandiser", label: "Merchandiser", description: "Create and review cutting ratio calculations.", icon: "pi pi-sliders-h", to: "/sales/merchandiser", partner: true },
+	{ key: "fabric_bills", label: "Fabric Bill", description: "Capture and review fabric bills with attached photos.", icon: "pi pi-receipt", to: "/sales/fabric-bills", partner: true },
+	{ key: "audit", label: "Audit", description: "Inventory, process and fixed asset audits, register and transfers.", icon: "pi pi-shield", to: "/sales/audit", partner: true },
+	{ key: "whatsapp_dashboard", label: "WhatsApp Dashboard", description: "Daily WhatsApp and Relay chats, tickets and team metrics.", icon: "pi pi-comments", to: "/sales/whatsapp-dashboard", partner: true },
+]
+
+/** Route segments owned by each partner Sales workspace key for `departments[sales].sections`. */
+export const SALES_PORTAL_SECTIONS = {
+	orders: ["orders", "orderedit"],
+	order_process: "order-process",
+	packing_slips: ["packing-slips", "edit-ps", "edit-carton"],
+	stock: "stock",
+	scheme: "scheme",
+	accounts: ["accounts", "analytics"],
+	supplier: "supplier",
+	agent: ["agents", "agent"],
+	return_goods: "return-goods",
+	sales_representative: "sales-representative",
+	distributor_stock: "distributor-stock",
+	masters: ["masters", "master", "item-price"],
+	merchandiser: "merchandiser",
+	fabric_bills: "fabric-bills",
+	audit: "audit",
+	whatsapp_dashboard: "whatsapp-dashboard",
+}
+
+export const SALES_PORTAL_OWNED_ROUTES = [
+	"/sales/orders",
+	"/sales/orderedit",
+	"/sales/order-process",
+	"/sales/packing-slips",
+	"/sales/edit-ps",
+	"/sales/edit-carton",
+	"/sales/stock",
+	"/sales/scheme",
+	"/sales/accounts",
+	"/sales/analytics",
+	"/sales/supplier",
+	"/sales/agents",
+	"/sales/agent",
+	"/sales/return-goods",
+	"/sales/sales-representative",
+	"/sales/distributor-stock",
+	"/sales/masters",
+	"/sales/master",
+	"/sales/item-price",
+	"/sales/merchandiser",
+	"/sales/fabric-bills",
+	"/sales/audit",
+	"/sales/whatsapp-dashboard",
+]
