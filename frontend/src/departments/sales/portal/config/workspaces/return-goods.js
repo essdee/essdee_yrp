@@ -1,8 +1,10 @@
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { withListDefaults } from "@/config/lists/defaults"
+import { returnGoodsList } from "@/config/lists/return-goods"
+import { datewiseItemReturnedReport } from "@/config/reports/datewise-item-returned"
+import { withReportDefaults } from "@/config/reports/defaults"
 
-const goods = listConfigs["return-goods"]
-const returned = reportConfigs["datewise-item-returned"]
+const goods = withListDefaults(returnGoodsList)
+const returned = withReportDefaults(datewiseItemReturnedReport)
 const listTab = (tab, extra = {}) => ({ key: tab.key, label: tab.label, type: "list", list: goods, fixedTab: tab.key, badge: "records", detailPath: ":name", ...extra })
 const ReturnGoodsFormDialog = () => import("@/components/return-goods/ReturnGoodsFormDialog.vue")
 

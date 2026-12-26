@@ -1,6 +1,7 @@
-import { reportConfigs } from "@/config/reports"
+import { withReportDefaults } from "@/config/reports/defaults"
+import { schemeReport } from "@/config/reports/scheme"
 
-const report = reportConfigs["scheme-customer-wise"]
+const report = withReportDefaults(schemeReport)
 
 /** Fusion /scheme: one screen, the customer-wise scheme eligibility report. */
 export const schemeWorkspace = {

@@ -1,35 +1,32 @@
 <script setup>
-import { computed, onBeforeUnmount, onErrorCaptured, onMounted, provide, ref } from "vue"
+import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, onMounted, provide, ref } from "vue"
 import { RouterView, routerKey, useRoute, useRouter } from "vue-router"
 import { notifyError } from "@/api/notify"
 import { useCustomerLiveUpdates } from "@/components/customer/live"
 import NewsLetterDialog from "@/components/layout/NewsLetterDialog.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import ToastHost from "@/components/ui/ToastHost.vue"
+import { useMediaQuery } from "@/composables/useMediaQuery"
 import { createPortalRouterProxy } from "@/router/sales-route-names"
 import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
+import { readSalesPortalDensity, salesPortalDensity } from "./portalDensity.js"
 import "@/styles/web-portal.css"
 
-const DENSITY_KEY = "partner:density"
-
-function readDensity() {
-	try {
-		return localStorage.getItem(DENSITY_KEY) || "compact"
-	} catch {
-		return "compact"
-	}
-}
+const SalesBottomNav = defineAsyncComponent(() => import("./SalesBottomNav.vue"))
 
 const route = useRoute()
 const hostRouter = useRouter()
 provide(routerKey, createPortalRouterProxy(hostRouter))
 
-const density = ref(readDensity())
+salesPortalDensity.value = readSalesPortalDensity()
+const density = salesPortalDensity
 const popupContainer = ref(null)
 const loading = ref(!isPartnerBootLoaded())
 const bootError = ref("")
 const partnerAvailable = computed(() => isPartnerInstalled())
+const isMobile = useMediaQuery("(max-width: 767px)")
+const showBottomNav = computed(() => partnerAvailable.value && !loading.value && !bootError.value && !route.meta.bare)
 
 useCustomerLiveUpdates()
 
@@ -70,7 +67,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div class="sales-portal sales-portal-shell" :data-density="density" data-shell>
+	<div class="sales-portal sales-portal-shell" :class="showBottomNav && 'sales-portal-shell--has-bottom-nav'" :data-density="density" data-shell>
 		<div class="sales-portal-frame">
 			<div
 				class="relative mx-auto h-full w-full max-w-[1880px] overflow-x-hidden overflow-y-auto"
@@ -97,6 +94,7 @@ onBeforeUnmount(() => {
 				<RouterView v-else />
 			</div>
 		</div>
+		<SalesBottomNav v-if="showBottomNav && isMobile" />
 		<NewsLetterDialog v-if="partnerAvailable && !loading && !bootError" />
 		<ToastHost />
 		<Teleport to="body">

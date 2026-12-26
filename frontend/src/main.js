@@ -10,7 +10,7 @@ import "primeicons/primeicons.css"
 
 import App from "./App.vue"
 import { guardNumberArrows } from "./components/common/childGrid/entryTable.js"
-import { setPortalGuardLoader } from "./departments/sales/portalGuardLoader.js"
+import { setPortalCardsLoader, setPortalGuardLoader } from "./departments/sales/portalGuardLoader.js"
 import router, { reloadRouteChunk } from "./router/index.js"
 import { initializeTheme } from "./utils/themePreference.js"
 import "./styles/main.css"
@@ -19,6 +19,7 @@ import "./styles/reportTables.css"
 
 initializeTheme()
 setPortalGuardLoader(() => import("./departments/sales/portalGuard.js"))
+setPortalCardsLoader(() => import("./departments/sales/portalCards.js"))
 document.addEventListener("keydown", guardNumberArrows, true)
 
 window.addEventListener("vite:preloadError", (event) => {

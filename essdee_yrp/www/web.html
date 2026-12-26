@@ -19,6 +19,7 @@
 		window.csrf_token = "{{ csrf_token }}"
 		if (!window.frappe) window.frappe = {}
 		frappe.boot = {{ boot | tojson }}
+		{% if partner_boot %}window.partnerBoot = {{ partner_boot | tojson }}{% endif %}
 	</script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { validateListConfig } from "@/components/list/query"
+import { validateReportConfig, withReportDefaults } from "./defaults"
 import { collectionFollowUpReport, partyOutstandingReport, partyWiseTotalSalesReport } from "./accounts"
 import { accountsSurveyReport, salesComparisonReport } from "./agent"
 import { customerPointsReport, retailerPointsReport } from "./agent-points"
@@ -20,18 +20,7 @@ import { schemeReport } from "./scheme"
 import { ppoReport, stockBalanceReport } from "./stock"
 import { supplierLedgerReport, supplierOutstandingReport } from "./supplier"
 
-/** A report runs on the server: it needs its identity, access and filters. */
-export function validateReportConfig(report) {
-	for (const key of ["key", "label", "access", "filters"]) {
-		if (!report[key]) throw new Error(`${report.key ?? "report"}: missing "${key}"`)
-	}
-	if (report.source !== "server") throw new Error(`${report.key}: reports run on the server`)
-	return validateListConfig(report)
-}
-
-/** The server must also let the user run the report (boot `reports`), so its tabs and drill-downs
- * stay hidden where the run would be refused. */
-const withRunAccess = (report) => ({ ...report, access: [report.access, { report: report.key }] })
+export { validateReportConfig }
 
 export const reports = [
 	schemeReport,
@@ -63,5 +52,5 @@ export const reports = [
 	ppoReport,
 	datewiseItemReturnedReport,
 	returnedItemDetailReport,
-].map(validateReportConfig).map(withRunAccess)
+].map(withReportDefaults)
 export const reportConfigs = Object.fromEntries(reports.map((report) => [report.key, report]))

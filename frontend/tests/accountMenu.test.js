@@ -146,3 +146,21 @@ test("phones reach Log out from the ⋮ menu because the header hides its button
 	assert.match(phone, /\.app-topbar \.app-logout \{\n\t\tdisplay: none;/)
 	assert.match(phone, /\.app-account-menu \.app-account-menu__item--phone \{\n\t\tdisplay: block;/)
 })
+
+test("account menu adds Compact/Comfortable density controls only when Sales density actions are supplied", async () => {
+	const { getAccountMenuItems } = await import("../src/components/navigation/accountMenu.js")
+	const chosen = []
+	const plain = getAccountMenuItems({ changePassword() {}, logOutAllDevices() {} }, { user: { name: "u@example.test", roles: [] } })
+	assert.equal(plain.some((item) => item.label.includes("density")), false)
+
+	const sales = getAccountMenuItems(
+		{ changePassword() {}, logOutAllDevices() {}, density: "compact", setDensity: (v) => chosen.push(v) },
+		{ user: { name: "u@example.test", roles: [] } },
+	)
+	const compact = sales.find((item) => item.label === "Compact density")
+	const comfortable = sales.find((item) => item.label === "Comfortable density")
+	assert.equal(compact.icon, "pi pi-check")
+	assert.equal(comfortable.icon, "pi pi-sliders-h")
+	comfortable.command()
+	assert.deepEqual(chosen, ["comfortable"])
+})

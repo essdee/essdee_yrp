@@ -24,7 +24,8 @@ import DepartmentPage from "../../components/DepartmentPage.vue"
 import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
 import { DEPARTMENT_CARD_SOURCES } from "../search/departmentCards.js"
-import { getReadableSections, getWorkspaceView } from "./workspaceSections.js"
+import { hasPartnerSectionCards, getReadableSections, getWorkspaceView } from "./workspaceSections.js"
+import { getVisibleSalesCards } from "../sales/salesCards.js"
 
 /** `departmentKey` is set for an overridden department landing; without it this is the user's /workspace home. */
 const props = defineProps({ departmentKey: { type: String, default: "" } })
@@ -42,8 +43,10 @@ async function load() {
 	loading.value = true
 	loadError.value = ""
 	try {
-		const all = await getDepartmentCapabilities() || {}
-		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all) : null
+		// When the customised layout includes partner cards, start partner boot/policy in parallel with department capabilities.
+		const partnerWarmup = hasPartnerSectionCards(view.sections) ? getVisibleSalesCards({}, { includePartner: true }).catch(() => []) : null
+		const [all] = await Promise.all([getDepartmentCapabilities().then((value) => value || {}), partnerWarmup])
+		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all, { includePartner: false }) : null
 		sections.value = await getReadableSections(view.sections, all)
 		reports.value = source?.reports || []
 		reportQueryKey.value = source?.reportQueryKey || "report"
