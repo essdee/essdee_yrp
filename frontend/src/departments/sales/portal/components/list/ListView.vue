@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import IconButton from "@/components/common/IconButton.vue"
 import Button from "@/components/ui/Button.vue"
@@ -11,12 +11,9 @@ import { useDoctypeUpdates } from "@/realtime/useDoctypeUpdates"
 import { isListRoute } from "@/config/workspaces/tabs"
 import { canAccessItem } from "@/permissions"
 import { useToastStore } from "@/stores/toast"
-import { downloadTable } from "@/utils/export"
-import BackgroundListExport from "./BackgroundListExport.vue"
 import AppliedFilters from "./AppliedFilters.vue"
 import FilterBar from "./FilterBar.vue"
 import { useColumnOrder } from "./column-order"
-import ListCards from "./ListCards.vue"
 import ListFilters from "./ListFilters.vue"
 import ListMessage from "./ListMessage.vue"
 import ListPaginator from "./ListPaginator.vue"
@@ -26,6 +23,10 @@ import { filterReportRows, filterRows, getCardModel, getTabColumns, getTotalCell
 import { matchesFuzzy } from "./fuzzy"
 import { getServerArgs, isUnpaged, parseListQuery, toListQuery } from "./query"
 import { createServerListResource } from "./server-resource"
+import { markSalesPortalReady } from "../../../portalReadiness.js"
+
+const BackgroundListExport = defineAsyncComponent(() => import("./BackgroundListExport.vue").then((m) => m.default))
+const ListCards = defineAsyncComponent(() => import("./ListCards.vue").then((m) => m.default))
 
 const TEXT_FILTER_DELAY = 300
 const EXPORT_ICONS = { xlsx: "fileSpreadsheet", pdf: "fileText" }
@@ -133,6 +134,19 @@ watch(search, (value) => {
 	searchTimer = setTimeout(loadFirstPage, delay)
 })
 watch(() => ({ ...state.counts }), (counts) => emit("counts", counts), { deep: true })
+function scheduleSalesPortalReady() {
+	if (typeof globalThis.requestAnimationFrame === "function") {
+		globalThis.requestAnimationFrame(() => setTimeout(markSalesPortalReady, 0))
+	} else {
+		markSalesPortalReady()
+	}
+}
+
+watch(
+	() => state.hasLoaded || Boolean(state.error),
+	(ready) => { if (ready) scheduleSalesPortalReady() },
+	{ immediate: true },
+)
 /** Order lists retain selection on refresh; applying a query still clears it. */
 watch(
 	() => [state.isLoading, isSelectable.value],
@@ -240,6 +254,7 @@ async function exportRows(fileFormat) {
 			return
 		}
 		const exportedRows = exportableRows.value
+		const { downloadTable } = await import("@/utils/export")
 		await downloadTable({
 			sheetTitle: exportConfig.sheetTitle,
 			rowNumbers: getRowNumbers(exportedRows),

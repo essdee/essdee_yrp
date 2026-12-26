@@ -82,7 +82,7 @@ const widths = { "date-range": "w-72", data: "w-40", "multi-link": "w-60" }
 		<IconButton v-if="activeCount && !drawer" icon="close" label="Clear filters" variant="ghost" @click="emit('replace', {})" />
 
 		<Dialog v-model:open="isDialogOpen" :title="title" :size="drawer ? 'drawer' : 'md'" :description="drawer && activeCount ? `${activeCount} active` : ''">
-			<form :id="formId" class="flex flex-col gap-3" :class="drawer && '[--control-height:42px]'" novalidate @submit.prevent="apply">
+			<form v-if="isDialogOpen" :id="formId" class="flex flex-col gap-3" :class="drawer && '[--control-height:42px]'" novalidate @submit.prevent="apply">
 				<FilterControl
 					v-for="filter in draftFilters"
 					:key="filter.fieldname"

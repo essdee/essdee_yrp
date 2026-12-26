@@ -3,22 +3,26 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, onMou
 import { RouterView, routerKey, useRoute, useRouter } from "vue-router"
 import { notifyError } from "@/api/notify"
 import { useCustomerLiveUpdates } from "@/components/customer/live"
-import NewsLetterDialog from "@/components/layout/NewsLetterDialog.vue"
 import Spinner from "@/components/ui/Spinner.vue"
 import ToastHost from "@/components/ui/ToastHost.vue"
 import { useMediaQuery } from "@/composables/useMediaQuery"
 import { createPortalRouterProxy } from "@/router/sales-route-names"
+import { useBootStore } from "@/stores/boot"
 import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
 import { readSalesPortalDensity, salesPortalDensity } from "./portalDensity.js"
+import { markSalesPortalReady } from "./portalReadiness.js"
+import { syncPartnerSession } from "./portalSession.js"
 import "@/styles/web-portal.css"
 
-const SalesBottomNav = defineAsyncComponent(() => import("./SalesBottomNav.vue"))
+const NewsLetterDialog = defineAsyncComponent(() => import("@/components/layout/NewsLetterDialog.vue").then((m) => m.default))
+const SalesBottomNav = defineAsyncComponent(() => import("./SalesBottomNav.vue").then((m) => m.default))
 
 const route = useRoute()
 const hostRouter = useRouter()
 provide(routerKey, createPortalRouterProxy(hostRouter))
 
+const boot = useBootStore()
 salesPortalDensity.value = readSalesPortalDensity()
 const density = salesPortalDensity
 const popupContainer = ref(null)
@@ -27,6 +31,7 @@ const bootError = ref("")
 const partnerAvailable = computed(() => isPartnerInstalled())
 const isMobile = useMediaQuery("(max-width: 767px)")
 const showBottomNav = computed(() => partnerAvailable.value && !loading.value && !bootError.value && !route.meta.bare)
+const showNewsLetters = computed(() => partnerAvailable.value && !loading.value && !bootError.value && boot.hasNewsLetters)
 
 useCustomerLiveUpdates()
 
@@ -41,6 +46,7 @@ async function loadBoot({ force = false } = {}) {
 		return
 	}
 	if (!force && isPartnerBootLoaded()) {
+		syncPartnerSession(boot)
 		loading.value = false
 		bootError.value = ""
 		return
@@ -48,7 +54,8 @@ async function loadBoot({ force = false } = {}) {
 	loading.value = true
 	bootError.value = ""
 	try {
-		await ensurePartnerBoot({ force })
+		const loaded = await ensurePartnerBoot({ force })
+		if (loaded) syncPartnerSession(loaded)
 	} catch (error) {
 		bootError.value = error?.message || "Unable to load Sales portal permissions."
 	} finally {
@@ -56,12 +63,19 @@ async function loadBoot({ force = false } = {}) {
 	}
 }
 
+let readyFallbackTimer = null
+
 onMounted(() => {
 	setPortalContainer(popupContainer.value)
-	if (!isPartnerBootLoaded()) loadBoot()
+	if (isPartnerBootLoaded()) syncPartnerSession(boot)
+	else loadBoot()
+	// Ensure non-list Sales portal pages (editors, access-denied, report tabs) still hydrate the sidebar promptly.
+	const delay = !partnerAvailable.value || bootError.value ? 0 : route.meta?.workspace ? 400 : 200
+	readyFallbackTimer = setTimeout(markSalesPortalReady, delay)
 })
 
 onBeforeUnmount(() => {
+	clearTimeout(readyFallbackTimer)
 	setPortalContainer(null)
 })
 </script>
@@ -95,7 +109,7 @@ onBeforeUnmount(() => {
 			</div>
 		</div>
 		<SalesBottomNav v-if="showBottomNav && isMobile" />
-		<NewsLetterDialog v-if="partnerAvailable && !loading && !bootError" />
+		<NewsLetterDialog v-if="showNewsLetters" />
 		<ToastHost />
 		<Teleport to="body">
 			<div :id="PORTAL_CONTAINER_ID" ref="popupContainer" class="sales-portal" :data-density="density" />
