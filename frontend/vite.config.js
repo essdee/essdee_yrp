@@ -17,6 +17,7 @@ export default defineConfig({
 	build: {
 		outDir: "../essdee_yrp/public/frontend",
 		emptyOutDir: true,
+		manifest: true,
 		target: "es2015",
 		// Keep JS at es2015 for existing /web browser support, while matching CSS lowering to the
 		// browsers existing /web CSS already requires (:has(), color-mix(), :where(), dvh) so Vite 8's

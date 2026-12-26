@@ -96,18 +96,78 @@ _PTYPE_KEYS = {
 	"can_delete": "delete",
 }
 
+# Only the user fields actually consumed by /web; omits ~90 KB of Desk-only permission
+# arrays (all_read, can_print, can_search, can_get_report, can_export, can_email, defaults, ...).
+_WEB_USER_KEYS = (
+	"name",
+	"email",
+	"first_name",
+	"last_name",
+	"full_name",
+	"user_image",
+	"user_type",
+	"language",
+	"desk_theme",
+	"mute_sounds",
+	"roles",
+	"can_read",
+	"can_create",
+	"can_write",
+	"can_submit",
+	"can_cancel",
+	"can_delete",
+)
+
+# Native /web pages under /web/sales that do not use the Sales portal bundle or partner boot.
+_NATIVE_SALES_PREFIXES = (
+	"/web/sales/production-orders",
+	"/web/sales/item-prices",
+	"/web/sales/reports",
+)
+
+_FRONTEND_BASE = "/assets/essdee_yrp/frontend/"
+_SALES_WORKSPACE_MANIFEST_KEYS = {
+	"orders": "src/departments/sales/portal/config/workspaces/orders.js",
+	"packing-slips": "src/departments/sales/portal/config/workspaces/packing-slips.js",
+	"packing_slips": "src/departments/sales/portal/config/workspaces/packing-slips.js",
+	"stock": "src/departments/sales/portal/config/workspaces/stock.js",
+	"distributor-stock": "src/departments/sales/portal/config/workspaces/distributor-stock.js",
+	"return-goods": "src/departments/sales/portal/config/workspaces/return-goods.js",
+	"return_goods": "src/departments/sales/portal/config/workspaces/return-goods.js",
+	"agents": "src/departments/sales/portal/config/workspaces/agent.js",
+	"agent": "src/departments/sales/portal/config/workspaces/agent.js",
+	"sales-representative": "src/departments/sales/portal/config/workspaces/sales-rep.js",
+	"accounts": "src/departments/sales/portal/config/workspaces/accounts.js",
+	"supplier": "src/departments/sales/portal/config/workspaces/supplier.js",
+	"masters": "src/departments/sales/portal/config/workspaces/masters.js",
+	"master": "src/departments/sales/portal/config/workspaces/masters.js",
+	"scheme": "src/departments/sales/portal/config/workspaces/scheme.js",
+	"merchandiser": "src/departments/sales/portal/config/workspaces/merchandiser.js",
+	"audit": "src/departments/sales/portal/config/workspaces/audit.js",
+	"fabric-bills": "src/departments/sales/portal/config/workspaces/fabric-bills.js",
+}
+_SALES_PAGE_MANIFEST_KEYS = {
+	"order-process": "src/departments/sales/portal/pages/order-process/OrderProcessView.vue",
+	"whatsapp-dashboard": "src/departments/sales/portal/pages/relay/RelayDashboardPage.vue",
+}
+_MANIFEST_CACHE = {"path": None, "mtime": None, "data": None}
+
 
 def get_context(context):
 	if frappe.session.user == "Guest":
 		frappe.local.flags.redirect_location = "/login?redirect-to=/web"
 		raise frappe.Redirect
 
-	csrf_token = frappe.sessions.get_csrf_token()
-	frappe.db.commit()
+	partner_boot = _safe_partner_boot()
+	if partner_boot and partner_boot.get("csrf_token"):
+		csrf_token = partner_boot["csrf_token"]
+	else:
+		csrf_token = frappe.sessions.get_csrf_token()
+		frappe.db.commit()
 
 	context.csrf_token = csrf_token
 	context.boot = get_boot()
-	context.partner_boot = _safe_partner_boot()
+	context.partner_boot = partner_boot
 	context.no_cache = 1
 	context.no_header = 1
 	context.no_sidebar = 1
@@ -117,15 +177,51 @@ def get_context(context):
 	context.frontend_js = js_file
 	context.frontend_css = css_file
 
+	preload_js, preload_css = _resolve_sales_preloads(entry_js=js_file, entry_css=css_file)
+	context.sales_preload_js = preload_js
+	context.sales_preload_css = preload_css
+
 	return context
+
+
+def _frontend_dir():
+	return os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "public", "frontend"))
+
+
+def _load_vite_manifest(manifest_path=None):
+	"""Read `.vite/manifest.json` with mtime caching; return None cleanly if missing or unreadable."""
+	path = manifest_path or os.path.join(_frontend_dir(), ".vite", "manifest.json")
+	try:
+		mtime = os.path.getmtime(path)
+	except OSError:
+		return None
+	if _MANIFEST_CACHE["path"] == path and _MANIFEST_CACHE["mtime"] == mtime:
+		return _MANIFEST_CACHE["data"]
+	try:
+		with open(path, encoding="utf-8") as handle:
+			data = json.load(handle)
+		if not isinstance(data, dict):
+			return None
+	except (OSError, ValueError):
+		return None
+	_MANIFEST_CACHE["path"] = path
+	_MANIFEST_CACHE["mtime"] = mtime
+	_MANIFEST_CACHE["data"] = data
+	return data
 
 
 def _resolve_frontend_assets():
 	"""Return (js_url, css_url) for the current hashed Vite entry files."""
-	assets_dir = os.path.join(os.path.dirname(__file__), "..", "public", "frontend", "assets")
-	assets_dir = os.path.realpath(assets_dir)
+	manifest = _load_vite_manifest()
+	if manifest and isinstance(manifest.get("index.html"), dict):
+		entry = manifest["index.html"]
+		entry_file = entry.get("file")
+		if entry_file:
+			css_list = entry.get("css") or []
+			return _FRONTEND_BASE + entry_file, (_FRONTEND_BASE + css_list[0]) if css_list else ""
 
-	base = "/assets/essdee_yrp/frontend/assets/"
+	assets_dir = os.path.join(_frontend_dir(), "assets")
+	base = _FRONTEND_BASE + "assets/"
 	js_file = base + "essdee.js"
 	css_file = ""
 
@@ -146,6 +242,75 @@ def _resolve_frontend_assets():
 	return js_file, css_file
 
 
+def _resolve_sales_preloads(request_path=None, *, entry_js="", entry_css="", manifest=None):
+	"""Return (modulepreload_js_urls, stylesheet_css_urls) for direct /web/sales/<portal> loads.
+
+	Returns ([], []) for non-portal /web routes and whenever the Vite manifest is missing.
+	"""
+	normalized = _normalize_request_path(request_path)
+	if not _is_sales_portal_route(normalized):
+		return [], []
+	if "essdee_yrp_partner" not in frappe.get_installed_apps():
+		return [], []
+
+	data = manifest if manifest is not None else _load_vite_manifest()
+	if not data:
+		return [], []
+
+	rest = normalized[len("/web/sales/") :].split("/")
+	segment = (rest[0] or "").lower()
+	sub = (rest[1] or "").lower() if len(rest) > 1 else ""
+	tail = (rest[-1] or "").lower() if len(rest) > 1 else ""
+
+	roots = [
+		"index.html",
+		"src/departments/sales/portalGuard.js",
+		"src/departments/sales/SalesPortalShell.vue",
+		"src/departments/sales/salesPortalPrefetch.js",
+	]
+	is_standalone_editor = (
+		(segment == "orders" and (sub == "new" or tail == "edit"))
+		or (segment in ("packing-slips", "packing_slips") and tail in ("edit", "cartons"))
+	)
+	if not is_standalone_editor and segment in _SALES_WORKSPACE_MANIFEST_KEYS:
+		roots.append("src/departments/sales/portal/pages/WorkspacePage.vue")
+		roots.append(_SALES_WORKSPACE_MANIFEST_KEYS[segment])
+	elif segment in _SALES_PAGE_MANIFEST_KEYS:
+		roots.append(_SALES_PAGE_MANIFEST_KEYS[segment])
+
+	visited = set()
+	js_urls = []
+	css_urls = []
+	seen_js = {entry_js} if entry_js else set()
+	seen_css = {entry_css} if entry_css else set()
+
+	def walk(key):
+		if key in visited:
+			return
+		visited.add(key)
+		chunk = data.get(key)
+		if not isinstance(chunk, dict):
+			return
+		file_path = chunk.get("file")
+		if file_path and file_path.endswith(".js"):
+			url = _FRONTEND_BASE + file_path
+			if url not in seen_js:
+				seen_js.add(url)
+				js_urls.append(url)
+		for css_path in chunk.get("css") or ():
+			url = _FRONTEND_BASE + css_path
+			if url not in seen_css:
+				seen_css.add(url)
+				css_urls.append(url)
+		for imp in chunk.get("imports") or ():
+			walk(imp)
+
+	for root in roots:
+		walk(root)
+
+	return js_urls, css_urls
+
+
 def _apply_accurate_web_perms(user):
 	"""Overwrite the SPA's candidate DocTypes in each boot permission list with the
 	authoritative has_permission() verdict for the current session user, so the UI
@@ -164,7 +329,8 @@ def _apply_accurate_web_perms(user):
 
 
 def get_boot():
-	user = json.loads(frappe.as_json(frappe.get_user().load_user()))
+	raw_user = frappe.get_user().load_user()
+	user = {key: raw_user.get(key) for key in _WEB_USER_KEYS if key in raw_user}
 	_apply_accurate_web_perms(user)
 	user["full_name"], user["user_image"] = frappe.db.get_value("User", user["name"], ["full_name", "user_image"])
 	return {
@@ -184,8 +350,7 @@ def get_boot():
 	}
 
 
-def _is_sales_request(request_path=None):
-	"""True only for direct /web/sales and /web/sales/... HTML loads."""
+def _normalize_request_path(request_path=None):
 	if request_path is None:
 		req = getattr(frappe.local, "request", None)
 		request_path = getattr(req, "path", "") or ""
@@ -193,8 +358,25 @@ def _is_sales_request(request_path=None):
 			app_path = (getattr(frappe.local, "form_dict", None) or {}).get("app_path") or ""
 			if app_path:
 				request_path = f"/web/{app_path.lstrip('/')}"
-	normalized = (request_path or "").rstrip("/")
-	return normalized == "/web/sales" or normalized.startswith("/web/sales/")
+	return (request_path or "").split("?", 1)[0].rstrip("/")
+
+
+def _is_native_sales_path(normalized):
+	return any(normalized == prefix or normalized.startswith(f"{prefix}/") for prefix in _NATIVE_SALES_PREFIXES)
+
+
+def _is_sales_portal_route(request_path=None):
+	"""True only for direct /web/sales/<portal-route> HTML loads (not landing or native /web/sales pages)."""
+	normalized = _normalize_request_path(request_path)
+	return normalized.startswith("/web/sales/") and not _is_native_sales_path(normalized)
+
+
+def _is_sales_request(request_path=None):
+	"""True only for direct /web/sales landing and /web/sales/<portal-route> HTML loads."""
+	normalized = _normalize_request_path(request_path)
+	if normalized == "/web/sales":
+		return True
+	return _is_sales_portal_route(normalized)
 
 
 def _safe_partner_boot(request_path=None):
