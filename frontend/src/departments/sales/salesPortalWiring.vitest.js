@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createPinia, setActivePinia } from "pinia"
+import PrimeVue from "primevue/config"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp, defineComponent, h, nextTick, onBeforeUnmount, onMounted } from "vue"
 import { createMemoryHistory, createRouter, RouterView, useRouter } from "vue-router"
@@ -27,6 +28,9 @@ import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from 
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
 import SalesPortalShell from "./SalesPortalShell.vue"
 import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
+import { SALES_PORTAL_CARDS } from "./salesPortalViews.js"
+import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
+import CollapsibleNavList from "../../components/navigation/CollapsibleNavList.vue"
 
 function flattenNames(routeList, out = new Map()) {
 	for (const route of routeList) {
@@ -253,6 +257,7 @@ describe("Sales portal wiring inside /web", () => {
 		document.body.append(host)
 		const app = createApp({ render: () => h(RouterView) })
 		app.use(createPinia())
+		app.use(PrimeVue)
 		app.use(router)
 		app.mount(host)
 
@@ -576,6 +581,7 @@ describe("Sales portal wiring inside /web", () => {
 		document.body.append(host)
 		const app = createApp({ render: () => h(RouterView) })
 		app.use(createPinia())
+		app.use(PrimeVue)
 		app.use(router)
 		app.mount(host)
 
@@ -641,5 +647,100 @@ describe("Sales portal wiring inside /web", () => {
 
 		app2.unmount()
 		host2.remove()
+	})
+
+	it("prevents unlayered /web global rules in main.css and enterprise.css from overriding portal utilities while preserving keyboard focus", () => {
+		const mainCss = readFileSync(resolve(process.cwd(), "src/styles/main.css"), "utf8")
+		const enterpriseCss = readFileSync(resolve(process.cwd(), "src/styles/enterprise.css"), "utf8")
+		const portalCss = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+
+		// Unlayered element rules in main.css must exclude .sales-portal descendants
+		expect(mainCss).not.toMatch(/^button,\s*input,\s*select,\s*textarea\s*\{/m)
+		expect(mainCss).toMatch(/:is\(button,\s*input,\s*select,\s*textarea\):where\(:not\(\.sales-portal \*\)\)/)
+		expect(mainCss).not.toMatch(/^a\s*\{/m)
+		expect(mainCss).toMatch(/^a:where\(:not\(\.sales-portal \*\)\)\s*\{/m)
+		expect(mainCss).toMatch(/\.p-select-label\):where\(:not\(\.sales-portal \*\)\)/)
+
+		// Unlayered :focus-visible outline in enterprise.css must exclude .sales-portal so Dialog focus:outline-none wins
+		expect(enterpriseCss).not.toMatch(/^:where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):focus-visible\s*\{/m)
+		expect(enterpriseCss).toMatch(/:where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):where\(:not\(\.sales-portal,\s*\.sales-portal \*\)\):focus-visible/)
+
+		// Portal @layer base supplies margin/padding reset, textarea resize: vertical, and layered :focus-visible fallback
+		expect(portalCss).toMatch(/\.sales-portal \*,\s*\.sales-portal \*::before,\s*\.sales-portal \*::after\s*\{[^}]*margin:\s*0;[^}]*padding:\s*0;/s)
+		expect(portalCss).toMatch(/\.sales-portal :where\(textarea\)\s*\{[^}]*resize:\s*vertical;/s)
+		expect(portalCss).toMatch(/\.sales-portal :where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\);/s)
+	})
+
+	it("shows the external /relay link as both launcher card and sidebar item for the same users as /partner", async () => {
+		const relayCard = SALES_PORTAL_CARDS.find((card) => card.key === "relay")
+		expect(relayCard).toBeDefined()
+		expect(relayCard.label).toBe("Relay")
+		expect(relayCard.href).toBe("/relay")
+		expect(relayCard.external).toBe(true)
+
+		// Hidden when can_open_relay is false (even for System Manager)
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["System Manager"], can_open_relay: false }) }),
+		})
+		const deniedKeys = await getPermittedPortalCardKeys()
+		expect(deniedKeys.has("relay")).toBe(false)
+		expect(deniedKeys.has("whatsapp_dashboard")).toBe(false)
+
+		// Shown when can_open_relay is true (same boot flag as /partner)
+		resetPartnerBootForTests()
+		setActivePinia(createPinia())
+		vi.restoreAllMocks()
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["Relay Communication User"], policy: [], can_open_relay: true }) }),
+		})
+		const allowedKeys = await getPermittedPortalCardKeys()
+		expect(allowedKeys.has("relay")).toBe(true)
+		expect(allowedKeys.has("whatsapp_dashboard")).toBe(true)
+
+		// Renders <a href="/relay" target="_blank" rel="noopener"> in both WorkspaceLauncher and CollapsibleNavList
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: { render: () => h("div") } },
+				{ path: "/sales/whatsapp-dashboard", name: "sales-relay-dashboard", component: { render: () => h("div") } },
+			],
+		})
+		await router.push("/sales")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({
+			render: () =>
+				h("div", [
+					h(WorkspaceLauncher, { title: "Sales", items: [relayCard] }),
+					h(CollapsibleNavList, { items: [relayCard], label: "Sales workspaces", pinned: true }),
+				]),
+		})
+		app.use(PrimeVue)
+		app.use(router)
+		app.mount(host)
+		await nextTick()
+
+		const launcherLink = host.querySelector("a.workspace-launcher__card")
+		expect(launcherLink).not.toBeNull()
+		expect(launcherLink.getAttribute("href")).toBe("/relay")
+		expect(launcherLink.getAttribute("target")).toBe("_blank")
+		expect(launcherLink.getAttribute("rel")).toContain("noopener")
+
+		const sidebarLink = host.querySelector("a.collapsible-nav__item")
+		expect(sidebarLink).not.toBeNull()
+		expect(sidebarLink.getAttribute("href")).toBe("/relay")
+		expect(sidebarLink.getAttribute("target")).toBe("_blank")
+		expect(sidebarLink.getAttribute("rel")).toContain("noopener")
+
+		app.unmount()
+		host.remove()
 	})
 })
