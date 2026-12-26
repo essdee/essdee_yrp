@@ -86,6 +86,20 @@ WEB_DOCTYPES = (
 	"SD YRP Checker Performance Entry",
 )
 
+# Every DocType checked by /web's listPermission.js (plus WEB_DOCTYPES) so direct
+# /web/sales/<portal> loads keep authoritative can_read for sidebar/search/navigation
+# without building full 600-DocType Desk permission lists during the HTML request.
+_SALES_PORTAL_READ_DOCTYPES = (
+	*WEB_DOCTYPES,
+	"SD YRP Bulk Work Order",
+	"SD YRP Work Order Assignment",
+	"SD YRP Fabric Bill",
+	"Supplier",
+	"YRP Item Attribute Value",
+	"SD YRP Product Season",
+	"SD YRP Cutting LaySheet",
+)
+
 # boot.user key -> has_permission ptype used by the SPA's usePermissions composable.
 _PTYPE_KEYS = {
 	"can_read": "read",
@@ -283,7 +297,6 @@ def _resolve_sales_preloads(request_path=None, *, entry_js="", entry_css="", man
 		"index.html",
 		"src/departments/sales/portalGuard.js",
 		"src/departments/sales/SalesPortalShell.vue",
-		"src/departments/sales/salesPortalPrefetch.js",
 	]
 	is_standalone_editor = (
 		(segment == "orders" and (sub == "new" or tail == "edit"))
@@ -345,32 +358,64 @@ def _apply_accurate_web_perms(user):
 	return user
 
 
-def get_boot():
-	user_obj = frappe.get_user()
-	user_fields = frappe.db.get_value(
-		"User",
-		user_obj.name,
-		[
-			"email",
-			"first_name",
-			"last_name",
-			"full_name",
-			"user_image",
-			"user_type",
-			"language",
-			"desk_theme",
-			"mute_sounds",
-		],
-		as_dict=True,
-	) or {}
+_USER_PROFILE_FIELDS = (
+	"email",
+	"first_name",
+	"last_name",
+	"full_name",
+	"user_image",
+	"user_type",
+	"language",
+	"desk_theme",
+	"mute_sounds",
+)
+
+
+def _get_user_profile(user_obj):
+	doc = getattr(user_obj, "doc", None)
+	if doc is not None:
+		return {key: doc.get(key) for key in _USER_PROFILE_FIELDS}
+	return frappe.db.get_value("User", user_obj.name, list(_USER_PROFILE_FIELDS), as_dict=True) or {}
+
+
+def _build_full_web_user_permissions(user_obj):
 	if not user_obj.can_read:
 		user_obj.build_permissions()
+	perms = {key: list(getattr(user_obj, key, None) or []) for key in _PTYPE_KEYS}
+	return _apply_accurate_web_perms(perms)
+
+
+def _build_sales_portal_read_permissions(user_obj):
+	"""Authoritative `can_read` for /web list/sidebar/search routes without scanning all Desk DocTypes."""
+	existing = set(
+		frappe.get_all("DocType", filters={"name": ["in", _SALES_PORTAL_READ_DOCTYPES]}, pluck="name")
+	)
+	if user_obj.name == "Administrator":
+		can_read = sorted(existing)
+	else:
+		can_read = sorted(dt for dt in existing if frappe.has_permission(dt, "read"))
+	perms = {key: [] for key in _PTYPE_KEYS}
+	perms["can_read"] = can_read
+	perms["_partial_perms"] = True
+	return perms
+
+
+@frappe.whitelist()
+def get_web_user_permissions():
+	"""Full authoritative /web boot permission arrays for on-demand hydration when leaving /web/sales."""
+	return _build_full_web_user_permissions(frappe.get_user())
+
+
+def get_boot(request_path=None):
+	user_obj = frappe.get_user()
+	user_fields = _get_user_profile(user_obj)
 	user = {key: user_fields.get(key) for key in _WEB_USER_KEYS if key in user_fields}
 	user["name"] = user_obj.name
 	user["roles"] = list(user_obj.get_roles())
-	for key in _PTYPE_KEYS:
-		user[key] = list(getattr(user_obj, key, None) or [])
-	_apply_accurate_web_perms(user)
+	if _is_sales_portal_route(request_path):
+		user.update(_build_sales_portal_read_permissions(user_obj))
+	else:
+		user.update(_build_full_web_user_permissions(user_obj))
 	return {
 		"site_name": frappe.local.site,
 		# The SPA uses the separate socket port only under the development server.

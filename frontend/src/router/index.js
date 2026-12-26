@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router"
 
 import { departments } from "../departments/registry.js"
+import { ensureFullBootPermissions } from "./bootPermissions.js"
 import { getLockedRedirect, getWorkspaceHomeRedirect, LAYOUT_UNAVAILABLE_PATH } from "./departmentLock.js"
 import { getBuilderRedirect } from "../departments/workspace/builderAccess.js"
 import { getPermissionRedirect, NO_PERMISSION_PATH } from "./listPermission.js"
@@ -1407,6 +1408,9 @@ const router = createRouter({
 let chunkReloadTarget = null
 router.beforeEach(async (to) => {
 	chunkReloadTarget = to
+	if (!to.meta?.salesPortal && globalThis.window?.frappe?.boot?.user?._partial_perms) {
+		await ensureFullBootPermissions()
+	}
 	const redirect = getLockedRedirect(to) || getPermissionRedirect(to)
 	if (redirect) return redirect
 	if (to.meta?.salesPortal) {

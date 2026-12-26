@@ -127,3 +127,20 @@ class TestWebPartnerBoot(FrappeTestCase):
 				)
 		with patch.object(web, "_load_vite_manifest", return_value=None):
 			self.assertEqual(web._resolve_sales_early_prefetch(request_path="/web/sales/orders"), "")
+
+	def test_sales_portal_boot_uses_partial_read_perms_and_hydrates_full_perms_on_demand(self):
+		full_boot = web.get_boot(request_path="/web")
+		self.assertNotIn("_partial_perms", full_boot["user"])
+
+		for non_portal in ("/web/cutting/plans", "/web/sales", "/web/sales/production-orders"):
+			self.assertNotIn("_partial_perms", web.get_boot(request_path=non_portal)["user"])
+
+		with patch.object(frappe.get_user(), "build_permissions", side_effect=AssertionError("should not build full Desk perms")):
+			portal_boot = web.get_boot(request_path="/web/sales/orders?tab=all")
+		self.assertTrue(portal_boot["user"].get("_partial_perms"))
+		self.assertIn("Item", portal_boot["user"]["can_read"])
+		self.assertEqual(portal_boot["user"]["can_write"], [])
+
+		hydrated = web.get_web_user_permissions()
+		for key in ("can_read", "can_create", "can_write", "can_submit", "can_cancel", "can_delete"):
+			self.assertEqual(hydrated[key], full_boot["user"][key])
