@@ -38,8 +38,9 @@ from essdee_yrp.cutting.parent_adapter import (
 	has_work_order,
 	increment_lay_no,
 	is_parent_completed,
+	reset_parent_status_on_laysheet_delete,
 	save_completed_incomplete_json,
-	update_parent_status_on_first_lay,
+	update_parent_status_on_laysheet_insert,
 	validate_parent_status,
 )
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_bundle_movement_ledger.sd_yrp_cut_bundle_movement_ledger import (
@@ -160,12 +161,17 @@ class SDYRPCuttingLaySheet(Document):
 
 	def after_insert(self):
 		parent_dt, parent_name = get_parent_ref(self)
-		if self.lay_no == 1:
-			update_parent_status_on_first_lay(parent_dt, parent_name)
+		update_parent_status_on_laysheet_insert(parent_dt, parent_name)
 		if parent_dt == "SD YRP Cutting Plan":
 			update_cutting_plan_dates(parent_name)
 		elif parent_dt == "SD YRP Cutting Order":
 			update_cutting_order_dates(parent_name)
+
+	def after_delete(self):
+		if not self.cutting_plan and not self.cutting_order:
+			return
+		parent_dt, parent_name = get_parent_ref(self)
+		reset_parent_status_on_laysheet_delete(parent_dt, parent_name)
 
 	def before_validate(self):
 		if not self.is_new():
