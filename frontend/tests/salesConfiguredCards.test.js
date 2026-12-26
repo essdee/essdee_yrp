@@ -7,7 +7,7 @@ import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/hel
 import { setPortalCardsLoader, setPortalGuardLoader } from "../src/departments/sales/portalGuardLoader.js"
 import { getDepartmentEntries, getSalesPartnerEntries } from "../src/departments/search/departmentCards.js"
 import * as departmentSearch from "../src/departments/search/departmentSearch.js"
-import { getReadableSections } from "../src/departments/workspace/workspaceSections.js"
+import { getReadableSections, getRequiredCapabilityKeys, hasNativeSalesSectionCards, isSalesOnlySections } from "../src/departments/workspace/workspaceSections.js"
 
 const ADMIN = { user: { name: "Administrator" } }
 const all = { sales: { sections: { production_orders: { can_read: true } } } }
@@ -103,4 +103,69 @@ test("DepartmentSearch does not load partner cards on mount, then finds only per
 			root.__vue_app__.unmount()
 		}
 	})
+})
+
+test("Sales-only ConfiguredWorkspace uses getSalesCapabilities (or no API for partner-only) instead of getDepartmentCapabilities", async () => {
+	assert.equal(isSalesOnlySections(sections), true)
+	assert.equal(hasNativeSalesSectionCards(sections), true)
+	assert.equal(isSalesOnlySections([{ label: "Partner", cards: ["sales:orders", "sales:packing_slips"] }]), true)
+	assert.equal(hasNativeSalesSectionCards([{ label: "Partner", cards: ["sales:orders", "sales:packing_slips"] }]), false)
+	assert.equal(isSalesOnlySections([{ label: "Mix", cards: ["sales:orders", "merch:lots"] }]), false)
+	assert.deepEqual(
+		getRequiredCapabilityKeys([{ label: "Sales", cards: ["sales:production_orders", "planning:dashboard", "sales:orders"] }], "sales"),
+		["sales", "planning"],
+	)
+	assert.deepEqual(
+		getRequiredCapabilityKeys([{ label: "Planning", cards: ["planning:reports"] }], ""),
+		["planning", "cutting_reports", "sewing", "finishing"],
+	)
+
+	const stub = (name) => (props, { slots }) => Vue.h(name, props, slots?.default?.())
+	const runCase = async (caseSections, expectedKeys) => {
+		let deptCapsCalls = 0
+		let deptCapsArgs = null
+		let salesCapsCalls = 0
+		await withPartner(true, ["orders"], async () => {
+			const component = loadComponent(resolve(rootPath, "frontend/src/departments/workspace/ConfiguredWorkspace.vue"), {
+				"../../api/departmentSearch.js": {
+					getDepartmentCapabilities: async (keys) => {
+						deptCapsCalls += 1
+						deptCapsArgs = keys
+						return { sales: all.sales, merch: { sections: { lots: { can_read: true } } } }
+					},
+				},
+				"../../api/sales.js": {
+					getSalesCapabilities: async () => {
+						salesCapsCalls += 1
+						return all.sales
+					},
+				},
+				"../../components/DepartmentPage.vue": stub("dept-page"),
+				"../../components/common/WorkspaceLauncher.vue": stub("launcher"),
+				"../../components/common/WorkspaceLoadError.vue": stub("load-error"),
+				"../sales/salesCards.js": await import("../src/departments/sales/salesCards.js"),
+				"./workspaceSections.js": {
+					...(await import("../src/departments/workspace/workspaceSections.js")),
+					getWorkspaceView: () => ({ title: "Sales", sections: caseSections }),
+					getReadableSections: (list, payload) => getReadableSections(list, payload, ADMIN),
+				},
+			})
+			const root = mountComponent(component, { departmentKey: "sales" })
+			try {
+				await tick()
+				await tick()
+				await tick()
+				const launcher = findNodes(root, (node) => node.type === "launcher")[0]
+				const shown = (launcher.props.sections || []).flatMap((section) => section.items.map((item) => item.key))
+				assert.deepEqual(shown, expectedKeys)
+			} finally {
+				root.__vue_app__.unmount()
+			}
+		})
+		return { deptCapsCalls, deptCapsArgs, salesCapsCalls }
+	}
+
+	assert.deepEqual(await runCase(sections, ["sales:production_orders", "sales:orders"]), { deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 1 })
+	assert.deepEqual(await runCase([{ label: "Partner", cards: ["sales:orders", "sales:fabric_bills"] }], ["sales:orders"]), { deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 0 })
+	assert.deepEqual(await runCase([{ label: "Mix", cards: ["sales:orders", "merch:lots"] }], ["sales:orders", "merch:lots"]), { deptCapsCalls: 1, deptCapsArgs: ["sales", "merch"], salesCapsCalls: 0 })
 })

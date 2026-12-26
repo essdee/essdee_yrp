@@ -18,6 +18,22 @@ class TestDepartmentCapabilities(TestCase):
 				{"cutting": {"cutting-plans": {"can_read": True}}, "merch": {"sections": {}}},
 			)
 
+	def test_filters_to_requested_departments_only(self):
+		called = []
+
+		def make(name):
+			def fn():
+				called.append(name)
+				return {"ok": name}
+
+			return fn
+
+		sources = {"sales": make("sales"), "planning": make("planning"), "cutting": make("cutting")}
+		with patch.dict(web_search.CAPABILITY_SOURCES, sources, clear=True):
+			result = web_search.get_department_capabilities(departments='["sales", "planning", "unknown"]')
+		self.assertEqual(result, {"sales": {"ok": "sales"}, "planning": {"ok": "planning"}})
+		self.assertEqual(called, ["sales", "planning"])
+
 	def test_shares_one_report_access_scope(self):
 		scopes = []
 

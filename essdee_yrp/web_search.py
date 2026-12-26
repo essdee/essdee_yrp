@@ -42,6 +42,15 @@ CAPABILITY_SOURCES = {
 
 @frappe.whitelist()
 @report_access_scope()
-def get_department_capabilities() -> dict:
-	"""Every department's /web capability payload in one call, for the cross-department card search."""
+def get_department_capabilities(departments=None) -> dict:
+	"""Department /web capability payloads, keyed by source.
+
+	When `departments` is omitted, returns every department (for cross-department search).
+	When `departments` is passed (list or JSON list of source keys), runs only those sources.
+	"""
+	if departments:
+		requested = frappe.parse_json(departments) if isinstance(departments, str) else departments
+		if isinstance(requested, (list, tuple, set)):
+			keys = [key for key in requested if key in CAPABILITY_SOURCES]
+			return {key: CAPABILITY_SOURCES[key]() for key in keys}
 	return {key: get_capabilities() for key, get_capabilities in CAPABILITY_SOURCES.items()}
