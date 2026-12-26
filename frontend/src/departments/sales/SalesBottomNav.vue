@@ -10,6 +10,7 @@ import { useBootStore } from "@/stores/boot"
 import { portalTarget } from "@/utils/portal-target"
 import { isWorkspaceInLayout } from "../../router/departmentLock.js"
 import { getPermittedPortalNavItems } from "./portalCards.js"
+import { SALES_DENSITY_OPTIONS, salesPortalDensity, setSalesPortalDensity } from "./portalDensity.js"
 
 /** Phone-only Sales bottom navigation (<768px), mirroring /partner's four primary tabs + More sheet. */
 const route = useRoute()
@@ -26,8 +27,13 @@ const navigation = computed(() =>
 )
 const split = computed(() => splitBottomNavigation(navigation.value))
 const isActive = (item) => isNavPathActive(route.path, router.resolve(item.to).path)
-const hasMoreItems = computed(() => split.value.overflow.length > 0 || boot.canOpenRelay)
+const hasMoreItems = computed(() => split.value.overflow.length > 0 || boot.canOpenRelay || split.value.tabs.length > 0)
 const isMoreActive = computed(() => isMoreOpen.value || split.value.overflow.some(isActive))
+const density = salesPortalDensity
+
+function chooseDensity(value) {
+	setSalesPortalDensity(value)
+}
 
 const tab = "relative flex min-w-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
 const active = "font-semibold text-accent before:absolute before:top-0 before:left-1/2 before:h-0.5 before:w-8 before:-translate-x-1/2 before:rounded-full before:bg-accent"
@@ -86,13 +92,32 @@ const sheetItem = "flex min-h-11 w-full items-center gap-3 rounded-[0.625rem] px
 						</a>
 					</RouterLink>
 				</div>
-				<div v-if="boot.canOpenRelay" class="px-2 py-1.5">
+				<div v-if="boot.canOpenRelay" class="border-b border-outline-gray-1 px-2 py-1.5">
 					<a :href="RELAY_LINK.href" target="_blank" rel="noopener" :class="sheetItem" class="text-ink-gray-5" data-relay-link @click="isMoreOpen = false">
 						<Icon :name="RELAY_LINK.icon" :size="19" />{{ RELAY_LINK.label }}
 					</a>
 					<RouterLink :to="RELAY_DASHBOARD_LINK.to" :class="sheetItem" class="text-ink-gray-5" data-relay-dashboard-link @click="isMoreOpen = false">
 						<Icon :name="RELAY_DASHBOARD_LINK.icon" :size="19" />{{ RELAY_DASHBOARD_LINK.label }}
 					</RouterLink>
+				</div>
+				<div class="px-2 py-2" role="group" aria-label="Display density" data-density-group>
+					<p class="px-3 pb-1 text-[10px] font-bold tracking-[0.06em] text-ink-gray-5 uppercase">Display density</p>
+					<button
+						v-for="option in SALES_DENSITY_OPTIONS"
+						:key="option.value"
+						type="button"
+						role="menuitemradio"
+						:aria-checked="density === option.value"
+						:data-density-option="option.value"
+						class="flex min-h-11 w-full items-center justify-between rounded-[0.625rem] px-3 py-2 text-left hover:bg-surface-gray-2 aria-checked:bg-surface-gray-2 focus-visible:outline-none"
+						@click="chooseDensity(option.value)"
+					>
+						<span class="flex flex-col">
+							<span class="text-base text-ink-gray-9">{{ option.label }}</span>
+							<span class="text-xs text-ink-gray-5">{{ option.meta }}</span>
+						</span>
+						<Icon v-if="density === option.value" name="check" :size="16" class="text-accent" />
+					</button>
 				</div>
 			</DialogContent>
 		</DialogPortal>

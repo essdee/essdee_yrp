@@ -25,6 +25,7 @@ import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
 import { PORTAL_CONTAINER_ID, portalTarget } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from "./portalBoot.js"
+import { SALES_DENSITY_STORAGE_KEY, salesPortalDensity, setSalesPortalDensity } from "./portalDensity.js"
 import { PORTAL_NAV_ACCESS, PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
 import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
@@ -992,5 +993,61 @@ describe("Sales portal wiring inside /web", () => {
 		expect(contrast(lightAccentHex, lightSoftHex)).toBeGreaterThanOrEqual(4.5)
 		// Dark mode muted text at least as strong as /partner (#b9c3cf on #14171a = 10.08)
 		expect(contrast(darkMutedHex, darkSurfaceHex)).toBeGreaterThanOrEqual(contrast("#b9c3cf", "#14171a"))
+	})
+
+	it("toggles Compact and Comfortable density reactively across SalesPortalShell and popup container", async () => {
+		localStorage.removeItem(SALES_DENSITY_STORAGE_KEY)
+		setSalesPortalDensity("compact")
+
+		const payload = makeBootPayload()
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+		await ensurePartnerBoot()
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: { render: () => h("div", "orders") }, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({ render: () => h(RouterView) })
+		app.use(createPinia())
+		app.use(router)
+		app.mount(host)
+		await nextTick()
+
+		const shell = host.querySelector("[data-shell]")
+		const popups = document.getElementById(PORTAL_CONTAINER_ID)
+		expect(shell.getAttribute("data-density")).toBe("compact")
+		expect(popups.getAttribute("data-density")).toBe("compact")
+
+		setSalesPortalDensity("comfortable")
+		await nextTick()
+		expect(salesPortalDensity.value).toBe("comfortable")
+		expect(localStorage.getItem(SALES_DENSITY_STORAGE_KEY)).toBe("comfortable")
+		expect(shell.getAttribute("data-density")).toBe("comfortable")
+		expect(popups.getAttribute("data-density")).toBe("comfortable")
+
+		setSalesPortalDensity("compact")
+		await nextTick()
+		expect(localStorage.getItem(SALES_DENSITY_STORAGE_KEY)).toBe("compact")
+		expect(shell.getAttribute("data-density")).toBe("compact")
+
+		app.unmount()
+		host.remove()
 	})
 })

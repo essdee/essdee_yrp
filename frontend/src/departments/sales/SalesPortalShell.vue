@@ -10,25 +10,17 @@ import { useMediaQuery } from "@/composables/useMediaQuery"
 import { createPortalRouterProxy } from "@/router/sales-route-names"
 import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
+import { readSalesPortalDensity, salesPortalDensity } from "./portalDensity.js"
 import "@/styles/web-portal.css"
 
 const SalesBottomNav = defineAsyncComponent(() => import("./SalesBottomNav.vue"))
-
-const DENSITY_KEY = "partner:density"
-
-function readDensity() {
-	try {
-		return localStorage.getItem(DENSITY_KEY) || "compact"
-	} catch {
-		return "compact"
-	}
-}
 
 const route = useRoute()
 const hostRouter = useRouter()
 provide(routerKey, createPortalRouterProxy(hostRouter))
 
-const density = ref(readDensity())
+salesPortalDensity.value = readSalesPortalDensity()
+const density = salesPortalDensity
 const popupContainer = ref(null)
 const loading = ref(!isPartnerBootLoaded())
 const bootError = ref("")
