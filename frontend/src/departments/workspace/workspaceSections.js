@@ -1,9 +1,52 @@
 import { lockedDepartment } from "../../router/departmentLock.js"
 import { canOpenList } from "../../router/listPermission.js"
+import { canReadDoctype } from "../../utils/linkTarget.js"
 import { getCatalogueCard } from "../cardCatalogue.js"
 import { departments } from "../registry.js"
 import { getVisibleSalesCards } from "../sales/salesCards.js"
 import { getDepartmentWorkspace } from "./departmentWorkspaces.js"
+
+/** Exact mirror of `essdee_yrp.planning.dashboard_workspace.DASHBOARD_DOCTYPES` (drift-checked in `test_web_search.py`). */
+export const PLANNING_DASHBOARD_DOCTYPES = [
+	"SD YRP Lot",
+	"YRP Production Order",
+	"YRP Work Order",
+	"SD YRP Finishing Plan",
+]
+
+/** Authoritative read check for `planning:dashboard` using `/web`'s server-verified `boot.user.can_read`. */
+export function canReadPlanningDashboard(boot = globalThis.window?.frappe?.boot) {
+	if (boot?.user?.name === "Guest") return false
+	return PLANNING_DASHBOARD_DOCTYPES.every((doctype) => canReadDoctype(doctype, boot))
+}
+
+const capabilityCache = new Map()
+
+function capabilitySessionKey(boot = globalThis.window?.frappe?.boot) {
+	const user = boot?.user?.name || ""
+	const csrf = globalThis.window?.csrf_token || globalThis.window?.frappe?.csrf_token || ""
+	return `${user}:${csrf}`
+}
+
+/** Deduplicate identical workspace capability fetches across landing -> ModuleSidebar mounts within the same session. */
+export function loadCachedWorkspaceCapabilities(key, fetcher, { force = false } = {}) {
+	const cacheKey = `${capabilitySessionKey()}|${key}`
+	if (!force && capabilityCache.has(cacheKey)) {
+		return capabilityCache.get(cacheKey)
+	}
+	const promise = Promise.resolve()
+		.then(() => fetcher())
+		.catch((error) => {
+			if (capabilityCache.get(cacheKey) === promise) capabilityCache.delete(cacheKey)
+			throw error
+		})
+	capabilityCache.set(cacheKey, promise)
+	return promise
+}
+
+export function resetWorkspaceCapabilitiesCacheForTests() {
+	capabilityCache.clear()
+}
 
 /** Title and card-id sections for department `departmentKey`'s overridden landing, else the Layout Builder workspace in `lock`. */
 export function getWorkspaceView(departmentKey, lock = lockedDepartment, boot = globalThis.window?.frappe?.boot) {
@@ -26,7 +69,9 @@ async function getReadableCardKeys(departmentKeys, all, options = {}) {
 			result.sales = new Set(cards.map((card) => card.key))
 		}
 		if (departmentKeys.includes("planning")) {
-			result.planning = all.planning?.sections?.dashboard?.can_read ? new Set(["dashboard"]) : new Set()
+			const fromPayload = all.planning?.sections?.dashboard
+			const allowed = fromPayload !== undefined ? Boolean(fromPayload?.can_read) : canReadPlanningDashboard(options.boot)
+			result.planning = allowed ? new Set(["dashboard"]) : new Set()
 		}
 		return result
 	}
@@ -159,7 +204,7 @@ export async function getReadableSections(sections, all = {}, boot = undefined) 
 	const includePartner = resolved.some((section) => section.cards.some((entry) => Boolean(entry.card.partner)))
 	const planningCards = resolved.flatMap((section) => section.cards.filter((entry) => entry.department.key === "planning"))
 	const planningDashboardOnly = planningCards.length > 0 && planningCards.every((entry) => entry.id === "planning:dashboard")
-	const readable = await getReadableCardKeys(departmentKeys, all, { includePartner, planningDashboardOnly })
+	const readable = await getReadableCardKeys(departmentKeys, all, { includePartner, planningDashboardOnly, boot })
 	return resolved
 		.map((section) => ({
 			label: section.label,

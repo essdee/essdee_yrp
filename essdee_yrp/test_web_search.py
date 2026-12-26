@@ -45,6 +45,19 @@ class TestDepartmentCapabilities(TestCase):
 		self.assertEqual(called, [])
 		self.assertEqual(result, {"sales": {"sections": {}}, "planning": {"sections": {"dashboard": {"can_read": True}}}})
 
+	def test_planning_dashboard_doctypes_match_frontend_workspace_sections(self):
+		from pathlib import Path
+		import re
+
+		src = (
+			Path(__file__).resolve().parent.parent
+			/ "frontend/src/departments/workspace/workspaceSections.js"
+		).read_text(encoding="utf-8")
+		match = re.search(r"PLANNING_DASHBOARD_DOCTYPES\s*=\s*\[([\s\S]*?)\]", src)
+		self.assertIsNotNone(match, "PLANNING_DASHBOARD_DOCTYPES not found in workspaceSections.js")
+		frontend_doctypes = tuple(re.findall(r'"([^"]+)"', match.group(1)))
+		self.assertEqual(frontend_doctypes, web_search.planning_dashboard.DASHBOARD_DOCTYPES)
+
 	def test_shares_one_report_access_scope(self):
 		scopes = []
 

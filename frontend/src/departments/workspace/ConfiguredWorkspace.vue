@@ -1,6 +1,6 @@
 <template>
 	<DepartmentPage :title="title" :show-title="false" flat inline-navigation>
-		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load({ force: true })" />
 		<WorkspaceLauncher
 			v-else
 			:title="title"
@@ -34,7 +34,7 @@ import {
 	hasPartnerSectionCards,
 	hasSalesReportsCard,
 	isLightSalesSections,
-	isSalesOnlySections,
+	loadCachedWorkspaceCapabilities,
 	loadDepartmentCardSources,
 } from "./workspaceSections.js"
 
@@ -50,7 +50,7 @@ const sections = ref([])
 const reports = ref([])
 const reportQueryKey = ref("report")
 
-async function load() {
+async function load({ force = false } = {}) {
 	loading.value = true
 	loadError.value = ""
 	try {
@@ -58,13 +58,11 @@ async function load() {
 		const partnerWarmup = hasPartnerSectionCards(view.sections) ? getVisibleSalesCards({}, { includePartner: true }).catch(() => []) : null
 		const lightSales = (!props.departmentKey || props.departmentKey === "sales") && isLightSalesSections(view.sections)
 		if (lightSales) {
-			const salesOnly = isSalesOnlySections(view.sections)
 			const needsNative = hasNativeSalesSectionCards(view.sections)
-			const capabilityKeys = getRequiredCapabilityKeys(view.sections, props.departmentKey)
 			const [all] = await Promise.all([
-				salesOnly
-					? (needsNative ? getSalesCapabilities().then((sales) => ({ sales: sales || {} })) : Promise.resolve({}))
-					: getDepartmentCapabilities(capabilityKeys).then((value) => value || {}),
+				needsNative
+					? loadCachedWorkspaceCapabilities("sales", () => getSalesCapabilities().then((sales) => ({ sales: sales || {} })), { force })
+					: Promise.resolve({}),
 				partnerWarmup,
 			])
 			sections.value = await getReadableSections(view.sections, all)
@@ -73,10 +71,11 @@ async function load() {
 			return
 		}
 		const capabilityKeys = getRequiredCapabilityKeys(view.sections, props.departmentKey)
+		const cacheKey = `dept:${capabilityKeys ? [...capabilityKeys].sort().join(",") : "*"}`
 		const [all, DEPARTMENT_CARD_SOURCES] = await Promise.all([
 			capabilityKeys && !capabilityKeys.length
 				? Promise.resolve({})
-				: getDepartmentCapabilities(capabilityKeys).then((value) => value || {}),
+				: loadCachedWorkspaceCapabilities(cacheKey, () => getDepartmentCapabilities(capabilityKeys).then((value) => value || {}), { force }),
 			loadDepartmentCardSources(),
 			partnerWarmup,
 		])

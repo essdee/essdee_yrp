@@ -7,7 +7,14 @@ import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/hel
 import { setPortalCardsLoader, setPortalGuardLoader } from "../src/departments/sales/portalGuardLoader.js"
 import { getDepartmentEntries, getSalesPartnerEntries } from "../src/departments/search/departmentCards.js"
 import * as departmentSearch from "../src/departments/search/departmentSearch.js"
-import { getReadableSections, getRequiredCapabilityKeys, hasNativeSalesSectionCards, isSalesOnlySections } from "../src/departments/workspace/workspaceSections.js"
+import {
+	canReadPlanningDashboard,
+	getReadableSections,
+	getRequiredCapabilityKeys,
+	hasNativeSalesSectionCards,
+	isSalesOnlySections,
+	resetWorkspaceCapabilitiesCacheForTests,
+} from "../src/departments/workspace/workspaceSections.js"
 
 const ADMIN = { user: { name: "Administrator" } }
 const all = { sales: { sections: { production_orders: { can_read: true } } } }
@@ -121,7 +128,8 @@ test("Sales-only ConfiguredWorkspace uses getSalesCapabilities (or no API for pa
 	)
 
 	const stub = (name) => (props, { slots }) => Vue.h(name, props, slots?.default?.())
-	const runCase = async (caseSections, expectedKeys) => {
+	const runCase = async (caseSections, expectedKeys, { boot = ADMIN, mountCount = 1 } = {}) => {
+		resetWorkspaceCapabilitiesCacheForTests()
 		let deptCapsCalls = 0
 		let deptCapsArgs = null
 		let salesCapsCalls = 0
@@ -147,19 +155,21 @@ test("Sales-only ConfiguredWorkspace uses getSalesCapabilities (or no API for pa
 				"./workspaceSections.js": {
 					...(await import("../src/departments/workspace/workspaceSections.js")),
 					getWorkspaceView: () => ({ title: "Sales", sections: caseSections }),
-					getReadableSections: (list, payload) => getReadableSections(list, payload, ADMIN),
+					getReadableSections: (list, payload) => getReadableSections(list, payload, boot),
 				},
 			})
-			const root = mountComponent(component, { departmentKey: "sales" })
-			try {
-				await tick()
-				await tick()
-				await tick()
-				const launcher = findNodes(root, (node) => node.type === "launcher")[0]
-				const shown = (launcher.props.sections || []).flatMap((section) => section.items.map((item) => item.key))
-				assert.deepEqual(shown, expectedKeys)
-			} finally {
-				root.__vue_app__.unmount()
+			for (let i = 0; i < mountCount; i += 1) {
+				const root = mountComponent(component, { departmentKey: "sales" })
+				try {
+					await tick()
+					await tick()
+					await tick()
+					const launcher = findNodes(root, (node) => node.type === "launcher")[0]
+					const shown = (launcher.props.sections || []).flatMap((section) => section.items.map((item) => item.key))
+					assert.deepEqual(shown, expectedKeys)
+				} finally {
+					root.__vue_app__.unmount()
+				}
 			}
 		})
 		return { deptCapsCalls, deptCapsArgs, salesCapsCalls }
@@ -168,4 +178,25 @@ test("Sales-only ConfiguredWorkspace uses getSalesCapabilities (or no API for pa
 	assert.deepEqual(await runCase(sections, ["sales:production_orders", "sales:orders"]), { deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 1 })
 	assert.deepEqual(await runCase([{ label: "Partner", cards: ["sales:orders", "sales:fabric_bills"] }], ["sales:orders"]), { deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 0 })
 	assert.deepEqual(await runCase([{ label: "Mix", cards: ["sales:orders", "merch:lots"] }], ["sales:orders", "merch:lots"]), { deptCapsCalls: 1, deptCapsArgs: ["sales", "merch"], salesCapsCalls: 0 })
+
+	// Production Sales override (sales:* + planning:dashboard): uses getSalesCapabilities once (never get_department_capabilities)
+	// and deduplicates across landing -> ModuleSidebar mounts within the same session.
+	const salesWithDashboard = [{ label: "Sales", cards: ["sales:production_orders", "planning:dashboard", "sales:orders"] }]
+	assert.deepEqual(
+		await runCase(salesWithDashboard, ["sales:production_orders", "planning:dashboard", "sales:orders"], { boot: ADMIN, mountCount: 2 }),
+		{ deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 1 },
+	)
+	const limitedUser = { user: { name: "sales@example.com", can_read: ["YRP Production Order"] } }
+	assert.equal(canReadPlanningDashboard(limitedUser), false)
+	assert.equal(canReadPlanningDashboard({ user: { name: "mgr@example.com", can_read: ["SD YRP Lot", "YRP Production Order", "YRP Work Order", "SD YRP Finishing Plan"] } }), true)
+	assert.deepEqual(
+		await runCase(salesWithDashboard, ["sales:production_orders", "sales:orders"], { boot: limitedUser }),
+		{ deptCapsCalls: 0, deptCapsArgs: null, salesCapsCalls: 1 },
+	)
+	// Cross-department configured workspace also sends get_department_capabilities only once across repeated mounts
+	assert.deepEqual(
+		await runCase([{ label: "Mix", cards: ["sales:orders", "merch:lots"] }], ["sales:orders", "merch:lots"], { mountCount: 2 }),
+		{ deptCapsCalls: 1, deptCapsArgs: ["sales", "merch"], salesCapsCalls: 0 },
+	)
+	resetWorkspaceCapabilitiesCacheForTests()
 })
