@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from "vue"
 import { HoverCardArrow, HoverCardContent, HoverCardPortal, HoverCardRoot, HoverCardTrigger } from "reka-ui"
 import { hasPermission } from "@/permissions"
 import { useSessionStore } from "@/stores/session"
+import { portalTarget } from "@/utils/portal-target"
 import CustomerCard from "./CustomerCard.vue"
 import CustomerStatusIcons from "./CustomerStatusIcons.vue"
 import { setCustomerStatus, useCustomerStatus } from "./status"
@@ -91,7 +92,7 @@ watch(
 				>
 					<CustomerStatusIcons :credit="status.credit" :payment="status.payment" />
 				</HoverCardTrigger>
-				<HoverCardPortal>
+				<HoverCardPortal :to="portalTarget">
 					<HoverCardContent
 						side="bottom"
 						align="start"

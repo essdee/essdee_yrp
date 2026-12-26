@@ -70,10 +70,11 @@ async function send(url, init, { signal, timeout = DEFAULT_TIMEOUT }) {
 async function request(method, args, options) {
 	const boot = useBootStore()
 	const httpMethod = options.httpMethod ?? "POST"
-	let result = await send(...buildRequest(method, args, httpMethod, boot.csrfToken), options)
+	const token = () => boot.csrfToken || globalThis.window?.csrf_token || globalThis.window?.frappe?.csrf_token || ""
+	let result = await send(...buildRequest(method, args, httpMethod, token()), options)
 	if (result.body.exc_type === "CSRFTokenError") {
 		await boot.refresh()
-		result = await send(...buildRequest(method, args, httpMethod, boot.csrfToken), options)
+		result = await send(...buildRequest(method, args, httpMethod, token()), options)
 	}
 	return result
 }

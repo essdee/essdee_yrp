@@ -9,6 +9,7 @@ import {
 	DialogRoot,
 	DialogTitle,
 } from "reka-ui"
+import { portalTarget } from "@/utils/portal-target"
 import Icon from "./Icon.vue"
 
 const props = defineProps({
@@ -66,7 +67,7 @@ function focusContent(event) {
 <template>
 	<DialogRoot v-model:open="open">
 		<slot name="trigger" />
-		<DialogPortal>
+		<DialogPortal :to="portalTarget">
 			<DialogOverlay class="fixed inset-0 bg-overlay" :class="isDrawer ? DRAWER_OVERLAY_MOTION : [OVERLAY_MOTION, 'backdrop-blur-[2px]']" :style="overlayStyle" />
 			<DialogContent
 				class="fixed flex flex-col overflow-hidden border border-outline-gray-1 bg-surface-modal pb-[env(safe-area-inset-bottom)] text-[13px] text-ink-gray-8 shadow-2xl focus:outline-none"

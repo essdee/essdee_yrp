@@ -7,6 +7,16 @@ const CSRF_CHANNEL = "partner:csrf"
 const csrfChannel =
 	typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CSRF_CHANNEL)
 
+function hostCsrfToken() {
+	return globalThis.window?.csrf_token || globalThis.window?.frappe?.csrf_token || ""
+}
+
+function syncHostCsrfToken(token) {
+	if (!token || !globalThis.window) return
+	globalThis.window.csrf_token = token
+	if (globalThis.window.frappe) globalThis.window.frappe.csrf_token = token
+}
+
 export const useBootStore = defineStore("boot", {
 	state: () => ({
 		siteName: "",
@@ -15,7 +25,7 @@ export const useBootStore = defineStore("boot", {
 		isGuest: true,
 		isDeveloperMode: false,
 		branding: { appName: "", appLogo: "", bannerImage: "", splashImage: "", favicon: "" },
-		csrfToken: "",
+		csrfToken: hostCsrfToken(),
 		permissions: {},
 		reports: [],
 		isInternal: false,
@@ -60,6 +70,7 @@ export const useBootStore = defineStore("boot", {
 		setCsrfToken(token, { broadcast = true } = {}) {
 			if (!token || token === this.csrfToken) return
 			this.csrfToken = token
+			syncHostCsrfToken(token)
 			if (broadcast) csrfChannel?.postMessage(token)
 		},
 		listenForCsrfToken() {

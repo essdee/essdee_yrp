@@ -39,9 +39,10 @@ export function getExportUrl(exportId) {
 
 /** Fusion's list XLSX/PDF: the server writes the rows the screen already loaded and sends the file back. */
 export function downloadList({ title, sheetTitle, fileFormat, columns, rows, details }, options = {}) {
+	const csrfToken = useBootStore().csrfToken || globalThis.window?.csrf_token || globalThis.window?.frappe?.csrf_token || ""
 	const init = {
 		method: "POST",
-		headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": useBootStore().csrfToken },
+		headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": csrfToken },
 		body: JSON.stringify({ title, sheet_title: sheetTitle, file_format: fileFormat, columns, rows, details }),
 	}
 	return saveFile(`/api/method/${REPORTS_MODULE}.export_list`, `${title}.${fileFormat}`, { ...options, init })

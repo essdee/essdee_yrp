@@ -1,0 +1,101 @@
+<script setup>
+import { computed, onBeforeUnmount, onErrorCaptured, onMounted, provide, ref } from "vue"
+import { RouterView, routerKey, useRoute, useRouter } from "vue-router"
+import { notifyError } from "@/api/notify"
+import { useCustomerLiveUpdates } from "@/components/customer/live"
+import NewsLetterDialog from "@/components/layout/NewsLetterDialog.vue"
+import Spinner from "@/components/ui/Spinner.vue"
+import ToastHost from "@/components/ui/ToastHost.vue"
+import { createPortalRouterProxy } from "@/router/sales-route-names"
+import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
+import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
+import "@/styles/web-portal.css"
+
+const DENSITY_KEY = "partner:density"
+
+function readDensity() {
+	try {
+		return localStorage.getItem(DENSITY_KEY) || "compact"
+	} catch {
+		return "compact"
+	}
+}
+
+const route = useRoute()
+const hostRouter = useRouter()
+provide(routerKey, createPortalRouterProxy(hostRouter))
+
+const density = ref(readDensity())
+const popupContainer = ref(null)
+const loading = ref(!isPartnerBootLoaded())
+const bootError = ref("")
+const partnerAvailable = computed(() => isPartnerInstalled())
+
+useCustomerLiveUpdates()
+
+onErrorCaptured((error) => {
+	notifyError(error)
+	return false
+})
+
+async function loadBoot() {
+	if (!partnerAvailable.value) {
+		loading.value = false
+		return
+	}
+	loading.value = true
+	bootError.value = ""
+	try {
+		await ensurePartnerBoot()
+	} catch (error) {
+		bootError.value = error?.message || "Unable to load Sales portal permissions."
+	} finally {
+		loading.value = false
+	}
+}
+
+onMounted(() => {
+	setPortalContainer(popupContainer.value)
+	loadBoot()
+})
+
+onBeforeUnmount(() => {
+	setPortalContainer(null)
+})
+</script>
+
+<template>
+	<div class="sales-portal sales-portal-shell" :data-density="density" data-shell>
+		<div class="sales-portal-frame">
+			<div
+				class="relative mx-auto h-full w-full max-w-[1880px] overflow-x-hidden overflow-y-auto"
+				:class="!route.meta.bare && 'bg-surface-cards'"
+				data-page
+			>
+				<div v-if="!partnerAvailable" class="flex h-full items-center justify-center p-6 text-center text-sm text-ink-gray-6">
+					Sales portal is not installed on this site.
+				</div>
+				<div v-else-if="loading" class="flex h-full items-center justify-center gap-2 p-6 text-sm text-ink-gray-5">
+					<Spinner />
+					<span>Loading Sales workspace…</span>
+				</div>
+				<div v-else-if="bootError" class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+					<p class="text-sm text-ink-red-4">{{ bootError }}</p>
+					<button
+						type="button"
+						class="rounded-md border border-outline-gray-2 bg-surface-cards px-3 py-1.5 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-2"
+						@click="loadBoot"
+					>
+						Retry
+					</button>
+				</div>
+				<RouterView v-else />
+			</div>
+		</div>
+		<NewsLetterDialog v-if="partnerAvailable && !loading && !bootError" />
+		<ToastHost />
+		<Teleport to="body">
+			<div :id="PORTAL_CONTAINER_ID" ref="popupContainer" class="sales-portal" :data-density="density" />
+		</Teleport>
+	</div>
+</template>

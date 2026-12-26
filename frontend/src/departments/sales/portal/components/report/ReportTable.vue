@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue"
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui"
+import { portalTarget } from "@/utils/portal-target"
 import ListCell from "@/components/list/ListCell.vue"
 import Icon from "@/components/ui/Icon.vue"
 import { formatCell, formatDate, getAlign, getResizedWidth, isCustomerColumn } from "@/components/list/format"
@@ -442,7 +443,7 @@ function getStatusTitle(column, row) {
 							>
 								<Icon :name="rowAction.icon" :size="14" />
 							</PopoverTrigger>
-							<PopoverPortal>
+							<PopoverPortal :to="portalTarget">
 								<PopoverContent
 									align="end"
 									:side-offset="4"

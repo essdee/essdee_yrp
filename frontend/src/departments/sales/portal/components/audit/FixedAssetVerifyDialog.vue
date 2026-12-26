@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue"
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui"
+import { portalTarget } from "@/utils/portal-target"
 import Button from "@/components/ui/Button.vue"
 import Dialog from "@/components/ui/Dialog.vue"
 import Icon from "@/components/ui/Icon.vue"
@@ -558,7 +559,7 @@ function deleteProof(photo) {
 									<Icon name="eye" :size="15" />
 								</span>
 							</PopoverTrigger>
-							<PopoverPortal>
+							<PopoverPortal :to="portalTarget">
 								<PopoverContent
 									side="top"
 									align="start"

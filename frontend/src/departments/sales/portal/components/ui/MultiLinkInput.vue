@@ -11,6 +11,7 @@ import {
 	ComboboxRoot,
 	ComboboxViewport,
 } from "reka-ui"
+import { portalTarget } from "@/utils/portal-target"
 import Icon from "./Icon.vue"
 import { useLinkSearch } from "./useLinkSearch"
 
@@ -124,7 +125,7 @@ async function commitTyped(event) {
 					@blur="commitTyped"
 				/>
 			</ComboboxAnchor>
-			<ComboboxPortal>
+			<ComboboxPortal :to="portalTarget">
 				<ComboboxContent
 					position="popper"
 					:side-offset="4"

@@ -15,7 +15,11 @@ const userName = computed(() => boot.fullName || boot.user || "User")
 async function logout() {
 	try {
 		await useSessionStore().logout()
-		await router.replace({ name: "login" })
+		if (router.hasRoute?.("login")) {
+			await router.replace({ name: "login" })
+		} else {
+			window.location.assign("/login")
+		}
 	} catch (error) {
 		useToastStore().error("Could not log out", error.message)
 	}

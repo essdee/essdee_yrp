@@ -3,6 +3,7 @@ import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTri
 import Button from "@/components/ui/Button.vue"
 import Icon from "@/components/ui/Icon.vue"
 import { useMediaQuery } from "@/composables/useMediaQuery"
+import { portalTarget } from "@/utils/portal-target"
 
 defineOptions({ inheritAttrs: false })
 
@@ -34,7 +35,7 @@ const isTouch = useMediaQuery("(hover: none)")
 					</span>
 				</Button>
 			</TooltipTrigger>
-			<TooltipPortal>
+			<TooltipPortal :to="portalTarget">
 				<TooltipContent :side-offset="6" class="z-[1100] rounded-sm bg-ink-gray-9 px-2 py-1 text-xs font-medium text-surface-cards shadow-md" data-icon-button-tooltip>
 					{{ label }}
 				</TooltipContent>

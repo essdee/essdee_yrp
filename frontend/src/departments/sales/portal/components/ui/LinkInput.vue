@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, ref, useId, watch } from "vue"
 import { AutocompleteAnchor, AutocompleteContent, AutocompleteEmpty, AutocompleteInput, AutocompleteItem, AutocompletePortal, AutocompleteRoot, AutocompleteViewport } from "reka-ui"
+import { portalTarget } from "@/utils/portal-target"
 import Icon from "./Icon.vue"
 import { fetchLinkTitle, getLinkTitle, hasLinkTitle, setLinkTitle } from "./link-search"
 import { useLinkSearch } from "./useLinkSearch"
@@ -152,7 +153,7 @@ function clear() {
 					<Icon name="close" :size="14" />
 				</button>
 			</AutocompleteAnchor>
-			<AutocompletePortal>
+			<AutocompletePortal :to="portalTarget">
 				<AutocompleteContent
 					position="popper"
 					:side-offset="4"

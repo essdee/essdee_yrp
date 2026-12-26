@@ -44,13 +44,14 @@ export function listenForCustomerChanges(socket) {
 
 export function useCustomerLiveUpdates() {
 	const session = useSessionStore()
+	const boot = useBootStore()
 	let cleanup = null
-	const stop = watch(() => [session.user, session.generation], () => {
+	const stop = watch(() => [session.user, session.generation, boot.socket], () => {
 		cleanup?.()
 		cleanup = null
 		invalidateCustomerData()
-		if (!session.isLoggedIn) return
-		const dispose = listenForCustomerChanges(acquireSocket(useBootStore().socket))
+		if (!session.isLoggedIn || !boot.socket) return
+		const dispose = listenForCustomerChanges(acquireSocket(boot.socket))
 		cleanup = () => { dispose(); releaseSocket() }
 	}, { immediate: true, flush: "sync" })
 	onBeforeUnmount(() => { stop(); cleanup?.() })
