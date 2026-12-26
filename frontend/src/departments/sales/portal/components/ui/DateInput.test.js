@@ -15,9 +15,9 @@ async function mount(props) {
 }
 
 describe("DateInput", () => {
-	it("shows a stored ISO date as DD/MM/YYYY segments", async () => {
+	it("shows a stored ISO date as DD-MM-YYYY segments", async () => {
 		const { root } = await mount({ label: "Received Date", modelValue: "2026-10-05" })
-		expect(root.textContent.replace(/\s/g, "")).toContain("05/10/2026")
+		expect(root.textContent.replace(/\s/g, "")).toContain("05-10-2026")
 	})
 
 	it("limits a return date to a year back through today", () => {

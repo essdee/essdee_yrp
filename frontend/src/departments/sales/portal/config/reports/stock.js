@@ -54,14 +54,14 @@ const ppoPeriod = (prefix, label) => ({
 export const ppoReport = {
 	key: "ppo",
 	source: "server",
-	label: "PPO Report",
+	label: "PPO Projection",
 	access: [{ policy: "components.stockTabs.ppoReport" }, { doctype: "YRP Production Order", ptype: "report" }],
 	manualRun: true,
 	idleText: "Select the report filters",
 	chart: () => import("@/components/stock/PpoStatus.vue"),
 	actions: () => import("@/components/stock/PpoActions.vue"),
 	searchPlaceholder: "Search loaded rows",
-	filterTitle: "PPO Report Filters",
+	filterTitle: "PPO Projection Filters",
 	emptyText: (values) => `No open or pending submitted PPO was found for ${values.item}.`,
 	filters: [
 		{ fieldname: "item", label: "Item", type: "link", doctype: "Item", placeholder: "Select item", queryKey: "template", required: true },

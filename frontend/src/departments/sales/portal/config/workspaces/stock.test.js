@@ -37,7 +37,7 @@ describe("Stock workspace", () => {
 	it("opens the PPO Report first for its roles and shows Verification to Stock Managers", () => {
 		const policy = ["pages.stock", "components.stockTabs.ppoReport", "components.stockActions.verify"]
 		setUser(policy, { ...STOCK_USER, "YRP Production Order": ["report"] })
-		expect(labels()).toEqual(["PPO Report", "Stock Entries", "Item Stock", "Datewise Inward", "Datewise Outward", "Verification"])
+		expect(labels()).toEqual(["PPO Projection", "Stock Entries", "Item Stock", "Datewise Inward", "Datewise Outward", "Verification"])
 		expect(getActiveTab(stock, undefined).key).toBe("ppo-report")
 		expect(getActiveTab(stock, undefined)).toMatchObject({ type: "report", report: { key: "ppo" } })
 	})

@@ -22,7 +22,7 @@ import {
 import { computed, useId } from "vue"
 import Icon from "./Icon.vue"
 
-/** Fusion FDateInput: DD/MM/YYYY segments with a calendar, limited to `min`..`max` (ISO dates). */
+/** Fusion FDateInput: DD-MM-YYYY segments with a calendar, limited to `min`..`max` (ISO dates). */
 const props = defineProps({
 	label: { type: String, default: "" },
 	error: { type: String, default: "" },
@@ -52,7 +52,7 @@ const value = computed({
 				class="flex h-control w-full items-center rounded-sm border border-outline-gray-2 bg-surface-cards px-2 text-sm text-ink-gray-8 tabular-nums focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft aria-invalid:border-outline-red-2"
 			>
 				<template v-for="item in segments" :key="item.part">
-					<DatePickerInput v-if="item.part === 'literal'" :part="item.part" class="text-ink-gray-5">{{ item.value }}</DatePickerInput>
+					<DatePickerInput v-if="item.part === 'literal'" :part="item.part" class="text-ink-gray-5">{{ item.value === "/" ? "-" : item.value }}</DatePickerInput>
 					<DatePickerInput v-else :part="item.part" class="rounded-sm px-0.5 outline-none focus:bg-accent-soft data-[placeholder]:text-ink-gray-4">{{ item.value }}</DatePickerInput>
 				</template>
 				<DatePickerTrigger class="ml-auto rounded-sm p-1 text-ink-gray-5 hover:bg-surface-gray-2" aria-label="Open calendar">

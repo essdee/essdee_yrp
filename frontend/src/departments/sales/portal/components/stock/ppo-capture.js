@@ -6,7 +6,7 @@ export function createPpoCapture(result, rows, item) {
 	const root = document.createElement("div")
 	Object.assign(root.style, { position: "fixed", left: "-20000px", top: "0", width: "1600px", padding: "20px", boxSizing: "border-box", background: "#fff", color: "#111", font: "14px Arial, sans-serif" })
 	const title = document.createElement("h2")
-	title.textContent = `PPO Report — ${item || ""}`
+	title.textContent = `PPO Projection — ${item || ""}`
 	root.append(title)
 	function table(columns, data) {
 		const element = document.createElement("table")

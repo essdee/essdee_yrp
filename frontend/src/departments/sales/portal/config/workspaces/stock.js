@@ -21,7 +21,7 @@ export const stockWorkspace = {
 	gate: page,
 	actions: [{ key: "create", label: "Create stock entry", icon: "plus", to: { name: "stock-entry-new" }, access: { policy: "components.stockActions.create" } }],
 	tabs: [
-		{ key: "ppo-report", label: "PPO Report", type: "report", report: ppo, access: [page, ppo.access], default: true },
+		{ key: "ppo-report", label: "PPO Projection", type: "report", report: ppo, access: [page, ppo.access], default: true },
 		{ key: "entries", label: "Stock Entries", type: "list", list: entries, access: entries.access, fixedTab: "all", badge: "records" },
 		reportTab("balance", "Item Stock", "YRP Bin"),
 		reportTab("inward", "Datewise Inward", "SD YRP FG Stock Entry"),
