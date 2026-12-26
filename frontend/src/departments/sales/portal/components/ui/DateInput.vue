@@ -20,6 +20,7 @@ import {
 	DatePickerTrigger,
 } from "reka-ui"
 import { computed, useId } from "vue"
+import { portalTarget } from "@/utils/portal-target"
 import Icon from "./Icon.vue"
 
 /** Fusion FDateInput: DD-MM-YYYY segments with a calendar, limited to `min`..`max` (ISO dates). */
@@ -59,7 +60,7 @@ const value = computed({
 					<Icon name="calendar" :size="14" />
 				</DatePickerTrigger>
 			</DatePickerField>
-			<DatePickerContent :side-offset="4" class="z-[3000] rounded-md border border-outline-gray-2 bg-surface-cards p-3 shadow-lg">
+			<DatePickerContent :portal="portalTarget ? { to: portalTarget } : undefined" :side-offset="4" class="z-[3000] rounded-md border border-outline-gray-2 bg-surface-cards p-3 shadow-lg">
 				<DatePickerCalendar v-slot="{ weekDays, grid }">
 					<DatePickerHeader class="flex items-center justify-between">
 						<DatePickerPrev class="rounded-sm p-1 hover:bg-surface-gray-2" aria-label="Previous month"><Icon name="chevronLeft" :size="14" /></DatePickerPrev>
