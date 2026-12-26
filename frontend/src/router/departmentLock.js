@@ -44,16 +44,27 @@ export function getLockedDepartment(boot) {
 
 export const lockedDepartment = getLockedDepartment(globalThis.window?.frappe?.boot)
 
+const SALES_SEGMENT_ALIASES = {
+	packing_slips: "packing-slips",
+	return_goods: "return-goods",
+}
+
 function getSegments(target) {
-	return String((typeof target === "string" ? target : target?.path) || "").toLowerCase().split(/[?#]/)[0].split("/").filter(Boolean)
+	const segments = String((typeof target === "string" ? target : target?.path) || "").toLowerCase().split(/[?#]/)[0].split("/").filter(Boolean)
+	if (segments[0] === "sales" && segments[1] && SALES_SEGMENT_ALIASES[segments[1]]) {
+		segments[1] = SALES_SEGMENT_ALIASES[segments[1]]
+	}
+	return segments
 }
 
 /** Whether a navigation page at `path` (string or route location) is hidden by the layout: another department, or a section no listed workspace owns. Document pages stay open so cross-department links work. */
 export function isOutsideLayout(path, department = lockedDepartment, isDocument = false) {
 	if (!department || isDocument) return false
-	const [first, segment] = getSegments(path)
+	const segments = getSegments(path)
+	const [first, segment] = segments
+	if (first === "sales" && segment === "access-denied") return false
 	if (!departments.some((item) => item.path === `/${first}`)) return false
-	if (department.paths) return isOutsideWorkspace(getSegments(path), department.paths)
+	if (department.paths) return isOutsideWorkspace(segments, department.paths)
 	if (!segment) return `/${first}` !== department.path
 	const paths = getWorkspacePaths(department)
 	return !department.workspaces.some((key) => paths[key]?.includes(`/${first}/${segment}`))

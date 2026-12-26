@@ -34,20 +34,36 @@
 			<section v-for="(section, index) in shownSections" :key="index" class="workspace-launcher__section" :aria-label="section.label || undefined">
 				<h2 v-if="section.label" class="workspace-launcher__section-title">{{ section.label }}</h2>
 				<div class="workspace-launcher__grid">
-					<RouterLink
-						v-for="item in section.items"
-						:key="item.key"
-						class="workspace-launcher__card erp-card"
-						:to="item.to"
-					>
-						<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
-						<span class="workspace-launcher__body">
-							<strong>{{ item.label }}</strong>
-							<small>{{ item.description }}</small>
-							<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
-						</span>
-						<i class="pi pi-arrow-right workspace-launcher__arrow" aria-hidden="true" />
-					</RouterLink>
+					<template v-for="item in section.items" :key="item.key">
+						<a
+							v-if="item.external && item.href"
+							class="workspace-launcher__card erp-card"
+							:href="item.href"
+							target="_blank"
+							rel="noopener"
+						>
+							<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
+							<span class="workspace-launcher__body">
+								<strong>{{ item.label }}</strong>
+								<small>{{ item.description }}</small>
+								<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
+							</span>
+							<i class="pi pi-external-link workspace-launcher__arrow" aria-hidden="true" />
+						</a>
+						<RouterLink
+							v-else
+							class="workspace-launcher__card erp-card"
+							:to="item.to"
+						>
+							<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
+							<span class="workspace-launcher__body">
+								<strong>{{ item.label }}</strong>
+								<small>{{ item.description }}</small>
+								<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
+							</span>
+							<i class="pi pi-arrow-right workspace-launcher__arrow" aria-hidden="true" />
+						</RouterLink>
+					</template>
 				</div>
 			</section>
 		</template>

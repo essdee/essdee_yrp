@@ -16,17 +16,28 @@
 			<div class="collapsible-nav__list">
 				<template v-for="group in groups" :key="group.label">
 					<p v-if="group.label" class="collapsible-nav__group">{{ group.label }}</p>
-					<RouterLink
-						v-for="item in group.reports"
-						:key="item.key"
-						:ref="element => setItemElement(item.key, element)"
-						:to="item.to"
-						:replace="replace"
-						class="collapsible-nav__item"
-						:class="{ 'is-selected': item.key === selectedKey, 'is-highlighted': item.key === highlighted && item.key !== selectedKey }"
-						:aria-current="item.key === selectedKey ? 'page' : undefined"
-						:title="item.label"
-					><i :class="item.icon || 'pi pi-table'" aria-hidden="true" /><span>{{ item.label }}</span></RouterLink>
+					<template v-for="item in group.reports" :key="item.key">
+						<a
+							v-if="item.external && item.href"
+							:ref="element => setItemElement(item.key, element)"
+							:href="item.href"
+							target="_blank"
+							rel="noopener"
+							class="collapsible-nav__item"
+							:class="{ 'is-highlighted': item.key === highlighted }"
+							:title="item.label"
+						><i :class="item.icon || 'pi pi-external-link'" aria-hidden="true" /><span>{{ item.label }}</span></a>
+						<RouterLink
+							v-else
+							:ref="element => setItemElement(item.key, element)"
+							:to="item.to"
+							:replace="replace"
+							class="collapsible-nav__item"
+							:class="{ 'is-selected': item.key === selectedKey, 'is-highlighted': item.key === highlighted && item.key !== selectedKey }"
+							:aria-current="item.key === selectedKey ? 'page' : undefined"
+							:title="item.label"
+						><i :class="item.icon || 'pi pi-table'" aria-hidden="true" /><span>{{ item.label }}</span></RouterLink>
+					</template>
 				</template>
 				<p v-if="!groups.length" class="collapsible-nav__empty">No match for “{{ search }}”.</p>
 			</div>
@@ -91,7 +102,8 @@ function onSearchKeydown(event) {
 		event.preventDefault()
 		const key = visibleKeys.value.includes(highlighted.value) ? highlighted.value : visibleKeys.value[0]
 		const item = props.items.find(entry => entry.key === key)
-		if (item) router[props.replace ? "replace" : "push"](item.to)
+		if (item?.external && item.href) globalThis.window?.open?.(item.href, "_blank", "noopener")
+		else if (item) router[props.replace ? "replace" : "push"](item.to)
 	} else if (event.key === "Escape" && search.value) {
 		event.preventDefault()
 		search.value = ""

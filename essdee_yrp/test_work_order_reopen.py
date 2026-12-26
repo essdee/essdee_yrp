@@ -282,3 +282,109 @@ class TestWorkOrderReopen(IntegrationTestCase):
 			filters={"source_doctype": "YRP Work Order", "source_name": work_order, "docstatus": 1},
 			pluck="name",
 		)
+
+	def _bucket_sles(self, bucket):
+		return frappe.get_all(
+			"YRP Stock Ledger Entry",
+			filters={
+				"item": bucket["item"],
+				"warehouse": bucket["warehouse"],
+				"is_cancelled": 0,
+				**bucket["dimensions"],
+			},
+			fields=[
+				"name",
+				"voucher_type",
+				"voucher_no",
+				"posting_datetime",
+				"qty",
+				"qty_after_transaction",
+				"valuation_rate",
+				"stock_value",
+				"stock_value_difference",
+				"stock_queue",
+			],
+			order_by="posting_datetime asc, creation asc, name asc",
+		)
+
+	def _assert_bucket_queue_matches_ledger(self, sles):
+		import json
+
+		for sle in sles:
+			queue = json.loads(sle.stock_queue or "[]")
+			q_qty = sum(flt(layer[0]) for layer in queue)
+			q_val = sum(flt(layer[0]) * flt(layer[1]) for layer in queue)
+			self.assertAlmostEqual(q_qty, flt(sle.qty_after_transaction), places=4)
+			self.assertAlmostEqual(q_val, flt(sle.stock_value), places=4)
+
+	def test_close_reopen_close_single_rate_keeps_consistent_stock_value(self):
+		work_order, bucket = self._closable_work_order()
+		row = work_order.deliverables[0]
+		stock_uom = get_conversion_factor(row.item_variant, row.uom).get("stock_uom") or row.uom
+		# Add a second 3 @ 7 layer so 6 units sit in the supplier bucket.
+		extra = frappe.new_doc("YRP Stock Entry")
+		extra.update({"purpose": "Material Receipt", "to_warehouse": bucket["warehouse"]})
+		extra.append(
+			"items", {"item": row.item_variant, "qty": 3, "uom": stock_uom, "rate": 7, **bucket["dimensions"]}
+		)
+		extra.insert(ignore_permissions=True)
+		extra.submit()
+		# Cap deliverable qty at 3 so each close writes off 3 units from the 6-unit bucket.
+		frappe.db.set_value("YRP Work Order Deliverables", row.name, "qty", 3)
+
+		# Close 1 -> Reopen -> Close 2 (with reopen receipt active)
+		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+			close_work_order(work_order.name, sd_close_reason="NA")
+			reopened = reopen_work_order(work_order.name)
+			close_work_order(work_order.name, sd_close_reason="NA")
+		sles = self._bucket_sles(bucket)
+		self._assert_bucket_queue_matches_ledger(sles)
+		self.assertAlmostEqual(flt(sles[-1].qty_after_transaction), 3.0, places=4)
+		self.assertAlmostEqual(flt(sles[-1].stock_value), 21.0, places=4)
+
+		# Now reopen, cancel the reopen receipt so the two active WO close SLEs sit consecutively
+		# in the same bucket at distinct timestamps, and close again to consume the remaining 3 @ 7.
+		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+			reopened2 = reopen_work_order(work_order.name)
+			frappe.get_doc("YRP Stock Entry", reopened2["stock_entry"]).cancel()
+			close_work_order(work_order.name, sd_close_reason="NA")
+
+		sles_after = self._bucket_sles(bucket)
+		self._assert_bucket_queue_matches_ledger(sles_after)
+		self.assertAlmostEqual(flt(sles_after[-1].qty_after_transaction), 0.0, places=4)
+		self.assertAlmostEqual(flt(sles_after[-1].stock_value), 0.0, places=4)
+		self.assertAlmostEqual(flt(sles_after[-1].stock_value_difference), -21.0, places=4)
+		self.assertTrue(reopened["stock_entry"])
+
+	def test_close_reopen_close_two_fifo_rates_keeps_consistent_stock_value(self):
+		work_order, bucket = self._closable_work_order()
+		row = work_order.deliverables[0]
+		stock_uom = get_conversion_factor(row.item_variant, row.uom).get("stock_uom") or row.uom
+		# Bucket already has 3 @ 7; add a second FIFO layer 3 @ 30 (total 6, value 21 + 90 = 111).
+		extra = frappe.new_doc("YRP Stock Entry")
+		extra.update({"purpose": "Material Receipt", "to_warehouse": bucket["warehouse"]})
+		extra.append(
+			"items", {"item": row.item_variant, "qty": 3, "uom": stock_uom, "rate": 30, **bucket["dimensions"]}
+		)
+		extra.insert(ignore_permissions=True)
+		extra.submit()
+		frappe.db.set_value("YRP Work Order Deliverables", row.name, "qty", 3)
+
+		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+			# Close 1 consumes first FIFO layer: 3 @ 7 (-21), leaving 3 @ 30 (90).
+			close_work_order(work_order.name, sd_close_reason="NA")
+			# Reopen and cancel its receipt so the next close consumes directly after Close 1's WO SLE.
+			reopened = reopen_work_order(work_order.name)
+			frappe.get_doc("YRP Stock Entry", reopened["stock_entry"]).cancel()
+			# Close 2 must consume the remaining FIFO layer 3 @ 30 (-90), NOT rewind to 3 @ 7 (-21)!
+			close_work_order(work_order.name, sd_close_reason="NA")
+
+		sles = self._bucket_sles(bucket)
+		self._assert_bucket_queue_matches_ledger(sles)
+		wo_sles = [s for s in sles if s.voucher_type == "YRP Work Order" and s.voucher_no == work_order.name]
+		self.assertEqual(len(wo_sles), 2)
+		self.assertAlmostEqual(flt(wo_sles[0].stock_value_difference), -21.0, places=4)
+		self.assertAlmostEqual(flt(wo_sles[0].stock_value), 90.0, places=4)
+		self.assertAlmostEqual(flt(wo_sles[1].stock_value_difference), -90.0, places=4)
+		self.assertAlmostEqual(flt(wo_sles[1].stock_value), 0.0, places=4)
+		self.assertAlmostEqual(flt(wo_sles[1].qty_after_transaction), 0.0, places=4)

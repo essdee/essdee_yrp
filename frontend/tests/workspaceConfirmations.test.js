@@ -1,9 +1,30 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { readFileSync } from "node:fs"
-import { computed, ref } from "vue"
+import { computed, reactive, ref } from "vue"
 
 const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8")
+function constDeclaration(source, name, optional = false) {
+	const start = source.search(new RegExp(`^const ${name} =`, "m"))
+	if (start < 0) {
+		assert.ok(optional, name)
+		return ""
+	}
+	let depth = 0, quote = ""
+	for (let index = start; index < source.length; index++) {
+		const ch = source[index]
+		if (quote) {
+			if (ch === "\\") index++
+			else if (ch === quote) quote = ""
+			continue
+		}
+		if (ch === "'" || ch === '"' || ch === "`") quote = ch
+		else if (ch === "(" || ch === "{" || ch === "[") depth++
+		else if (ch === ")" || ch === "}" || ch === "]") depth--
+		else if (ch === "\n" && depth === 0) return source.slice(start, index)
+	}
+	return source.slice(start)
+}
 function declaration(source, name) {
 	const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, "m"))
 	assert.ok(start >= 0, name)
@@ -14,10 +35,15 @@ function declaration(source, name) {
 function workspace(path, isWorkOrder) {
 	const source = read(path), calls = []
 	const script = source.split("<script setup>")[1].split("</script>")[0]
-	const declarations = script.split("\n").filter(line => /^const (lifecycleConfirm(Title|Label|Message)|completionCancellationMessage) =/.test(line)).join("\n")
+	const declarations = [
+		["lifecycleConfirmTitle", false],
+		["lifecycleConfirmLabel", false],
+		["completionCancellationMessage", true],
+		["lifecycleConfirmMessage", false],
+	].map(([name, optional]) => constDeclaration(script, name, optional)).filter(Boolean).join("\n")
 	const functions = ["runWorkspaceAction", "requestLifecycleAction", "confirmLifecycleAction"].map(name => declaration(script, name)).join("\n")
-	const api = new Function("computed", "ref", "calls", `
-		const workspace = ref({ record: { name: "WO-1" } }), currentName = ref("DC-1")
+	const api = new Function("computed", "reactive", "ref", "calls", `
+		const workspace = ref({ record: { name: "WO-1" } }), currentName = ref("DC-1"), form = reactive({})
 		const pendingLifecycleCommand = ref(""), lifecycleConfirmVisible = ref(false)
 		const runLifecycleAction = async command => calls.push(command)
 		const runCommand = async command => calls.push(command)
@@ -25,7 +51,7 @@ function workspace(path, isWorkOrder) {
 		const editWorkOrder = () => {}, openAction = () => {}
 		${declarations}\n${functions}
 		return { runWorkspaceAction, confirmLifecycleAction, lifecycleConfirmVisible, lifecycleConfirmTitle, lifecycleConfirmLabel, lifecycleConfirmMessage, requestLifecycleAction }
-	`)(computed, ref, calls)
+	`)(computed, reactive, ref, calls)
 	if (isWorkOrder) {
 		const submitAction = source.split("\n").find(line => line.includes('add("submit",'))
 		new Function("add", "requestLifecycleAction", submitAction)((_key, _label, _icon, command) => command(), api.requestLifecycleAction)

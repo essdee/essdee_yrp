@@ -17,6 +17,7 @@ from essdee_yrp.fabric_requirement import (
 	get_cloth_combination,
 	get_fabric_type,
 	get_stitching_combination,
+	get_unlisted_grid_accessories,
 	get_unmapped_accessories,
 )
 from essdee_yrp.ipd_validations import validate_accessory_fields
@@ -508,6 +509,67 @@ class TestFabricRequirement(IntegrationTestCase):
 			validate_accessory_fields(ipd)
 		ipd.accessory_clothtype_json = json.dumps({"FOLDING FABRIC": None})
 		validate_accessory_fields(ipd)
+
+	def test_unlisted_grid_accessories_lists_names_missing_from_accessory_clothtype(self):
+		ipd = _orphaned_accessory_ipd()
+		self.assertEqual(
+			get_unlisted_grid_accessories(ipd, "cloth_accessory_json", "Accessory"),
+			["NECK SERI FOLDING "],
+		)
+		self.assertEqual(
+			get_unlisted_grid_accessories(ipd, "stiching_accessory_json", "accessory"),
+			["NECK SERI FOLDING "],
+		)
+		ipd.accessory_clothtype_json = json.dumps({"NECK SERI FOLDING ": None})
+		self.assertEqual(get_unlisted_grid_accessories(ipd, "cloth_accessory_json", "Accessory"), [])
+		self.assertEqual(get_unlisted_grid_accessories(ipd, "stiching_accessory_json", "accessory"), [])
+
+	def test_empty_accessory_clothtype_with_consumption_raises(self):
+		# BLFM3056 S-1: accessory_clothtype_json became {} while cloth_accessory_json still
+		# held rows, so calculate_accessory silently produced 0 rows instead of throwing.
+		ipd = _orphaned_accessory_ipd()
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			get_cloth_combination(ipd)
+
+	def test_ipd_save_rejects_unlisted_grid_accessories_even_without_attributes(self):
+		ipd = _orphaned_accessory_ipd()
+		ipd.accessory_attributes = []
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			validate_accessory_fields(ipd)
+		# Also reject when only stiching_accessory_json has orphaned rows.
+		ipd.cloth_accessory_json = "{}"
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			validate_accessory_fields(ipd)
+		# Clearing both grids allows save.
+		ipd.stiching_accessory_json = "{}"
+		validate_accessory_fields(ipd)
+
+
+def _orphaned_accessory_ipd():
+	ipd = _aishwarya_garment_ipd()
+	ipd.name = "BLFM3056 S-1"
+	ipd.accessory_clothtype_json = json.dumps({})
+	ipd.cloth_accessory_json = json.dumps(
+		{
+			"attributes": ["Colour", "Accessory", "Dia", "Weight"],
+			"items": [
+				{"Colour": "Black", "Accessory": "NECK SERI FOLDING ", "Dia": "28 Dia", "Weight": 0.005}
+			],
+		}
+	)
+	ipd.stiching_accessory_json = json.dumps(
+		{
+			"items": [
+				{
+					"accessory": "NECK SERI FOLDING ",
+					"major_colour": "Black",
+					"accessory_colour": "Black",
+					"cloth_type": "MAIN FABRIC",
+				}
+			]
+		}
+	)
+	return ipd
 
 
 def _renamed_accessory_ipd():

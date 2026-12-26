@@ -16,7 +16,7 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 	get_colour_attribute,
 	get_dia_attribute,
 )
-from essdee_yrp.fabric_requirement import get_unmapped_accessories
+from essdee_yrp.fabric_requirement import get_unlisted_grid_accessories, get_unmapped_accessories
 from essdee_yrp.ipd_approved_edits import get_approved_edit_changes
 
 
@@ -1226,21 +1226,28 @@ def validate_cutting_fields(doc):
 
 
 def validate_accessory_fields(doc):
-	if len(doc.get("accessory_attributes") or []) == 0:
-		return
-	if not update_if_string_instance(doc.cloth_accessory_json):
-		return
-	if not update_if_string_instance(doc.stiching_accessory_json):
-		frappe.throw("Enter the Details for Stitching Accessory Combination")
+	if len(doc.get("accessory_attributes") or []) > 0 and update_if_string_instance(doc.cloth_accessory_json):
+		if not update_if_string_instance(doc.stiching_accessory_json):
+			frappe.throw("Enter the Details for Stitching Accessory Combination")
+		for fieldname, key, label in (
+			("cloth_accessory_json", "Accessory", _("Accessory consumption")),
+			("stiching_accessory_json", "accessory", _("Accessory colour and cloth")),
+		):
+			if unmapped := get_unmapped_accessories(doc, fieldname, key):
+				frappe.throw(
+					_("Accessory {0} has no row in {1}. Refresh that grid and fill it.").format(
+						", ".join(unmapped), label
+					)
+				)
 	for fieldname, key, label in (
 		("cloth_accessory_json", "Accessory", _("Accessory consumption")),
 		("stiching_accessory_json", "accessory", _("Accessory colour and cloth")),
 	):
-		if unmapped := get_unmapped_accessories(doc, fieldname, key):
+		if unlisted := get_unlisted_grid_accessories(doc, fieldname, key):
 			frappe.throw(
-				_("Accessory {0} has no row in {1}. Refresh that grid and fill it.").format(
-					", ".join(unmapped), label
-				)
+				_(
+					"Accessory {0} in {1} is missing from Accessory names. Re-add it in Accessory names or clear {1}."
+				).format(", ".join(unlisted), label)
 			)
 
 

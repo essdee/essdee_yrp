@@ -1,5 +1,6 @@
 import Aura from "@primeuix/themes/aura"
 import { definePreset } from "@primeuix/themes"
+import { createPinia } from "pinia"
 import { createApp } from "vue"
 import ConfirmationService from "primevue/confirmationservice"
 import PrimeVue from "primevue/config"
@@ -224,6 +225,7 @@ createApp(App)
 			},
 		},
 	})
+	.use(createPinia())
 	.use(ToastService)
 	.use(ConfirmationService)
 	.use(router)

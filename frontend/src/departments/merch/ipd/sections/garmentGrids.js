@@ -224,6 +224,37 @@ export function stitchingAccessoryFromModel(value, model) {
 	}
 }
 
+export function removeAccessoryChanges(draft = {}, name) {
+	const next = Object.fromEntries(Object.entries(draft?.accessory_clothtype_json || {}).filter(([key]) => key !== name))
+	const changes = { accessory_clothtype_json: next }
+	if (!Object.keys(next).length) {
+		if ((draft?.cloth_accessory_json?.items || []).length) changes.cloth_accessory_json = {}
+		if ((draft?.stiching_accessory_json?.items || []).length) changes.stiching_accessory_json = {}
+	}
+	return changes
+}
+
+function missingAccessoryNames(grid, key, named) {
+	const seen = new Set()
+	const missing = []
+	for (const row of grid?.items || []) {
+		const name = row?.[key]
+		if (name && !named.has(name) && !seen.has(name)) {
+			seen.add(name)
+			missing.push(name)
+		}
+	}
+	return missing
+}
+
+export function unlistedGridAccessories(draft = {}) {
+	const named = new Set(Object.keys(draft?.accessory_clothtype_json || {}))
+	return {
+		consumption: missingAccessoryNames(draft?.cloth_accessory_json, "Accessory", named),
+		stitching: missingAccessoryNames(draft?.stiching_accessory_json, "accessory", named),
+	}
+}
+
 function missingRowErrors(grid, row, serverErrors, isMissing) {
 	const errors = {}
 	for (const column of grid.columns.filter((column) => !column.readonly)) {

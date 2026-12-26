@@ -305,6 +305,21 @@ class TestDeskClientRules(IntegrationTestCase):
 		}
 		self.assertIn("panel_weights", rules)
 
+	def test_clearing_accessory_names_with_populated_grids_is_blocked(self):
+		values = editor_values(SET_ITEM)
+		names = list((values.get("accessory_clothtype_json") or {}).keys())
+		self.assertTrue(names, f"{SET_ITEM} fixture must have at least one accessory")
+		result = workspace.check_ipd(SET_ITEM, {"accessory_clothtype_json": {}})
+		accessory_problems = [
+			row for row in result["problems"] if row["rule"] == "validate_accessory_fields"
+		]
+		self.assertTrue(accessory_problems)
+		self.assertIn(names[0], accessory_problems[0]["message"])
+		modified = str(frappe.db.get_value(DOCTYPE, SET_ITEM, "modified"))
+		with rolled_back("orphan_accessory_save"):
+			with self.assertRaisesRegex(frappe.ValidationError, names[0]):
+				workspace.save_ipd({"accessory_clothtype_json": {}}, SET_ITEM, modified)
+
 
 class TestProcessStage(IntegrationTestCase):
 	"""Process rows edit one stage; it is written to both in_stage and out_stage."""

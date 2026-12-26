@@ -568,6 +568,15 @@ frappe.ui.form.on("YRP Item Production Detail", {
 			"select_attributes_html", "select_cloth_accessory_html", "bundle_group_html",
 			"panel_wise_consumption_matrix_html", "colour_yarn_recipe_editor"
 		])
+		// Reset mounted widget refs before async refresh work so a previous IPD's
+		// widget (or an empty {} default) can never be serialised onto this doc.
+		frm.accessory_clothtype = null
+		frm.cloth_accessories = null
+		frm.stiching_accessory = null
+		frm.cutting_item = null
+		frm.cloth_item = null
+		frm.panel_wise_consumption_matrix = null
+		frm.panel_wise_cloth_mapping = null
 		if(frappe.yrp.attribute_value(frm.doc.stiching_in_stage) && frm.doc.dependent_attribute){
 			frm.cutting_attrs = await get_stich_in_attributes(frm.doc.dependent_attribute_mapping,frappe.yrp.attribute_value(frm.doc.stiching_in_stage), frm.doc.item)
 			if(frm.doc.is_set_item){
@@ -812,9 +821,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 	async make_clothtype_accessory_combination(frm){
 		$(frm.fields_dict['accessory_clothtype_combination_html'].wrapper).html("");
 		frm.accessory_clothtype = new frappe.production.ui.AccessoryItems(frm.fields_dict['accessory_clothtype_combination_html'].wrapper);
-		if(frm.doc.accessory_clothtype_json) {
-			await frm.accessory_clothtype.load_data(frm.doc.accessory_clothtype_json);
-		}
+		await frm.accessory_clothtype.load_data(parse_json_value(frm.doc.accessory_clothtype_json, {}));
 	},
 	emblishment_details(frm){
 		$(frm.fields_dict['emblishment_details_html'].wrapper).html("");

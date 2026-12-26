@@ -7,7 +7,7 @@
 			:items="visibleItems"
 			:reports="salesReportTabs(capabilities)"
 			:loading="loading"
-			:skeleton-count="2"
+			:skeleton-count="4"
 			empty-text="No permitted Sales workspaces"
 		/>
 	</div>
@@ -25,14 +25,37 @@ import { SALES_WORKSPACES } from "../launcherCards.js"
 const loading = ref(true)
 const error = ref("")
 const capabilities = ref({ sections: {} })
+const permittedPortalCards = ref(new Set())
 
-const visibleItems = computed(() => SALES_WORKSPACES.filter((item) => capabilities.value.sections?.[item.key]?.can_read))
+const partnerInstalled = () => Boolean(globalThis.window?.frappe?.boot?.partner_installed)
+
+const visibleItems = computed(() =>
+	SALES_WORKSPACES.filter((item) => {
+		if (item.partner) return partnerInstalled() && permittedPortalCards.value.has(item.key)
+		return Boolean(capabilities.value.sections?.[item.key]?.can_read)
+	}),
+)
+
+async function loadPartnerCards() {
+	if (!partnerInstalled()) return new Set()
+	try {
+		const { getPermittedPortalCardKeys } = await import("./portalGuard.js")
+		return await getPermittedPortalCardKeys()
+	} catch {
+		return new Set()
+	}
+}
 
 async function load() {
 	loading.value = true
 	error.value = ""
 	try {
-		capabilities.value = await getSalesCapabilities() || { sections: {} }
+		const [salesCaps, portalKeys] = await Promise.all([
+			getSalesCapabilities().then((value) => value || { sections: {} }),
+			loadPartnerCards(),
+		])
+		capabilities.value = salesCaps
+		permittedPortalCards.value = portalKeys
 	} catch (reason) {
 		error.value = reason?.message || "Unable to load the Sales workspace."
 	} finally {

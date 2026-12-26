@@ -1,6 +1,7 @@
 import { h } from "vue"
 
 import { getDepartmentWorkspace } from "./workspace/departmentWorkspaces.js"
+import { SALES_PORTAL_SECTIONS } from "./sales/salesPortalViews.js"
 
 /** Saved Layout Builder landing for department `key`, bound to it so the module sidebar renders the same cards on its section pages. */
 const configuredLanding = (key) => import("./workspace/ConfiguredWorkspace.vue").then((module) => ({ name: "ConfiguredDepartmentWorkspace", render: () => h(module.default, { departmentKey: key }) }))
@@ -116,7 +117,7 @@ export const departments = [
 		label: "Sales",
 		shortLabel: "SA",
 		path: "/sales",
-		sections: { production_orders: "production-orders", item_prices: "item-prices", reports: "reports" },
+		sections: { production_orders: "production-orders", item_prices: "item-prices", reports: "reports", ...SALES_PORTAL_SECTIONS },
 		component: landing("sales", () => import("./Sales.vue")),
 	},
 	{

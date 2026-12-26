@@ -1,0 +1,746 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { createPinia, setActivePinia } from "pinia"
+import PrimeVue from "primevue/config"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createApp, defineComponent, h, nextTick, onBeforeUnmount, onMounted } from "vue"
+import { createMemoryHistory, createRouter, RouterView, useRouter } from "vue-router"
+
+import { call } from "@/api/client"
+import { startWebSessionManager } from "@/auth/session-manager"
+import { CREDIT_NOTE_ACTION } from "@/config/lists/return-goods"
+import { ppoReport } from "@/config/reports/stock"
+import { stockWorkspace } from "@/config/workspaces/stock"
+import { canAccess } from "@/permissions"
+import { getFusionPath } from "@/router/fusion-paths"
+import { routes as partnerRoutes } from "@/router/routes"
+import {
+	createPortalRouterProxy,
+	fromSalesRouteName,
+	resolvePortalLocation,
+	toSalesRouteName,
+} from "@/router/sales-route-names"
+import { useBootStore } from "@/stores/boot"
+import { useSessionStore } from "@/stores/session"
+import { PORTAL_CONTAINER_ID, portalTarget } from "@/utils/portal-target"
+import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from "./portalBoot.js"
+import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
+import SalesPortalShell from "./SalesPortalShell.vue"
+import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
+import { SALES_PORTAL_CARDS } from "./salesPortalViews.js"
+import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
+import CollapsibleNavList from "../../components/navigation/CollapsibleNavList.vue"
+
+function flattenNames(routeList, out = new Map()) {
+	for (const route of routeList) {
+		if (route.name) out.set(route.name, route)
+		if (Array.isArray(route.children)) flattenNames(route.children, out)
+	}
+	return out
+}
+
+function makeBootPayload(overrides = {}) {
+	return {
+		site_name: "newfeat.site",
+		user: "sales@example.com",
+		full_name: "Sales User",
+		is_guest: false,
+		developer_mode: false,
+		csrf_token: "boot-csrf-123",
+		branding: { app_name: "Essdee", app_logo: "", banner_image: "", splash_image: "", favicon: "" },
+		permissions: {
+			"YRP Sales Order": { read: true, create: true, write: true },
+			"YRP Delivery Note": { read: true },
+			"SD YRP Fabric Bill": { read: true },
+		},
+		reports: [],
+		is_internal: true,
+		default_stock_warehouse: "Main Warehouse",
+		policy: [
+			"pages.orders",
+			"navigation.orders",
+			"components.orderTabs.operations",
+			"pages.orderProcess",
+			"pages.packingSlips",
+		],
+		landing: "/orders",
+		roles: ["Sales User"],
+		print_css: "",
+		socket: null,
+		link_title_doctypes: [],
+		has_news_letters: false,
+		can_open_relay: false,
+		...overrides,
+	}
+}
+
+describe("Sales portal wiring inside /web", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		resetPartnerBootForTests()
+		window.csrf_token = "initial-web-csrf"
+		window.frappe = { csrf_token: "initial-web-csrf", boot: { partner_installed: true } }
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+		document.body.innerHTML = ""
+	})
+
+	it("registers every partner route under /sales with sales- prefix (dropping only login/home/not-found)", () => {
+		const partnerMap = flattenNames(partnerRoutes)
+		const salesMap = flattenNames(SALES_PORTAL_ROUTES)
+		const dropped = new Set(["login", "home", "not-found"])
+
+		for (const [name, route] of partnerMap.entries()) {
+			if (dropped.has(name)) continue
+			const prefixed = toSalesRouteName(name)
+			const registered = salesMap.get(prefixed)
+			expect(registered, `missing route ${prefixed} for partner route ${name}`).toBeDefined()
+			expect(registered.path).toBe(route.path)
+		}
+	})
+
+	it("bijectively prefixes and unprefixes route names, including names already starting with sales-", () => {
+		for (const name of ["orders", "accounts", "order-process", "sales-representative", "sales-partner-new", "sales-person-edit", "fabric-bills", "audit"]) {
+			const prefixed = toSalesRouteName(name)
+			expect(prefixed).toBe(`sales-${name}`)
+			expect(fromSalesRouteName(prefixed)).toBe(name)
+			expect(fromSalesRouteName(name)).toBe(name)
+		}
+		expect(toSalesRouteName("home")).toBe("sales")
+		expect(fromSalesRouteName("sales")).toBe("home")
+	})
+
+	it("resolves root-relative partner paths and route names inside /sales", () => {
+		expect(resolvePortalLocation("/accounts")).toBe("/sales/accounts")
+		expect(resolvePortalLocation("/orders?tab=pending")).toBe("/sales/orders?tab=pending")
+		expect(resolvePortalLocation("/")).toBe("/sales")
+		expect(resolvePortalLocation("/sales/orders")).toBe("/sales/orders")
+		expect(resolvePortalLocation({ name: "accounts", query: { tab: "collection" } })).toEqual({ name: "sales-accounts", query: { tab: "collection" } })
+		expect(resolvePortalLocation({ name: "order-process" })).toEqual({ name: "sales-order-process" })
+		expect(resolvePortalLocation({ name: "home" })).toEqual({ name: "sales" })
+		expect(resolvePortalLocation({ path: "/stock/entries/SE-1" })).toEqual({ path: "/sales/stock/entries/SE-1" })
+	})
+
+	it("maps /sales routes back to Fusion paths for News Letters", () => {
+		expect(getFusionPath({ name: "sales-orders", path: "/sales/orders", params: {}, query: {} })).toBe("/orders")
+		expect(getFusionPath({ name: "sales-order-new", path: "/sales/orders/new", params: {}, query: {} })).toBe("/orders/new-order")
+		expect(getFusionPath({ name: "sales-order-edit", path: "/sales/orders/SO-1/edit", params: { name: "SO-1" }, query: {} })).toBe("/orderedit/SO-1")
+		expect(getFusionPath({ name: "sales-packing-slips-detail", path: "/sales/packing-slips/PS-1", params: { name: "PS-1" }, query: {} })).toBe("/packing-slips")
+	})
+
+	it("hides partner cards and never calls get_boot when essdee_yrp_partner is not installed", async () => {
+		window.frappe.boot.partner_installed = false
+		const fetchSpy = vi.spyOn(globalThis, "fetch")
+
+		expect(isPartnerInstalled()).toBe(false)
+		expect(await ensurePartnerBoot()).toBeNull()
+		expect([...(await getPermittedPortalCardKeys())]).toEqual([])
+		expect(fetchSpy).not.toHaveBeenCalled()
+
+		const result = await guardSalesPortalRoute({ path: "/sales/orders", meta: { salesPortal: true }, matched: [] })
+		expect(result).toEqual({ path: "/sales", replace: true })
+	})
+
+	it("lazily fetches partner boot once, shares CSRF token with window.csrf_token, and filters cards by partner policy", async () => {
+		const payload = makeBootPayload()
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		const [b1, b2] = await Promise.all([ensurePartnerBoot(), ensurePartnerBoot()])
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+		expect(fetchSpy.mock.calls[0][0]).toBe("/api/method/essdee_yrp_partner.api.boot.get_boot")
+		expect(b1).toBe(b2)
+		expect(useBootStore().csrfToken).toBe("boot-csrf-123")
+		expect(window.csrf_token).toBe("boot-csrf-123")
+		expect(window.frappe.csrf_token).toBe("boot-csrf-123")
+		expect(useSessionStore().isLoggedIn).toBe(true)
+
+		const keys = await getPermittedPortalCardKeys()
+		expect(keys.has("orders")).toBe(true)
+		expect(keys.has("order_process")).toBe(true)
+		expect(keys.has("packing_slips")).toBe(true)
+		expect(keys.has("fabric_bills")).toBe(false)
+		expect(keys.has("distributor_stock")).toBe(false)
+		expect(keys.has("whatsapp_dashboard")).toBe(false)
+	})
+
+	it("redirects session expiry to /login?redirect-to=<current url>", async () => {
+		const assigned = []
+		startWebSessionManager((url) => assigned.push(url))
+		useSessionStore().signIn({ user: "sales@example.com", csrf_token: "tok" })
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: false,
+			status: 401,
+			headers: new Headers(),
+			json: async () => ({ exc_type: "SessionExpired" }),
+		})
+
+		await expect(call("essdee_yrp_partner.api.orders.get_pending_orders")).rejects.toMatchObject({ isSessionExpired: true })
+		expect(assigned).toHaveLength(1)
+		expect(assigned[0]).toMatch(/^\/login\?redirect-to=/)
+	})
+
+	it("renames the partner PPO Report label to PPO Projection", () => {
+		const tab = stockWorkspace.tabs.find((t) => t.key === "ppo-report")
+		expect(tab.label).toBe("PPO Projection")
+		expect(ppoReport.label).toBe("PPO Projection")
+		expect(ppoReport.filterTitle).toBe("PPO Projection Filters")
+	})
+
+	it("scopes Tailwind v4 without global preflight and maps colour tokens to --erp-* in light and dark", () => {
+		const css = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+		expect(css).not.toContain('@import "tailwindcss";')
+		expect(css).not.toContain('@import "tailwindcss/preflight.css"')
+		expect(css).toContain('@import "tailwindcss/theme.css" layer(theme);')
+		expect(css).toContain('@import "tailwindcss/utilities.css" layer(utilities) source("../");')
+		expect(css).not.toMatch(/^:root\s*\{/m)
+		expect(css).toContain(".sales-portal {")
+		expect(css).toContain("--canvas: var(--erp-canvas);")
+		expect(css).toContain("--accent: var(--erp-accent);")
+		expect(css).toContain("--surface-cards: var(--erp-surface);")
+		expect(css).toContain(":root.erp-dark .sales-portal")
+		expect(css).toContain(':root[data-theme="dark"] .sales-portal')
+		// Pseudo-elements are invalid inside :where() and get stripped by LightningCSS.
+		expect(css).not.toMatch(/:where\([^)]*::(?:before|after)/)
+		expect(css).toContain(".sales-portal *,\n\t.sales-portal *::before,\n\t.sales-portal *::after")
+	})
+
+	it("provides a portal router proxy and scoped pop-up container inside SalesPortalShell", async () => {
+		const payload = makeBootPayload()
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		let childRouter = null
+		const Probe = defineComponent({
+			setup() {
+				childRouter = useRouter()
+				return () => h("div", { "data-probe": "ok" }, "ok")
+			},
+		})
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: { render: () => h("div", "launcher") } },
+				{ path: "/accounts", name: "accounts", component: { render: () => h("div", "erp accounts") } },
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [
+						{ path: "orders", name: "sales-orders", component: Probe, meta: { salesPortal: true } },
+						{ path: "orders/new", name: "sales-order-new", component: Probe, meta: { salesPortal: true } },
+						{ path: "orders/:name/edit", name: "sales-order-edit", component: Probe, meta: { salesPortal: true } },
+						{ path: "order-process", name: "sales-order-process", component: Probe, meta: { salesPortal: true } },
+						{ path: "packing-slips", name: "sales-packing-slips", component: Probe, meta: { salesPortal: true } },
+						{ path: "accounts", name: "sales-accounts", component: Probe, meta: { salesPortal: true } },
+					],
+				},
+			],
+		})
+
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({ render: () => h(RouterView) })
+		app.use(createPinia())
+		app.use(PrimeVue)
+		app.use(router)
+		app.mount(host)
+
+		await vi.waitFor(() => expect(childRouter).not.toBeNull())
+		await nextTick()
+
+		// Scoped pop-up container is mounted in body with .sales-portal class
+		const popupEl = document.getElementById(PORTAL_CONTAINER_ID)
+		expect(popupEl).not.toBeNull()
+		expect(popupEl.classList.contains("sales-portal")).toBe(true)
+		expect(portalTarget.value).toBe(popupEl)
+
+		// Portal proxy routes bare partner names into /sales/* without breaking /web/accounts outside
+		expect(childRouter.resolve({ name: "order-new" }).path).toBe("/sales/orders/new")
+		expect(childRouter.resolve({ name: "order-edit", params: { name: "SO-1" } }).path).toBe("/sales/orders/SO-1/edit")
+		expect(childRouter.resolve({ name: "order-process" }).path).toBe("/sales/order-process")
+		expect(childRouter.resolve({ name: "packing-slips" }).path).toBe("/sales/packing-slips")
+		expect(childRouter.resolve({ name: "accounts" }).path).toBe("/sales/accounts")
+		expect(router.resolve({ name: "accounts" }).path).toBe("/accounts")
+
+		// Direct proxy check for Orders -> Process Order -> Packing Slips navigation
+		const proxy = createPortalRouterProxy(router)
+		await proxy.push({ name: "order-process" })
+		expect(router.currentRoute.value.path).toBe("/sales/order-process")
+		await proxy.replace({ name: "packing-slips" })
+		expect(router.currentRoute.value.path).toBe("/sales/packing-slips")
+
+		app.unmount()
+		expect(portalTarget.value).toBeUndefined()
+	})
+
+	it("matches partner guard allow/deny for EVERY partner route, redirect, and alias (including return_goods/credit_note/:name)", async () => {
+		const Dummy = { render: () => h("div") }
+		const stubComponents = (list) =>
+			list.map((route) => ({
+				...route,
+				...(route.component ? { component: Dummy } : {}),
+				...(Array.isArray(route.children) ? { children: stubComponents(route.children) } : {}),
+			}))
+
+		const partnerRouter = createRouter({ history: createMemoryHistory("/partner/"), routes: stubComponents(partnerRoutes) })
+		partnerRouter.beforeEach((to) => {
+			if (to.meta.public) return true
+			if (to.redirectedFrom && !canAccess(to.redirectedFrom)) return { name: "access-denied", replace: true }
+			if (!canAccess(to)) return { name: "access-denied", replace: true }
+			return true
+		})
+
+		const webRouter = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: Dummy },
+				...stubComponents(SALES_PORTAL_ROUTES),
+			],
+		})
+		webRouter.beforeEach(guardSalesPortalRoute)
+
+		const joinPath = (base, seg) => {
+			if (seg.startsWith("/")) return seg
+			const cleanBase = base.replace(/\/+$/, "")
+			const cleanSeg = seg.replace(/^\/+/, "")
+			return cleanSeg ? `${cleanBase}/${cleanSeg}` : cleanBase || "/"
+		}
+		const samplePath = (pattern) =>
+			pattern
+				.replace(/:name\b/g, "RG-2526-0003")
+				.replace(/:supplier\b/g, "SUP-1")
+				.replace(/:location\b/g, "LOC-1")
+				.replace(/:groupId\b/g, "1")
+				.replace(/:reportId\b/g, "1")
+
+		const concretePaths = []
+		const walk = (list, base = "") => {
+			for (const route of list) {
+				if (["login", "home", "not-found"].includes(route.name)) continue
+				const full = joinPath(base, route.path || "")
+				const aliases = route.alias ? (Array.isArray(route.alias) ? route.alias : [route.alias]) : []
+				const isShellRoot = route.path === "/" && Array.isArray(route.children)
+				if (!isShellRoot) {
+					concretePaths.push(samplePath(full))
+					for (const alias of aliases) {
+						concretePaths.push(samplePath(alias.startsWith("/") ? alias : joinPath(base, alias)))
+					}
+				}
+				if (Array.isArray(route.children)) walk(route.children, full)
+			}
+		}
+		walk(partnerRoutes)
+		expect(concretePaths.length).toBeGreaterThan(70)
+
+		const roleScenarios = [
+			{
+				label: "Sales User",
+				payload: makeBootPayload({
+					roles: ["Sales User"],
+					policy: [
+						"pages.orders",
+						"pages.orderProcess",
+						"pages.packingSlips",
+						"pages.returnGoods",
+						"routePolicies.orderCreate",
+						"routePolicies.orderEdit",
+						"routePolicies.orderDetail",
+						"routePolicies.returnGoodsCreate",
+						"routePolicies.returnGoodsEdit",
+						"routePolicies.returnGoodsDetail",
+					],
+					permissions: {
+						"YRP Sales Order": { read: true },
+						"YRP Delivery Note": { read: true },
+						"EYP Return Goods": { read: true, create: true, write: true },
+					},
+				}),
+			},
+			{
+				label: "Fabric User",
+				payload: makeBootPayload({
+					roles: ["Fabric User"],
+					policy: ["pages.fabricBills"],
+					permissions: { "SD YRP Fabric Bill": { read: true, create: true, write: true } },
+				}),
+			},
+			{
+				label: "Relay User",
+				payload: makeBootPayload({
+					roles: ["Relay Communication User"],
+					policy: [],
+					can_open_relay: true,
+					permissions: {},
+				}),
+			},
+			{
+				label: "System Manager",
+				payload: makeBootPayload({
+					roles: ["System Manager"],
+					policy: [
+						"pages.orders",
+						"pages.orderProcess",
+						"pages.packingSlips",
+						"pages.stock",
+						"pages.returnGoods",
+						"pages.accounts",
+						"pages.supplier",
+						"pages.agent",
+						"pages.salesRepresentative",
+						"pages.distributorStock",
+						"pages.masters",
+						"pages.scheme",
+						"pages.merchandiser",
+						"pages.audit",
+						"routePolicies.orderCreate",
+						"routePolicies.orderEdit",
+						"routePolicies.orderDetail",
+						"routePolicies.stockCreate",
+						"routePolicies.packingSlipEdit",
+						"routePolicies.packingSlipCarton",
+						"routePolicies.returnGoodsCreate",
+						"routePolicies.returnGoodsEdit",
+						"routePolicies.returnGoodsDetail",
+						"routePolicies.returnGoodsCreditNote",
+						"routePolicies.merchandiserCreate",
+						"routePolicies.merchandiserEdit",
+						"routePolicies.auditInventoryCreate",
+						"components.masterTabs.schemes",
+						"components.masterActions.createCustomer",
+						"components.masterActions.editCustomer",
+						"components.masterActions.createItem",
+						"components.masterActions.manageItem",
+						"components.masterActions.createSalesPartner",
+						"components.masterActions.editSalesPartner",
+						"components.agentTabs.commission",
+						"components.salesmanProductActions.create",
+						"components.salesPersonActions.create",
+						"components.salesPersonActions.manage",
+						"components.auditTabs.inventory",
+						"components.auditTabs.fixedAssets",
+						"components.fixedAssets.create",
+						"components.fixedAssets.verify",
+						"components.auditActions.settings",
+					],
+					permissions: {
+						"YRP Sales Order": { read: true },
+						"YRP Delivery Note": { read: true },
+						"EYP Return Goods": { read: true, create: true, write: true },
+						"Sales Invoice": { read: true },
+						"EYP Scheme": { read: true },
+						"EYP Cutting Ratio Calculation": { read: true, create: true, write: true },
+						"EYP Inventory Audit": { read: true, create: true },
+						"EYP Process Audit": { read: true, create: true },
+						"EYP Commission Statement": { read: true },
+						Customer: { read: true, create: true, write: true },
+						Item: { read: true, create: true, write: true },
+						"Sales Partner": { read: true, create: true, write: true },
+						"Sales Person": { read: true, create: true, write: true },
+					},
+				}),
+			},
+		]
+
+		for (const scenario of roleScenarios) {
+			resetPartnerBootForTests()
+			setActivePinia(createPinia())
+			vi.restoreAllMocks()
+			vi.spyOn(globalThis, "fetch").mockResolvedValue({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				json: async () => ({ message: scenario.payload }),
+			})
+			await ensurePartnerBoot()
+
+			for (const pPath of concretePaths) {
+				await partnerRouter.push("/access-denied")
+				await partnerRouter.push(pPath)
+				const pCurrent = partnerRouter.currentRoute.value
+
+				await webRouter.push("/sales/access-denied")
+				await webRouter.push(`/sales${pPath}`)
+				const wCurrent = webRouter.currentRoute.value
+
+				const partnerDenied = pCurrent.name === "access-denied"
+				const webDenied = wCurrent.name === "sales-access-denied"
+
+				expect(
+					webDenied,
+					`[${scenario.label}] allow/deny mismatch on ${pPath} (partner=${pCurrent.fullPath}, web=${wCurrent.fullPath})`,
+				).toBe(partnerDenied)
+
+				if (!partnerDenied && pPath !== "/access-denied") {
+					expect(
+						wCurrent.fullPath,
+						`[${scenario.label}] final destination mismatch on ${pPath}`,
+					).toBe(`/sales${pCurrent.fullPath}`)
+				}
+			}
+		}
+
+		// P3: return_goods/credit_note/:name redirect uses the partner CREDIT_NOTE_ACTION constant ("credit-note")
+		await webRouter.push("/sales/return_goods/credit_note/RG-2526-0003")
+		expect(webRouter.currentRoute.value.name).toBe("sales-return-goods-detail")
+		expect(webRouter.currentRoute.value.query.action).toBe(CREDIT_NOTE_ACTION)
+		expect(webRouter.currentRoute.value.query.action).toBe("credit-note")
+	})
+
+	it("fails closed (denies access) when a salesPortal route has no matching partner route meta", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["System Manager"] }) }),
+		})
+
+		const unknownRoute = {
+			name: "sales-nonexistent-portal-page",
+			path: "/sales/nonexistent-portal-page",
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-nonexistent-portal-page", path: "/sales/nonexistent-portal-page", meta: { salesPortal: true } },
+			],
+		}
+		expect(await guardSalesPortalRoute(unknownRoute)).toEqual({ name: "sales-access-denied", replace: true })
+
+		const unknownRedirect = {
+			name: "sales-orders",
+			path: "/sales/orders",
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+			],
+			redirectedFrom: {
+				name: "sales-mystery-redirect",
+				path: "/sales/mystery-redirect",
+				meta: { salesPortal: true },
+				matched: [
+					{ path: "/sales", meta: { salesPortal: true } },
+					{ name: "sales-mystery-redirect", path: "/sales/mystery-redirect", meta: { salesPortal: true } },
+				],
+			},
+		}
+		expect(await guardSalesPortalRoute(unknownRedirect)).toEqual({ name: "sales-access-denied", replace: true })
+	})
+
+	it("mounts SalesPortalShell child routes once without remounting after guard boot, and retries cleanly after a failed boot", async () => {
+		const payload = makeBootPayload()
+		const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		let mounts = 0
+		let unmounts = 0
+		const Probe = defineComponent({
+			setup() {
+				onMounted(() => { mounts += 1 })
+				onBeforeUnmount(() => { unmounts += 1 })
+				return () => h("div", { "data-single-mount": "ok" }, "ok")
+			},
+		})
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: Probe, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		router.beforeEach(guardSalesPortalRoute)
+
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({ render: () => h(RouterView) })
+		app.use(createPinia())
+		app.use(PrimeVue)
+		app.use(router)
+		app.mount(host)
+
+		await nextTick()
+		await Promise.resolve()
+		await nextTick()
+
+		// Must mount once and never unmount/remount after guard already loaded boot
+		expect(mounts).toBe(1)
+		expect(unmounts).toBe(0)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+
+		app.unmount()
+		host.remove()
+
+		// Retry after a failed boot still works and mounts the child once on success
+		resetPartnerBootForTests()
+		setActivePinia(createPinia())
+		mounts = 0
+		unmounts = 0
+		fetchMock.mockReset()
+		fetchMock.mockRejectedValueOnce(new Error("Boot unavailable"))
+		fetchMock.mockRejectedValueOnce(new Error("Boot unavailable"))
+		fetchMock.mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		const retryRouter = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: Probe, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		retryRouter.beforeEach(guardSalesPortalRoute)
+		await retryRouter.push("/sales/orders")
+		await retryRouter.isReady()
+
+		const host2 = document.createElement("div")
+		document.body.append(host2)
+		const app2 = createApp({ render: () => h(RouterView) })
+		app2.use(createPinia())
+		app2.use(retryRouter)
+		app2.mount(host2)
+
+		await vi.waitFor(() => expect(host2.textContent).toContain("Retry"))
+		expect(mounts).toBe(0)
+
+		const retryBtn = [...host2.querySelectorAll("button")].find((b) => b.textContent.trim() === "Retry")
+		expect(retryBtn).toBeDefined()
+		retryBtn.click()
+
+		await vi.waitFor(() => expect(host2.querySelector('[data-single-mount="ok"]')).not.toBeNull())
+		expect(mounts).toBe(1)
+		expect(unmounts).toBe(0)
+
+		app2.unmount()
+		host2.remove()
+	})
+
+	it("prevents unlayered /web global rules in main.css and enterprise.css from overriding portal utilities while preserving keyboard focus", () => {
+		const mainCss = readFileSync(resolve(process.cwd(), "src/styles/main.css"), "utf8")
+		const enterpriseCss = readFileSync(resolve(process.cwd(), "src/styles/enterprise.css"), "utf8")
+		const portalCss = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+
+		// Unlayered element rules in main.css must exclude .sales-portal descendants
+		expect(mainCss).not.toMatch(/^button,\s*input,\s*select,\s*textarea\s*\{/m)
+		expect(mainCss).toMatch(/:is\(button,\s*input,\s*select,\s*textarea\):where\(:not\(\.sales-portal \*\)\)/)
+		expect(mainCss).not.toMatch(/^a\s*\{/m)
+		expect(mainCss).toMatch(/^a:where\(:not\(\.sales-portal \*\)\)\s*\{/m)
+		expect(mainCss).toMatch(/\.p-select-label\):where\(:not\(\.sales-portal \*\)\)/)
+
+		// Unlayered :focus-visible outline in enterprise.css must exclude .sales-portal so Dialog focus:outline-none wins
+		expect(enterpriseCss).not.toMatch(/^:where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):focus-visible\s*\{/m)
+		expect(enterpriseCss).toMatch(/:where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):where\(:not\(\.sales-portal,\s*\.sales-portal \*\)\):focus-visible/)
+
+		// Portal @layer base supplies margin/padding reset, textarea resize: vertical, and layered :focus-visible fallback
+		expect(portalCss).toMatch(/\.sales-portal \*,\s*\.sales-portal \*::before,\s*\.sales-portal \*::after\s*\{[^}]*margin:\s*0;[^}]*padding:\s*0;/s)
+		expect(portalCss).toMatch(/\.sales-portal :where\(textarea\)\s*\{[^}]*resize:\s*vertical;/s)
+		expect(portalCss).toMatch(/\.sales-portal :where\(button,\s*a,\s*input,\s*select,\s*textarea,\s*summary,\s*\[tabindex\]\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\);/s)
+	})
+
+	it("shows the external /relay link as both launcher card and sidebar item for the same users as /partner", async () => {
+		const relayCard = SALES_PORTAL_CARDS.find((card) => card.key === "relay")
+		expect(relayCard).toBeDefined()
+		expect(relayCard.label).toBe("Relay")
+		expect(relayCard.href).toBe("/relay")
+		expect(relayCard.external).toBe(true)
+
+		// Hidden when can_open_relay is false (even for System Manager)
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["System Manager"], can_open_relay: false }) }),
+		})
+		const deniedKeys = await getPermittedPortalCardKeys()
+		expect(deniedKeys.has("relay")).toBe(false)
+		expect(deniedKeys.has("whatsapp_dashboard")).toBe(false)
+
+		// Shown when can_open_relay is true (same boot flag as /partner)
+		resetPartnerBootForTests()
+		setActivePinia(createPinia())
+		vi.restoreAllMocks()
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["Relay Communication User"], policy: [], can_open_relay: true }) }),
+		})
+		const allowedKeys = await getPermittedPortalCardKeys()
+		expect(allowedKeys.has("relay")).toBe(true)
+		expect(allowedKeys.has("whatsapp_dashboard")).toBe(true)
+
+		// Renders <a href="/relay" target="_blank" rel="noopener"> in both WorkspaceLauncher and CollapsibleNavList
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: { render: () => h("div") } },
+				{ path: "/sales/whatsapp-dashboard", name: "sales-relay-dashboard", component: { render: () => h("div") } },
+			],
+		})
+		await router.push("/sales")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({
+			render: () =>
+				h("div", [
+					h(WorkspaceLauncher, { title: "Sales", items: [relayCard] }),
+					h(CollapsibleNavList, { items: [relayCard], label: "Sales workspaces", pinned: true }),
+				]),
+		})
+		app.use(PrimeVue)
+		app.use(router)
+		app.mount(host)
+		await nextTick()
+
+		const launcherLink = host.querySelector("a.workspace-launcher__card")
+		expect(launcherLink).not.toBeNull()
+		expect(launcherLink.getAttribute("href")).toBe("/relay")
+		expect(launcherLink.getAttribute("target")).toBe("_blank")
+		expect(launcherLink.getAttribute("rel")).toContain("noopener")
+
+		const sidebarLink = host.querySelector("a.collapsible-nav__item")
+		expect(sidebarLink).not.toBeNull()
+		expect(sidebarLink.getAttribute("href")).toBe("/relay")
+		expect(sidebarLink.getAttribute("target")).toBe("_blank")
+		expect(sidebarLink.getAttribute("rel")).toContain("noopener")
+
+		app.unmount()
+		host.remove()
+	})
+})
