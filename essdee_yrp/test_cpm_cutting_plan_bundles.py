@@ -21,22 +21,46 @@ CPM_MODULE = "essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_panel_movement.sd_yrp_cut
 CPM_JS = Path(cpm_controller.__file__).with_name("sd_yrp_cut_panel_movement.js")
 
 
-def _ledger_row(name, lay_no, bundle_no, colour="Navy", panel="Front", collapsed=0):
+def _ledger_row(name, lay_no, bundle_no, colour="Navy", panel="Front", collapsed=0, supplier="CUT-SUP"):
 	return frappe._dict(
 		name=name,
-		cbm_key=f"LOT-SUP-{lay_no}-{bundle_no}-A-ITEM-M-{colour}-{panel}",
+		cbm_key=f"LOT-{supplier}-{lay_no}-{bundle_no}-A-ITEM-M-{colour}-{panel}",
 		lay_no=lay_no,
 		bundle_no=bundle_no,
 		colour=colour,
 		panel=panel,
 		size="M",
 		shade="A",
+		supplier=supplier,
 		collapsed_bundle=collapsed,
 		quantity_after_transaction=10,
 		posting_datetime="2026-12-01 10:00:00",
 		creation="2026-12-01 10:00:00",
 		set_combination=frappe.as_json({"major_colour": colour}),
 	)
+
+
+def _source_ledger_row(
+	voucher_no,
+	lay_no,
+	*,
+	lot="LOT-1",
+	voucher_type="SD YRP Cutting LaySheet",
+	is_cancelled=0,
+	transformed=0,
+	is_collapsed=0,
+	supplier="CUT-SUP",
+):
+	return {
+		"voucher_type": voucher_type,
+		"voucher_no": voucher_no,
+		"lot": lot,
+		"lay_no": lay_no,
+		"is_cancelled": is_cancelled,
+		"transformed": transformed,
+		"is_collapsed": is_collapsed,
+		"supplier": supplier,
+	}
 
 
 class TestCpmCuttingPlanBundleFiltering(TestCase):
@@ -55,31 +79,57 @@ class TestCpmCuttingPlanBundleFiltering(TestCase):
 			"COLLAPSED-0": _ledger_row("COLLAPSED-0", lay_no=0, bundle_no=0, collapsed=1),
 		}
 
-	def _fetch(self, cutting_plan, laysheets):
-		def fake_get_all(doctype, filters=None, pluck=None, **_kwargs):
+	def _fetch(
+		self,
+		cutting_plan,
+		laysheets,
+		source_ledger=None,
+		*,
+		from_location="CUT-SUP",
+		movement_from_cutting=None,
+	):
+		if source_ledger is None:
+			source_ledger = [
+				_source_ledger_row(
+					row["name"],
+					row["lay_no"],
+					is_cancelled=1 if row["status"] == "Cancelled" else 0,
+				)
+				for row in laysheets
+				if row["status"] != "Started"
+			]
+
+		def _matches(row, filters):
+			for field, condition in (filters or {}).items():
+				value = row.get(field)
+				if isinstance(condition, list):
+					op, target = condition[0], condition[1]
+					if op == "!=" and value == target:
+						return False
+					if op == "in" and value not in target:
+						return False
+				elif value != condition:
+					return False
+			return True
+
+		def fake_get_all(doctype, filters=None, pluck=None, distinct=False, **_kwargs):
 			if doctype == "SD YRP Cutting LaySheet":
-				rows = [
-					row
-					for row in laysheets
-					if row["cutting_plan"] == (filters or {}).get("cutting_plan")
-					and (
-						"status" not in (filters or {})
-						or (
-							isinstance(filters["status"], list)
-							and filters["status"][0] == "!="
-							and row["status"] != filters["status"][1]
-						)
-						or row["status"] == filters["status"]
-					)
-				]
-				return [row[pluck] for row in rows] if pluck else rows
-			return []
+				rows = [row for row in laysheets if _matches(row, filters)]
+			elif doctype == "SD YRP Cut Bundle Movement Ledger":
+				rows = [row for row in source_ledger if _matches(row, filters)]
+			else:
+				return []
+			if pluck:
+				values = [row[pluck] for row in rows]
+				return list(dict.fromkeys(values)) if distinct else values
+			return rows
 
 		def fake_latest_rows(filters):
 			rows = [
 				row
 				for row in self.ledger.values()
 				if row.collapsed_bundle == filters["collapsed_bundle"]
+				and row.supplier == filters["supplier"]
 			]
 			lay_filter = filters.get("lay_no")
 			if isinstance(lay_filter, list) and lay_filter[0] == "in":
@@ -95,6 +145,9 @@ class TestCpmCuttingPlanBundleFiltering(TestCase):
 				return frappe._dict(cutting_laysheet_accessory_details=[])
 			return self.ledger[name]
 
+		if movement_from_cutting is None:
+			movement_from_cutting = 1 if cutting_plan else 0
+
 		with (
 			patch(f"{CPM_MODULE}.frappe.get_doc", side_effect=fake_get_doc),
 			patch(f"{CPM_MODULE}.frappe.get_all", side_effect=fake_get_all),
@@ -104,11 +157,11 @@ class TestCpmCuttingPlanBundleFiltering(TestCase):
 			patch(f"{CPM_MODULE}._get_latest_available_bundle_rows", side_effect=fake_latest_rows),
 		):
 			return _get_cut_bundle_unmoved_data(
-				"CUT-SUP",
+				from_location,
 				"LOT-1",
 				"2026-12-02",
 				"12:00:00",
-				1 if cutting_plan else 0,
+				movement_from_cutting,
 				cutting_plan=cutting_plan,
 				get_collapsed=True,
 			)
@@ -141,6 +194,53 @@ class TestCpmCuttingPlanBundleFiltering(TestCase):
 		]
 		result = self._fetch("CP-A", laysheets)
 		self.assertEqual(result["data"], {})
+
+	def test_started_laysheets_without_ledger_rows_do_not_leak_sister_plan_bundles(self):
+		laysheets = [
+			{"name": "CLS-1", "cutting_plan": "CP-STARTED", "lay_no": 1, "status": "Started"},
+			{"name": "CLS-2", "cutting_plan": "CP-STARTED", "lay_no": 2, "status": "Started"},
+			{"name": "CLS-3", "cutting_plan": "CP-BUNDLED", "lay_no": 1, "status": "Label Printed"},
+			{"name": "CLS-4", "cutting_plan": "CP-BUNDLED", "lay_no": 2, "status": "Label Printed"},
+		]
+		source_ledger = [
+			_source_ledger_row("CLS-3", lay_no=1),
+			_source_ledger_row("CLS-4", lay_no=2),
+		]
+		started_result = self._fetch("CP-STARTED", laysheets, source_ledger)
+		self.assertEqual(started_result["data"], {})
+
+		bundled_result = self._fetch("CP-BUNDLED", laysheets, source_ledger)
+		lays = [row["lay_no"] for row in bundled_result["data"]["Navy"]["data"]]
+		self.assertEqual(lays, [1, 2])
+
+	def test_edited_bundle_with_transformed_source_row_still_shows_for_plan(self):
+		laysheets = [
+			{"name": "CLS-1", "cutting_plan": "CP-A", "lay_no": 1, "status": "Label Printed"},
+		]
+		source_ledger = [
+			_source_ledger_row("CLS-1", lay_no=1, transformed=1, supplier="CUT-SUP"),
+		]
+		result = self._fetch("CP-A", laysheets, source_ledger)
+		lays = [row["lay_no"] for row in result["data"]["Navy"]["data"]]
+		self.assertEqual(lays, [1])
+
+	def test_bundle_moved_to_another_supplier_still_shows_for_plan(self):
+		laysheets = [
+			{"name": "CLS-2", "cutting_plan": "CP-A", "lay_no": 2, "status": "Label Printed"},
+		]
+		source_ledger = [
+			_source_ledger_row("CLS-2", lay_no=2, supplier="CUT-SUP"),
+		]
+		self.ledger["MOVED-2"] = _ledger_row("MOVED-2", lay_no=2, bundle_no=1, supplier="STITCH-SUP")
+		result = self._fetch(
+			"CP-A",
+			laysheets,
+			source_ledger,
+			from_location="STITCH-SUP",
+			movement_from_cutting=0,
+		)
+		lays = [row["lay_no"] for row in result["data"]["Navy"]["data"]]
+		self.assertEqual(lays, [2])
 
 	def test_without_cutting_plan_shows_all_lot_bundles(self):
 		laysheets = [
