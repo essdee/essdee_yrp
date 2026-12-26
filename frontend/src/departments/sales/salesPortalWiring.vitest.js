@@ -938,4 +938,23 @@ describe("Sales portal wiring inside /web", () => {
 		app.unmount()
 		host.remove()
 	})
+
+	it("tightens desktop vertical chrome strictly inside .sales-portal to reclaim >=56px for table rows", () => {
+		const css = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+		const desktopBlock = css.slice(css.indexOf("@media (min-width: 768px)"))
+		expect(desktopBlock).toContain(".sales-portal .sales-portal-frame")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace] > header")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace-content]")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace-content] header:empty")
+		expect(desktopBlock).toContain(".sales-portal [data-list-card] > div:first-child")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace] [data-report]")
+		expect(desktopBlock).toContain(".sales-portal [data-stock-report]")
+		// Every rule in the desktop compensation block must be scoped under .sales-portal
+		for (const line of desktopBlock.split("\n")) {
+			const trimmed = line.trim()
+			if (trimmed.endsWith("{") && !trimmed.startsWith("@media")) {
+				expect(trimmed).toContain(".sales-portal")
+			}
+		}
+	})
 })

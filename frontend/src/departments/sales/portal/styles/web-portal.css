@@ -499,3 +499,72 @@
 		transition-duration: 0.01ms !important;
 	}
 }
+
+/* Desktop vertical spacing compensation strictly inside Sales portal pages (>=768px).
+ * Reclaims >=56px lost to /web's global top bar so visible row counts and table body heights
+ * match or exceed /partner at 1440x900 and 1366x768 without altering non-Sales /web pages. */
+@media (min-width: 768px) {
+	.sales-portal .sales-portal-frame {
+		padding: 0;
+	}
+
+	.sales-portal [data-workspace] > header {
+		min-height: 32px;
+		padding-top: 2px;
+		padding-bottom: 2px;
+	}
+
+	.sales-portal [data-workspace] > header > div:first-child > span:first-child {
+		width: 26px;
+		height: 26px;
+	}
+
+	.sales-portal [data-workspace] > header > div:first-child > div {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 8px;
+	}
+
+	.sales-portal [data-workspace] > header h1 {
+		font-size: 15px;
+		line-height: 1.25;
+	}
+
+	.sales-portal [data-workspace] [role="tablist"] [role="tab"] {
+		min-height: 36px;
+	}
+
+	.sales-portal[data-density="compact"] [data-workspace] [role="tablist"] [role="tab"] {
+		min-height: 26px;
+	}
+
+	.sales-portal [data-workspace-content]:not(.p-0) {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-workspace-content] header:empty {
+		display: none;
+	}
+
+	.sales-portal [data-list-card] > div:first-child {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-workspace] [data-report] {
+		padding-top: 2px;
+		padding-bottom: 2px;
+		gap: 4px;
+	}
+
+	.sales-portal [data-stock-report] > div:first-child,
+	.sales-portal [data-stock-report] > div:nth-child(2) {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-stock-report] > div:nth-child(3) {
+		padding: 4px 10px;
+	}
+}
