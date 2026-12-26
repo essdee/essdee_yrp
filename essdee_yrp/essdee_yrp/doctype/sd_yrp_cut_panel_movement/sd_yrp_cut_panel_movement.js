@@ -35,6 +35,34 @@ frappe.ui.form.on("SD YRP Cut Panel Movement", {
 		}
 	},
 
+	cutting_plan(frm) {
+		if (frm.doc.docstatus !== 0 || frm.is_new() || !frm.cutting_movement) {
+			return;
+		}
+		if (frm.doc.from_warehouse && frm.doc.lot && (!frm.doc.movement_from_cutting || frm.doc.cutting_plan)) {
+			fetch_panels(frm);
+		} else {
+			frm.cutting_movement.load_data({});
+			frm.doc.movement_data = JSON.stringify({});
+		}
+	},
+
+	movement_from_cutting(frm) {
+		if (!frm.doc.movement_from_cutting && frm.doc.cutting_plan) {
+			frm.set_value("cutting_plan", "");
+			return;
+		}
+		if (frm.doc.docstatus !== 0 || frm.is_new() || !frm.cutting_movement) {
+			return;
+		}
+		if (frm.doc.movement_from_cutting && !frm.doc.cutting_plan) {
+			frm.cutting_movement.load_data({});
+			frm.doc.movement_data = JSON.stringify({});
+		} else if (frm.doc.from_warehouse && frm.doc.lot) {
+			fetch_panels(frm);
+		}
+	},
+
 	validate(frm) {
 		if (!frm.is_new() && frm.cutting_movement) {
 			frm.doc.movement_data = JSON.stringify(frm.cutting_movement.get_items());
@@ -86,7 +114,9 @@ function fetch_panels(frm) {
 	if (!frm.doc.from_warehouse || !frm.doc.lot) {
 		frappe.throw(__("Set From Warehouse and Lot before fetching panels."));
 	}
-	frm.cutting_movement.load_data({});
+	if (frm.cutting_movement) {
+		frm.cutting_movement.load_data({});
+	}
 	frappe.call({
 		method: `${CPM_METHOD}.get_cut_bundle_unmoved_data`,
 		args: {
@@ -95,7 +125,7 @@ function fetch_panels(frm) {
 			posting_date: frm.doc.posting_date,
 			posting_time: frm.doc.posting_time,
 			movement_from_cutting: frm.doc.movement_from_cutting,
-			cutting_plan: frm.doc.cutting_plan,
+			cutting_plan: frm.doc.movement_from_cutting ? frm.doc.cutting_plan : null,
 			// Frappe form calls serialise booleans as text; cint("true") is 0.
 			// Send the numeric flag so collapsed ledger rows reach the rendered UI.
 			get_collapsed: 1,
@@ -103,7 +133,9 @@ function fetch_panels(frm) {
 		freeze: true,
 		freeze_message: __("Fetching available bundles..."),
 		callback(r) {
-			frm.cutting_movement.load_data(r.message || {});
+			if (frm.cutting_movement) {
+				frm.cutting_movement.load_data(r.message || {});
+			}
 			frm.doc.movement_data = JSON.stringify(r.message || {});
 			frm.dirty();
 		},

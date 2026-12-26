@@ -110,6 +110,12 @@ def increment_lay_no(parent_dt, parent_name, new_lay_no):
 		frappe.db.set_value("SD YRP Cutting Order", parent_name, "lay_no", new_lay_no, update_modified=False)
 
 
+PRE_CUTTING_STATUSES = {
+	"SD YRP Cutting Plan": ("Planned", "Fabric Partially Received", "Ready to Cut"),
+	"SD YRP Cutting Order": ("Submitted",),
+}
+
+
 def update_parent_status_on_first_lay(parent_dt, parent_name):
 	"""Sets status to 'Cutting In Progress' on first laysheet."""
 	status_field = "cp_status" if parent_dt == "SD YRP Cutting Plan" else "co_status"
@@ -120,6 +126,49 @@ def update_parent_status_on_first_lay(parent_dt, parent_name):
 		"Cutting In Progress",
 		update_modified=False,
 	)
+
+
+def update_parent_status_on_laysheet_insert(parent_dt, parent_name):
+	"""Move a pre-cutting parent into 'Cutting In Progress' regardless of lay_no."""
+	status_field = "cp_status" if parent_dt == "SD YRP Cutting Plan" else "co_status"
+	current_status = frappe.db.get_value(parent_dt, parent_name, status_field)
+	if current_status in PRE_CUTTING_STATUSES.get(parent_dt, ()):
+		update_parent_status_on_first_lay(parent_dt, parent_name)
+
+
+def reset_parent_status_on_laysheet_delete(parent_dt, parent_name):
+	"""Revert status when the last laysheet of a submitted parent is deleted."""
+	parent_field = get_marker_parent_field(parent_dt)
+	if frappe.db.exists("SD YRP Cutting LaySheet", {parent_field: parent_name}):
+		return
+	if not frappe.db.exists(parent_dt, parent_name):
+		return
+	if parent_dt == "SD YRP Cutting Plan":
+		plan = frappe.get_doc("SD YRP Cutting Plan", parent_name)
+		if plan.docstatus != 1 or plan.cp_status in ("Completed", "Cancelled"):
+			return
+		new_status = plan._fabric_receipt_status(force=True)
+		if new_status and new_status != plan.cp_status:
+			frappe.db.set_value(
+				"SD YRP Cutting Plan",
+				{"name": parent_name, "docstatus": 1},
+				"cp_status",
+				new_status,
+				update_modified=False,
+			)
+	else:
+		docstatus, co_status = frappe.db.get_value(
+			"SD YRP Cutting Order", parent_name, ["docstatus", "co_status"]
+		) or (None, None)
+		if docstatus != 1 or co_status in ("Completed", "Cancelled") or co_status == "Submitted":
+			return
+		frappe.db.set_value(
+			"SD YRP Cutting Order",
+			{"name": parent_name, "docstatus": 1},
+			"co_status",
+			"Submitted",
+			update_modified=False,
+		)
 
 
 def has_cloth_tracking(parent_dt):

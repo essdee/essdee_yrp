@@ -302,6 +302,7 @@ def _get_cut_bundle_unmoved_data(
 ):
 	"""Build the authoritative bundle projection after the caller checks access."""
 
+	plan_lay_nos = None
 	if cutting_plan:
 		plan = frappe.get_doc("SD YRP Cutting Plan", cutting_plan)
 		plan.check_permission("read")
@@ -309,6 +310,32 @@ def _get_cut_bundle_unmoved_data(
 			frappe.throw(_("Cutting Plan {0} does not belong to Lot {1}.").format(plan.name, lot))
 		if plan.version == "V1":
 			frappe.throw(_("Cut Panel Movement is not supported for a V1 Cutting Plan."))
+		plan_laysheets = frappe.get_all(
+			"SD YRP Cutting LaySheet",
+			filters={"cutting_plan": cutting_plan},
+			pluck="name",
+		)
+		plan_lay_nos = (
+			sorted(
+				{
+					lay_no
+					for lay_no in frappe.get_all(
+						"SD YRP Cut Bundle Movement Ledger",
+						filters={
+							"voucher_type": "SD YRP Cutting LaySheet",
+							"voucher_no": ["in", plan_laysheets],
+							"lot": lot,
+							"is_cancelled": 0,
+						},
+						pluck="lay_no",
+						distinct=True,
+					)
+					if lay_no is not None
+				}
+			)
+			if plan_laysheets
+			else []
+		)
 
 	production_detail = attribute_db.get_value("SD YRP Lot", lot, "production_detail")
 	if not production_detail:
@@ -337,17 +364,23 @@ def _get_cut_bundle_unmoved_data(
 				set_item_combinations[_attribute_value(row.attribute_value)] = None
 
 	posting_datetime = get_combine_datetime(posting_date, posting_time)
-	latest_rows = _get_latest_available_bundle_rows(
-		{
-			"posting_datetime": ["<=", posting_datetime],
-			"is_cancelled": 0,
-			"collapsed_bundle": 0,
-			"is_collapsed": 0,
-			"transformed": 0,
-			"supplier": from_location,
-			"lot": lot,
-		}
-	)
+	exact_filters = {
+		"posting_datetime": ["<=", posting_datetime],
+		"is_cancelled": 0,
+		"collapsed_bundle": 0,
+		"is_collapsed": 0,
+		"transformed": 0,
+		"supplier": from_location,
+		"lot": lot,
+	}
+	if plan_lay_nos is not None:
+		if plan_lay_nos:
+			exact_filters["lay_no"] = ["in", plan_lay_nos]
+			latest_rows = _get_latest_available_bundle_rows(exact_filters)
+		else:
+			latest_rows = []
+	else:
+		latest_rows = _get_latest_available_bundle_rows(exact_filters)
 
 	lay_details = {}
 	for result in latest_rows:

@@ -234,16 +234,16 @@ class SDYRPCuttingPlan(Document):
 		frappe.db.set_value(self.doctype, self.name, "no_of_colours", self.no_of_colours)
 		self.reload()
 
-	def _fabric_receipt_status(self):
-		if self.cp_status not in ["Planned", "Ready to Cut", "Fabric Partially Received"]:
+	def _fabric_receipt_status(self, *, force=False):
+		if not force and self.cp_status not in ["Planned", "Ready to Cut", "Fabric Partially Received"]:
 			return None
 		if not any(flt(row.weight) > 0 for row in self.cutting_plan_cloth_details or []):
 			return "Planned"
-		percent = frappe.db.get_single_value("SD YRP MRP Settings", "cloth_allowance_percentage")
+		percent = flt(frappe.db.get_single_value("SD YRP MRP Settings", "cloth_allowance_percentage"))
 		for row in self.cutting_plan_cloth_details:
-			if row.weight < row.required_weight:
-				percent_weight = (row.weight / 100) * percent
-				if row.weight < (row.required_weight - percent_weight):
+			if flt(row.weight) < flt(row.required_weight):
+				percent_weight = (flt(row.weight) / 100) * percent
+				if flt(row.weight) < (flt(row.required_weight) - percent_weight):
 					return "Fabric Partially Received"
 		return "Ready to Cut"
 
