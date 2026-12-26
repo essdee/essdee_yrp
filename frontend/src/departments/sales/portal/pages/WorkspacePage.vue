@@ -8,6 +8,7 @@ import Icon from "@/components/ui/Icon.vue"
 import { canAccessItem } from "@/permissions"
 import { getActiveTab, getTabCount, getVisibleTabs, getSharedReportFilters } from "@/config/workspaces/tabs"
 import { takeCountPrefetch } from "../../portalListPrefetch.js"
+import { markSalesPortalReady } from "../../portalReadiness.js"
 
 /** One workspace: header, a flat tab strip kept in `?tab=` (none for a `tabless` single-screen page), the active list, report or page, and document dialogs. */
 const route = useRoute()
@@ -52,6 +53,13 @@ const badge = computed(() => {
 })
 
 watch(() => active.value?.key, () => (selection.value = []))
+watch(
+	() => active.value?.type,
+	(type) => {
+		if (type && type !== "list") markSalesPortalReady()
+	},
+	{ immediate: true },
+)
 
 /** Fusion keeps the count of every loaded list tab, and loads Pending Orders on open (`preloadCount`) unless its list loads it. */
 function setCounts(listKey, values) {

@@ -42,8 +42,8 @@ export default defineConfig({
 							name: "sales-portal-boot",
 							priority: 30,
 							test: (id) =>
-								/\/src\/departments\/sales\/(portalBoot|portalAccessEval)\.js$/.test(id) ||
-								/\/src\/departments\/sales\/portal\/(stores\/(boot|session|toast)|api\/(errors|client|notify)|auth\/)/.test(id),
+								/\/src\/departments\/sales\/(portalBoot|portalAccessEval|portalCards)\.js$/.test(id) ||
+								/\/src\/departments\/sales\/portal\/(stores\/boot|api\/errors)\.js$/.test(id),
 						},
 						{
 							name: "sales-portal-core",
@@ -57,8 +57,9 @@ export default defineConfig({
 								) {
 									return true
 								}
-								if (/\/src\/departments\/sales\/(SalesPortalShell\.vue|portalGuard\.js|salesPortalPrefetch\.js|portalListPrefetch\.js)/.test(id)) return true
+								if (/\/src\/departments\/sales\/(SalesPortalShell\.vue|portalGuard\.js|portalSession\.js|portalListPrefetch\.js)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/pages\/WorkspacePage\.vue/.test(id)) return true
+								if (/\/src\/departments\/sales\/portal\/(stores\/(session|toast)|api\/(client|notify)|auth\/)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/(permissions\/|router\/(sales-route-names|fusion-state)|composables\/|realtime\/)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/components\/(common|customer)\//.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/config\/(status|workspaces\/(defaults|tabs)|lists\/defaults|reports\/defaults)\.js$/.test(id)) return true

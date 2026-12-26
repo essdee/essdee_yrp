@@ -12,6 +12,7 @@ import { PORTAL_CONTAINER_ID, setPortalContainer } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerBootLoaded, isPartnerInstalled } from "./portalBoot.js"
 import { readSalesPortalDensity, salesPortalDensity } from "./portalDensity.js"
 import { markSalesPortalReady } from "./portalReadiness.js"
+import { syncPartnerSession } from "./portalSession.js"
 import "@/styles/web-portal.css"
 
 const NewsLetterDialog = defineAsyncComponent(() => import("@/components/layout/NewsLetterDialog.vue").then((m) => m.default))
@@ -45,6 +46,7 @@ async function loadBoot({ force = false } = {}) {
 		return
 	}
 	if (!force && isPartnerBootLoaded()) {
+		syncPartnerSession(boot)
 		loading.value = false
 		bootError.value = ""
 		return
@@ -52,7 +54,8 @@ async function loadBoot({ force = false } = {}) {
 	loading.value = true
 	bootError.value = ""
 	try {
-		await ensurePartnerBoot({ force })
+		const loaded = await ensurePartnerBoot({ force })
+		if (loaded) syncPartnerSession(loaded)
 	} catch (error) {
 		bootError.value = error?.message || "Unable to load Sales portal permissions."
 	} finally {
@@ -64,9 +67,10 @@ let readyFallbackTimer = null
 
 onMounted(() => {
 	setPortalContainer(popupContainer.value)
-	if (!isPartnerBootLoaded()) loadBoot()
+	if (isPartnerBootLoaded()) syncPartnerSession(boot)
+	else loadBoot()
 	// Ensure non-list Sales portal pages (editors, access-denied, report tabs) still hydrate the sidebar promptly.
-	const delay = !partnerAvailable.value || bootError.value ? 0 : route.meta?.workspace ? 1200 : 300
+	const delay = !partnerAvailable.value || bootError.value ? 0 : route.meta?.workspace ? 400 : 200
 	readyFallbackTimer = setTimeout(markSalesPortalReady, delay)
 })
 

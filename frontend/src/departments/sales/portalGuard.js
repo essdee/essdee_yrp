@@ -8,6 +8,7 @@ import { fromSalesRouteName, resolvePortalLocation, SALES_PORTAL_BASE } from "@/
 import { evaluatePortalAccess } from "./portalAccessEval.js"
 import { ensurePartnerBoot, isPartnerInstalled } from "./portalBoot.js"
 import { hasCountPrefetch, hasListPrefetch, seedCountPrefetch, seedListPrefetch } from "./portalListPrefetch.js"
+import { syncPartnerSession } from "./portalSession.js"
 
 export { getPermittedPortalCardKeys } from "./portalCards.js"
 // Kept as a dynamic import so Vite emits standalone `salesEarlyPrefetch` in `.vite/manifest.json` for web.html.
@@ -166,13 +167,14 @@ export async function guardSalesPortalRoute(to) {
 	const workspacePromise = workspaceKey ? loadWorkspaceConfig(workspaceKey) : Promise.resolve(null)
 
 	let bootFailed = false
-	const [, workspace] = await Promise.all([
+	const [boot, workspace] = await Promise.all([
 		ensurePartnerBoot().catch(() => {
 			bootFailed = true
 			return null
 		}),
 		workspacePromise,
 	])
+	if (boot) syncPartnerSession(boot)
 
 	if (workspaceKey && !workspace) {
 		return { name: "sales-access-denied", replace: true }

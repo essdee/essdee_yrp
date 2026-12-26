@@ -1234,4 +1234,15 @@ describe("Sales portal wiring inside /web", () => {
 		delete window.__salesPortalEarlyPrefetch
 		clearListPrefetch()
 	})
+
+	it("keeps portalBoot.js free of portal session/API/UI imports and marks WorkspacePage ready immediately on non-list tabs", () => {
+		const bootSrc = readFileSync(resolve(process.cwd(), "src/departments/sales/portalBoot.js"), "utf8")
+		expect(bootSrc).not.toMatch(/stores\/session/)
+		expect(bootSrc).not.toMatch(/auth\/session-manager/)
+		expect(bootSrc).not.toMatch(/SalesPortalShell/)
+
+		const wsSrc = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/pages/WorkspacePage.vue"), "utf8")
+		expect(wsSrc).toContain("markSalesPortalReady")
+		expect(wsSrc).toMatch(/type !== "list"/)
+	})
 })
