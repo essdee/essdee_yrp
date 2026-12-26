@@ -2,7 +2,7 @@
  * Kept separate from `salesPortalViews.js` so `router/index.js` imports only route modules.
  */
 
-const CREDIT_NOTE_ACTION = "credit_note"
+import { CREDIT_NOTE_ACTION } from "./portal/config/lists/return-goods-action.js"
 
 const SalesPortalShell = () => import("./SalesPortalShell.vue")
 const WorkspacePage = () => import("./portal/pages/WorkspacePage.vue")
