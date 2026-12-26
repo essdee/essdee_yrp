@@ -1,12 +1,22 @@
 import { defineAsyncComponent } from "vue"
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { commissionStatementsList } from "@/config/lists/commission-statements"
+import { withListDefaults } from "@/config/lists/defaults"
+import { retailOrdersList } from "@/config/lists/retail-orders"
+import { retailSummariesList } from "@/config/lists/retail-summaries"
+import { accountsSurveyReport, salesComparisonReport } from "@/config/reports/agent"
+import { customerPointsReport, retailerPointsReport } from "@/config/reports/agent-points"
+import { withReportDefaults } from "@/config/reports/defaults"
 
 const deliveryNoteRead = { doctype: "YRP Delivery Note", ptype: "read" }
 const retailerRead = { doctype: "YRP Retailer", ptype: "read" }
 const statementCreate = { doctype: "EYP Commission Statement", ptype: "create" }
-const customerPoints = reportConfigs["customer-points"]
-const retailerPoints = reportConfigs["retailer-points"]
+const customerPoints = withReportDefaults(customerPointsReport)
+const retailerPoints = withReportDefaults(retailerPointsReport)
+const retailOrders = withListDefaults(retailOrdersList)
+const retailSummaries = withListDefaults(retailSummariesList)
+const salesComparison = withReportDefaults(salesComparisonReport)
+const accountsSurvey = withReportDefaults(accountsSurveyReport)
+const commissionStatements = withListDefaults(commissionStatementsList)
 
 /** Fusion's Agent page, its tabs in Fusion's order; Retail Order opens first. Fusion's Commitments tab is
  * not mounted there, so it is not here either (its APIs are in `api/agent.py`). Commission is the owner's. */
@@ -58,36 +68,36 @@ export const agentWorkspace = {
 			key: "retail_order",
 			label: "Retail Order",
 			type: "list",
-			list: listConfigs["retail-orders"],
-			access: [{ policy: "components.agentTabs.retailOrder" }, listConfigs["retail-orders"].access],
+			list: retailOrders,
+			access: [{ policy: "components.agentTabs.retailOrder" }, retailOrders.access],
 			default: true,
 		},
 		{
 			key: "retail_summary",
 			label: "Retail Order Summary",
 			type: "list",
-			list: listConfigs["retail-summaries"],
-			access: [{ policy: "components.agentTabs.retailSummary" }, listConfigs["retail-summaries"].access],
+			list: retailSummaries,
+			access: [{ policy: "components.agentTabs.retailSummary" }, retailSummaries.access],
 		},
 		{
 			key: "comparison",
 			label: "Sales Comparison",
 			type: "report",
-			report: reportConfigs["sales-comparison"],
-			access: [{ policy: "components.agentTabs.comparison" }, reportConfigs["sales-comparison"].access, deliveryNoteRead],
+			report: salesComparison,
+			access: [{ policy: "components.agentTabs.comparison" }, salesComparison.access, deliveryNoteRead],
 		},
 		{
 			key: "survey",
 			label: "Accounts Survey Report",
 			type: "report",
-			report: reportConfigs["accounts-survey"],
-			access: [{ policy: "components.agentTabs.survey" }, reportConfigs["accounts-survey"].access],
+			report: accountsSurvey,
+			access: [{ policy: "components.agentTabs.survey" }, accountsSurvey.access],
 		},
 		{
 			key: "commission",
 			label: "Commission",
 			type: "list",
-			list: listConfigs["commission-statements"],
+			list: commissionStatements,
 		},
 	],
 }

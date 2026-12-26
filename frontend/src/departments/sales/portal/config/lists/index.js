@@ -1,4 +1,4 @@
-import { validateListConfig } from "@/components/list/query"
+import { withListDefaults } from "./defaults"
 import { assetMovementsList } from "./asset-movements"
 import { assetVerificationsList } from "./asset-verifications"
 import { commissionStatementsList } from "./commission-statements"
@@ -20,15 +20,6 @@ import { salesPartnersList } from "./sales-partners"
 import { salesmanProductsList } from "./salesman-products"
 import { stockEntriesList } from "./stock-entries"
 import { supplierPaymentsList } from "./supplier-payments"
-
-/** Rows open a detail dialog route only when the list has one. */
-function withDefaults(list) {
-	const detail = list.detail && {
-		detailRoute: `${list.key}-detail`,
-		rowRoute: (row) => ({ name: `${list.key}-detail`, params: { name: row.name } }),
-	}
-	return validateListConfig({ rowKey: "name", access: { doctype: list.doctype, ptype: "read" }, ...detail, ...list })
-}
 
 export const lists = [
 	ordersList,
@@ -52,7 +43,7 @@ export const lists = [
 	assetVerificationsList,
 	fixedAssetsList,
 	assetMovementsList,
-].map(withDefaults)
+].map(withListDefaults)
 
 export const listConfigs = Object.fromEntries(lists.map((list) => [list.key, list]))
 

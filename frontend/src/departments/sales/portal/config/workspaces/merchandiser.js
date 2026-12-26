@@ -1,6 +1,7 @@
-import { listConfigs } from "@/config/lists"
+import { cuttingRatiosList } from "@/config/lists/cutting-ratios"
+import { withListDefaults } from "@/config/lists/defaults"
 
-const ratios = listConfigs["cutting-ratios"]
+const ratios = withListDefaults(cuttingRatiosList)
 
 /** Fusion /merchandiser: the Cutting Ratio list; /merchandiser/:name opens its editor. */
 export const merchandiserWorkspace = {

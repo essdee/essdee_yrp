@@ -1,10 +1,16 @@
 import { defineAsyncComponent } from "vue"
+import { withListDefaults } from "@/config/lists/defaults"
+import { ordersList } from "@/config/lists/orders"
 import { paymentCommitments } from "@/config/lists/payment-commitments"
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { withReportDefaults } from "@/config/reports/defaults"
+import { itemwiseCancelledReport } from "@/config/reports/itemwise-cancelled"
+import { itemwisePendingReport } from "@/config/reports/itemwise-pending"
+import { itemwiseReceivedReport } from "@/config/reports/itemwise-received"
+import { orderDashboardReport } from "@/config/reports/order-dashboard"
+import { orderSurveyReport } from "@/config/reports/order-survey"
 import { useBootStore } from "@/stores/boot"
 
-const orders = listConfigs.orders
+const orders = withListDefaults(ordersList)
 const operations = { policy: "components.orderTabs.operations" }
 const listTab = (key, label, extra = {}) => ({
 	key,
@@ -18,11 +24,11 @@ const listTab = (key, label, extra = {}) => ({
 	...extra,
 })
 
-const dashboard = reportConfigs["order-dashboard"]
-const pendingItems = reportConfigs["itemwise-pending"]
-const receivedItems = reportConfigs["itemwise-received"]
-const cancelledItems = reportConfigs["itemwise-cancelled"]
-const survey = reportConfigs["order-survey"]
+const dashboard = withReportDefaults(orderDashboardReport)
+const pendingItems = withReportDefaults(itemwisePendingReport)
+const receivedItems = withReportDefaults(itemwiseReceivedReport)
+const cancelledItems = withReportDefaults(itemwiseCancelledReport)
+const survey = withReportDefaults(orderSurveyReport)
 /** Fusion lands internal users on Pending Orders and everyone else on the Dashboard. */
 const isInternal = () => useBootStore().isInternal
 

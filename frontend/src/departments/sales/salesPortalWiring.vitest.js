@@ -25,6 +25,7 @@ import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
 import { PORTAL_CONTAINER_ID, portalTarget } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from "./portalBoot.js"
+import { PORTAL_NAV_ACCESS, PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
 import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
 import SalesPortalShell from "./SalesPortalShell.vue"
@@ -792,5 +793,34 @@ describe("Sales portal wiring inside /web", () => {
 			const actualNav = getPermittedPortalNavItems().map((entry) => entry.name)
 			expect(actualNav).toEqual(expectedNav)
 		}
+	})
+
+	it("keeps portalGuard.js free of @/router/routes, AppShell/AppSidebar/BottomNav and barrel configs, and stays strictly synced with partner definitions", async () => {
+		const guardSource = readFileSync(resolve(process.cwd(), "src/departments/sales/portalGuard.js"), "utf8")
+		expect(guardSource).not.toContain("@/router/routes")
+		expect(guardSource).not.toContain("@/config/navigation")
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/workspaces["']/)
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/lists["']/)
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/reports["']/)
+		expect(guardSource).not.toContain("AppShell")
+		expect(guardSource).not.toContain("AppSidebar")
+		expect(guardSource).not.toContain("BottomNav")
+
+		// Verify extracted PORTAL_ROUTE_ACCESS matches every partner route name, workspaceKey, listKey, bare, public
+		const partnerByName = flattenNames(partnerRoutes)
+		for (const [name, route] of partnerByName.entries()) {
+			const extracted = PORTAL_ROUTE_ACCESS.byName[name]
+			expect(extracted, `missing extracted route meta for ${name}`).toBeDefined()
+			expect(Boolean(extracted.bare)).toBe(Boolean(route.meta?.bare))
+			expect(Boolean(extracted.public)).toBe(Boolean(route.meta?.public))
+			expect(extracted.workspaceKey ?? null).toBe(route.meta?.workspace?.key ?? null)
+			expect(extracted.listKey ?? null).toBe(route.meta?.list?.key ?? null)
+			expect(extracted.access !== undefined).toBe(route.meta?.access !== undefined)
+		}
+
+		// Verify extracted PORTAL_NAV_ACCESS matches navigation order and labels
+		const { navigation } = await import("@/config/navigation")
+		expect(PORTAL_NAV_ACCESS.map((item) => item.name)).toEqual(navigation.map((item) => item.name))
+		expect(PORTAL_NAV_ACCESS.map((item) => item.label)).toEqual(navigation.map((item) => item.label))
 	})
 })

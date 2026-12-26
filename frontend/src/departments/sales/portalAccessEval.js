@@ -7,6 +7,7 @@ export function evaluatePortalAccess(access) {
 	if (access === undefined) return true
 	if (Array.isArray(access)) return access.every(evaluatePortalAccess)
 	if (!access || typeof access !== "object") return false
+	if (access.allow === true) return true
 	if ("workspace" in access) {
 		const ws = PORTAL_WORKSPACES_ACCESS[access.workspace]
 		if (!ws) return false

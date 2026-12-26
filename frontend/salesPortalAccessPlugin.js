@@ -158,8 +158,8 @@ export async function extractPortalAccessData() {
 	const workspacesAccess = {}
 	for (const ws of workspaces) {
 		workspacesAccess[ws.key] = {
-			gate: serializeAccess(ws.gate, workspaceByAccessFn),
-			tabAccesses: ws.tabs.map((tab) => serializeAccess(getTabAccess(tab), workspaceByAccessFn)),
+			gate: serializeAccess(ws.gate, workspaceByAccessFn) ?? { allow: true },
+			tabAccesses: ws.tabs.map((tab) => serializeAccess(getTabAccess(tab), workspaceByAccessFn) ?? { allow: true }),
 		}
 	}
 

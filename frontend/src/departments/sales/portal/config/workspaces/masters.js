@@ -1,5 +1,14 @@
 import { defineAsyncComponent } from "vue"
-import { listConfigs } from "@/config/lists"
+import { customersList } from "@/config/lists/customers"
+import { withListDefaults } from "@/config/lists/defaults"
+import { priceListsList } from "@/config/lists/price-lists"
+import { productsList } from "@/config/lists/products"
+import { salesPartnersList } from "@/config/lists/sales-partners"
+
+const customers = withListDefaults(customersList)
+const products = withListDefaults(productsList)
+const priceLists = withListDefaults(priceListsList)
+const salesPartners = withListDefaults(salesPartnersList)
 
 /** A Masters list tab behind `components.masterTabs.<masterTab>` (the tab key by default) and the list's own access. */
 const listTab = (key, label, list, { masterTab = key, ...extra } = {}) => ({
@@ -29,9 +38,9 @@ export const mastersWorkspace = {
 		{ key: "new-sales-partner", tab: "sales_partners", label: "New Sales Partner", icon: "plus", to: { name: "sales-partner-new" }, access: { policy: "components.masterActions.createSalesPartner" } },
 	],
 	tabs: [
-		listTab("customers", "Customers", listConfigs.customers, { default: true }),
-		listTab("items", "Items", listConfigs.products, { countTab: "all", badge: "items" }),
-		listTab("prices", "Prices", listConfigs["price-lists"], { panel: defineAsyncComponent(() => import("@/pages/masters/PriceListPage.vue")), panelQuery: ["price_list", "price_action"] }),
-		listTab("sales_partners", "Sales Partners", listConfigs["sales-partners"], { masterTab: "salesPartners", detailPath: "sales-partners/:name" }),
+		listTab("customers", "Customers", customers, { default: true }),
+		listTab("items", "Items", products, { countTab: "all", badge: "items" }),
+		listTab("prices", "Prices", priceLists, { panel: defineAsyncComponent(() => import("@/pages/masters/PriceListPage.vue")), panelQuery: ["price_list", "price_action"] }),
+		listTab("sales_partners", "Sales Partners", salesPartners, { masterTab: "salesPartners", detailPath: "sales-partners/:name" }),
 	],
 }
