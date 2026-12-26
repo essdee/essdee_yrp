@@ -1410,6 +1410,11 @@ router.beforeEach(async (to) => {
 	const redirect = getLockedRedirect(to) || getPermissionRedirect(to)
 	if (redirect) return redirect
 	if (to.meta?.salesPortal) {
+		// Start matched portal component chunks in parallel with the guard and boot instead of waiting for beforeEach.
+		for (const record of to.matched) {
+			const component = record.components?.default
+			if (typeof component === "function") Promise.resolve().then(component).catch(() => null)
+		}
 		const { guardSalesPortalRoute } = await import("../departments/sales/portalGuard.js")
 		return guardSalesPortalRoute(to)
 	}

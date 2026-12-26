@@ -107,6 +107,7 @@ def get_context(context):
 
 	context.csrf_token = csrf_token
 	context.boot = get_boot()
+	context.partner_boot = _safe_partner_boot()
 	context.no_cache = 1
 	context.no_header = 1
 	context.no_sidebar = 1
@@ -181,6 +182,41 @@ def get_boot():
 		# On failure, the SPA uses its compiled-in workspace defaults.
 		"ui_config": _safe_ui_config(),
 	}
+
+
+def _is_sales_request(request_path=None):
+	"""True only for direct /web/sales and /web/sales/... HTML loads."""
+	if request_path is None:
+		req = getattr(frappe.local, "request", None)
+		request_path = getattr(req, "path", "") or ""
+		if not request_path:
+			app_path = (getattr(frappe.local, "form_dict", None) or {}).get("app_path") or ""
+			if app_path:
+				request_path = f"/web/{app_path.lstrip('/')}"
+	normalized = (request_path or "").rstrip("/")
+	return normalized == "/web/sales" or normalized.startswith("/web/sales/")
+
+
+def _safe_partner_boot(request_path=None):
+	"""Embed essdee_yrp_partner's exact get_boot() payload on direct /web/sales loads.
+
+	Only runs when essdee_yrp_partner is installed on this site, returns None for
+	non-Sales /web pages, and never breaks /web if anything fails.
+	"""
+	if not _is_sales_request(request_path):
+		return None
+	if "essdee_yrp_partner" not in frappe.get_installed_apps():
+		return None
+	try:
+		from essdee_yrp_partner.api.boot import get_boot as get_partner_boot
+
+		return get_partner_boot()
+	except Exception:
+		try:
+			frappe.log_error(title="/web: partner boot failure")
+		except Exception:
+			pass
+		return None
 
 
 def _safe_ui_config():

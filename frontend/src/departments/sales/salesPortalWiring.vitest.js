@@ -823,4 +823,24 @@ describe("Sales portal wiring inside /web", () => {
 		expect(PORTAL_NAV_ACCESS.map((item) => item.name)).toEqual(navigation.map((item) => item.name))
 		expect(PORTAL_NAV_ACCESS.map((item) => item.label)).toEqual(navigation.map((item) => item.label))
 	})
+
+	it("consumes embedded window.partnerBoot with zero fetch calls and keeps JS target es2015 with modern cssTarget", async () => {
+		const payload = makeBootPayload({ csrf_token: "embedded-csrf-456" })
+		window.partnerBoot = payload
+		const fetchSpy = vi.spyOn(globalThis, "fetch")
+		try {
+			const boot = await ensurePartnerBoot()
+			expect(fetchSpy).not.toHaveBeenCalled()
+			expect(boot.user).toBe(payload.user)
+			expect(boot.csrfToken).toBe("embedded-csrf-456")
+			expect(boot.policy).toEqual(payload.policy)
+			expect(useSessionStore().isLoggedIn).toBe(true)
+		} finally {
+			delete window.partnerBoot
+		}
+
+		const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.js"), "utf8")
+		expect(viteConfig).toContain('target: "es2015"')
+		expect(viteConfig).toMatch(/cssTarget:\s*\[[^\]]*chrome111/)
+	})
 })

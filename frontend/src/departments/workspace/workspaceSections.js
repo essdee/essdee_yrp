@@ -25,6 +25,11 @@ async function getReadableCardKeys(departmentKeys, all, options = {}) {
 	return Object.fromEntries(entries)
 }
 
+/** True when any section in `sections` references a Sales partner card. */
+export function hasPartnerSectionCards(sections = []) {
+	return sections.some((section) => section.cards.some((id) => Boolean(getCatalogueCard(id)?.card?.partner)))
+}
+
 /** Workspace lock `sections` (card ids) as launcher sections holding only the cards the owner department grants and whose list the user can read. */
 export async function getReadableSections(sections, all = {}, boot = undefined) {
 	const resolved = sections.map((section) => ({ label: section.label, cards: section.cards.map(getCatalogueCard).filter(Boolean) }))
