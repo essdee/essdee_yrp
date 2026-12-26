@@ -19,9 +19,16 @@ export const toLauncherCard = (entry) => ({ ...entry.card, key: entry.id })
 /** Card keys each department's landing page would show the user, from the `get_department_capabilities` payload. */
 async function getReadableCardKeys(departmentKeys, all, options = {}) {
 	if (!departmentKeys.length) return {}
-	if (departmentKeys.length === 1 && departmentKeys[0] === "sales") {
-		const cards = await getVisibleSalesCards(all.sales?.sections, options)
-		return { sales: new Set(cards.map((card) => card.key)) }
+	if (departmentKeys.every((key) => key === "sales" || (key === "planning" && options.planningDashboardOnly))) {
+		const result = {}
+		if (departmentKeys.includes("sales")) {
+			const cards = await getVisibleSalesCards(all.sales?.sections, options)
+			result.sales = new Set(cards.map((card) => card.key))
+		}
+		if (departmentKeys.includes("planning")) {
+			result.planning = all.planning?.sections?.dashboard?.can_read ? new Set(["dashboard"]) : new Set()
+		}
+		return result
 	}
 	const { DEPARTMENT_CARD_SOURCES } = await import("../search/departmentCards.js")
 	const entries = await Promise.all(departmentKeys.map(async (key) => {
@@ -36,7 +43,7 @@ export function hasPartnerSectionCards(sections = []) {
 	return sections.some((section) => section.cards.some((id) => Boolean(getCatalogueCard(id)?.card?.partner)))
 }
 
-/** True when `sections` resolves to at least one card and every resolved card belongs to Sales. */
+/** True when `sections` resolves to at least one card and every resolved card belongs to Sales or `planning:dashboard`. */
 export function isSalesOnlySections(sections = []) {
 	let found = false
 	for (const section of sections) {
@@ -44,6 +51,20 @@ export function isSalesOnlySections(sections = []) {
 			const entry = getCatalogueCard(id)
 			if (!entry) continue
 			if (entry.department.key !== "sales") return false
+			found = true
+		}
+	}
+	return found
+}
+
+/** True when `sections` contains only Sales cards and optionally `planning:dashboard` (no cross-department card sources needed). */
+export function isLightSalesSections(sections = []) {
+	let found = false
+	for (const section of sections) {
+		for (const id of section.cards || []) {
+			const entry = getCatalogueCard(id)
+			if (!entry) continue
+			if (entry.department.key !== "sales" && id !== "planning:dashboard") return false
 			found = true
 		}
 	}
@@ -98,6 +119,7 @@ const DEPARTMENT_CAPABILITY_KEYS = {
 /** Exact backend `CAPABILITY_SOURCES` keys needed to evaluate `sections` and optional `departmentKey`. */
 export function getRequiredCapabilityKeys(sections = [], departmentKey = "") {
 	const keys = new Set()
+	const planningIds = new Set()
 	const addDepartment = (dept, includePlanningReports = false) => {
 		const mapped = DEPARTMENT_CAPABILITY_KEYS[dept]
 		if (!mapped) return false
@@ -115,8 +137,17 @@ export function getRequiredCapabilityKeys(sections = [], departmentKey = "") {
 			const entry = getCatalogueCard(id)
 			if (!entry) continue
 			if (entry.department.key === "sales" && entry.card.partner) continue
+			if (entry.department.key === "planning" && departmentKey !== "planning") {
+				planningIds.add(id)
+				continue
+			}
 			if (!addDepartment(entry.department.key, id === "planning:reports")) return null
 		}
+	}
+	if (planningIds.size === 1 && planningIds.has("planning:dashboard")) {
+		keys.add("planning_dashboard")
+	} else if (planningIds.size > 0) {
+		addDepartment("planning", planningIds.has("planning:reports"))
 	}
 	return [...keys]
 }
@@ -126,7 +157,9 @@ export async function getReadableSections(sections, all = {}, boot = undefined) 
 	const resolved = sections.map((section) => ({ label: section.label, cards: section.cards.map(getCatalogueCard).filter(Boolean) }))
 	const departmentKeys = [...new Set(resolved.flatMap((section) => section.cards.map((entry) => entry.department.key)))]
 	const includePartner = resolved.some((section) => section.cards.some((entry) => Boolean(entry.card.partner)))
-	const readable = await getReadableCardKeys(departmentKeys, all, { includePartner })
+	const planningCards = resolved.flatMap((section) => section.cards.filter((entry) => entry.department.key === "planning"))
+	const planningDashboardOnly = planningCards.length > 0 && planningCards.every((entry) => entry.id === "planning:dashboard")
+	const readable = await getReadableCardKeys(departmentKeys, all, { includePartner, planningDashboardOnly })
 	return resolved
 		.map((section) => ({
 			label: section.label,

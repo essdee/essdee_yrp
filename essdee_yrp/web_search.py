@@ -11,6 +11,7 @@ from essdee_yrp.ie import api as ie_api
 from essdee_yrp.merch import web_workspace as merch
 from essdee_yrp.merch_pd import web_workspace as merch_pd
 from essdee_yrp.merch_purchase import web_workspace as merch_purchase
+from essdee_yrp.planning import dashboard_workspace as planning_dashboard
 from essdee_yrp.planning import web_workspace as planning
 from essdee_yrp.product_development import web_workspace as product_development
 from essdee_yrp.purchase import web_capabilities as purchase
@@ -51,6 +52,13 @@ def get_department_capabilities(departments=None) -> dict:
 	if departments:
 		requested = frappe.parse_json(departments) if isinstance(departments, str) else departments
 		if isinstance(requested, (list, tuple, set)):
-			keys = [key for key in requested if key in CAPABILITY_SOURCES]
-			return {key: CAPABILITY_SOURCES[key]() for key in keys}
+			payload = {}
+			for key in requested:
+				if key == "planning_dashboard" and "planning" not in payload:
+					payload["planning"] = {
+						"sections": {"dashboard": {"can_read": bool(planning_dashboard.has_dashboard_access())}}
+					}
+				elif key in CAPABILITY_SOURCES:
+					payload[key] = CAPABILITY_SOURCES[key]()
+			return payload
 	return {key: get_capabilities() for key, get_capabilities in CAPABILITY_SOURCES.items()}

@@ -34,6 +34,17 @@ class TestDepartmentCapabilities(TestCase):
 		self.assertEqual(result, {"sales": {"ok": "sales"}, "planning": {"ok": "planning"}})
 		self.assertEqual(called, ["sales", "planning"])
 
+	def test_planning_dashboard_subsource_skips_full_planning_capabilities(self):
+		called = []
+		sources = {"sales": lambda: {"sections": {}}, "planning": lambda: called.append("planning") or {}}
+		with (
+			patch.dict(web_search.CAPABILITY_SOURCES, sources, clear=True),
+			patch.object(web_search.planning_dashboard, "has_dashboard_access", return_value=True),
+		):
+			result = web_search.get_department_capabilities(departments='["sales", "planning_dashboard"]')
+		self.assertEqual(called, [])
+		self.assertEqual(result, {"sales": {"sections": {}}, "planning": {"sections": {"dashboard": {"can_read": True}}}})
+
 	def test_shares_one_report_access_scope(self):
 		scopes = []
 

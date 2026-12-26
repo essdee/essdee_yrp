@@ -113,7 +113,7 @@ test("Sales-only ConfiguredWorkspace uses getSalesCapabilities (or no API for pa
 	assert.equal(isSalesOnlySections([{ label: "Mix", cards: ["sales:orders", "merch:lots"] }]), false)
 	assert.deepEqual(
 		getRequiredCapabilityKeys([{ label: "Sales", cards: ["sales:production_orders", "planning:dashboard", "sales:orders"] }], "sales"),
-		["sales", "planning"],
+		["sales", "planning_dashboard"],
 	)
 	assert.deepEqual(
 		getRequiredCapabilityKeys([{ label: "Planning", cards: ["planning:reports"] }], ""),

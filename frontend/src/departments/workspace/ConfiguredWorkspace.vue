@@ -33,6 +33,7 @@ import {
 	hasNativeSalesSectionCards,
 	hasPartnerSectionCards,
 	hasSalesReportsCard,
+	isLightSalesSections,
 	isSalesOnlySections,
 	loadDepartmentCardSources,
 } from "./workspaceSections.js"
@@ -55,15 +56,19 @@ async function load() {
 	try {
 		// When the customised layout includes partner cards, start partner boot/policy in parallel with capabilities.
 		const partnerWarmup = hasPartnerSectionCards(view.sections) ? getVisibleSalesCards({}, { includePartner: true }).catch(() => []) : null
-		const salesOnly = (!props.departmentKey || props.departmentKey === "sales") && isSalesOnlySections(view.sections)
-		if (salesOnly) {
+		const lightSales = (!props.departmentKey || props.departmentKey === "sales") && isLightSalesSections(view.sections)
+		if (lightSales) {
+			const salesOnly = isSalesOnlySections(view.sections)
 			const needsNative = hasNativeSalesSectionCards(view.sections)
-			const [sales] = await Promise.all([
-				needsNative ? getSalesCapabilities().then((value) => value || {}) : Promise.resolve({}),
+			const capabilityKeys = getRequiredCapabilityKeys(view.sections, props.departmentKey)
+			const [all] = await Promise.all([
+				salesOnly
+					? (needsNative ? getSalesCapabilities().then((sales) => ({ sales: sales || {} })) : Promise.resolve({}))
+					: getDepartmentCapabilities(capabilityKeys).then((value) => value || {}),
 				partnerWarmup,
 			])
-			sections.value = await getReadableSections(view.sections, { sales })
-			reports.value = props.departmentKey === "sales" && hasSalesReportsCard(view.sections) ? await getSalesReportTabs(sales) : []
+			sections.value = await getReadableSections(view.sections, all)
+			reports.value = props.departmentKey === "sales" && hasSalesReportsCard(view.sections) ? await getSalesReportTabs(all.sales) : []
 			reportQueryKey.value = "report"
 			return
 		}
