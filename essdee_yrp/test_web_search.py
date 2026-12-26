@@ -18,6 +18,46 @@ class TestDepartmentCapabilities(TestCase):
 				{"cutting": {"cutting-plans": {"can_read": True}}, "merch": {"sections": {}}},
 			)
 
+	def test_filters_to_requested_departments_only(self):
+		called = []
+
+		def make(name):
+			def fn():
+				called.append(name)
+				return {"ok": name}
+
+			return fn
+
+		sources = {"sales": make("sales"), "planning": make("planning"), "cutting": make("cutting")}
+		with patch.dict(web_search.CAPABILITY_SOURCES, sources, clear=True):
+			result = web_search.get_department_capabilities(departments='["sales", "planning", "unknown"]')
+		self.assertEqual(result, {"sales": {"ok": "sales"}, "planning": {"ok": "planning"}})
+		self.assertEqual(called, ["sales", "planning"])
+
+	def test_planning_dashboard_subsource_skips_full_planning_capabilities(self):
+		called = []
+		sources = {"sales": lambda: {"sections": {}}, "planning": lambda: called.append("planning") or {}}
+		with (
+			patch.dict(web_search.CAPABILITY_SOURCES, sources, clear=True),
+			patch.object(web_search.planning_dashboard, "has_dashboard_access", return_value=True),
+		):
+			result = web_search.get_department_capabilities(departments='["sales", "planning_dashboard"]')
+		self.assertEqual(called, [])
+		self.assertEqual(result, {"sales": {"sections": {}}, "planning": {"sections": {"dashboard": {"can_read": True}}}})
+
+	def test_planning_dashboard_doctypes_match_frontend_workspace_sections(self):
+		from pathlib import Path
+		import re
+
+		src = (
+			Path(__file__).resolve().parent.parent
+			/ "frontend/src/departments/workspace/workspaceSections.js"
+		).read_text(encoding="utf-8")
+		match = re.search(r"PLANNING_DASHBOARD_DOCTYPES\s*=\s*\[([\s\S]*?)\]", src)
+		self.assertIsNotNone(match, "PLANNING_DASHBOARD_DOCTYPES not found in workspaceSections.js")
+		frontend_doctypes = tuple(re.findall(r'"([^"]+)"', match.group(1)))
+		self.assertEqual(frontend_doctypes, web_search.planning_dashboard.DASHBOARD_DOCTYPES)
+
 	def test_shares_one_report_access_scope(self):
 		scopes = []
 

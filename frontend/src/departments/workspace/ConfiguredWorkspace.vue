@@ -1,6 +1,6 @@
 <template>
 	<DepartmentPage :title="title" :show-title="false" flat inline-navigation>
-		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load({ force: true })" />
 		<WorkspaceLauncher
 			v-else
 			:title="title"
@@ -20,12 +20,23 @@
 import { onMounted, ref } from "vue"
 
 import { getDepartmentCapabilities } from "../../api/departmentSearch.js"
+import { getSalesCapabilities } from "../../api/sales.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
-import { DEPARTMENT_CARD_SOURCES } from "../search/departmentCards.js"
-import { hasPartnerSectionCards, getReadableSections, getWorkspaceView } from "./workspaceSections.js"
 import { getVisibleSalesCards } from "../sales/salesCards.js"
+import {
+	getReadableSections,
+	getRequiredCapabilityKeys,
+	getSalesReportTabs,
+	getWorkspaceView,
+	hasNativeSalesSectionCards,
+	hasPartnerSectionCards,
+	hasSalesReportsCard,
+	isLightSalesSections,
+	loadCachedWorkspaceCapabilities,
+	loadDepartmentCardSources,
+} from "./workspaceSections.js"
 
 /** `departmentKey` is set for an overridden department landing; without it this is the user's /workspace home. */
 const props = defineProps({ departmentKey: { type: String, default: "" } })
@@ -39,13 +50,35 @@ const sections = ref([])
 const reports = ref([])
 const reportQueryKey = ref("report")
 
-async function load() {
+async function load({ force = false } = {}) {
 	loading.value = true
 	loadError.value = ""
 	try {
-		// When the customised layout includes partner cards, start partner boot/policy in parallel with department capabilities.
+		// When the customised layout includes partner cards, start partner boot/policy in parallel with capabilities.
 		const partnerWarmup = hasPartnerSectionCards(view.sections) ? getVisibleSalesCards({}, { includePartner: true }).catch(() => []) : null
-		const [all] = await Promise.all([getDepartmentCapabilities().then((value) => value || {}), partnerWarmup])
+		const lightSales = (!props.departmentKey || props.departmentKey === "sales") && isLightSalesSections(view.sections)
+		if (lightSales) {
+			const needsNative = hasNativeSalesSectionCards(view.sections)
+			const [all] = await Promise.all([
+				needsNative
+					? loadCachedWorkspaceCapabilities("sales", () => getSalesCapabilities().then((sales) => ({ sales: sales || {} })), { force })
+					: Promise.resolve({}),
+				partnerWarmup,
+			])
+			sections.value = await getReadableSections(view.sections, all)
+			reports.value = props.departmentKey === "sales" && hasSalesReportsCard(view.sections) ? await getSalesReportTabs(all.sales) : []
+			reportQueryKey.value = "report"
+			return
+		}
+		const capabilityKeys = getRequiredCapabilityKeys(view.sections, props.departmentKey)
+		const cacheKey = `dept:${capabilityKeys ? [...capabilityKeys].sort().join(",") : "*"}`
+		const [all, DEPARTMENT_CARD_SOURCES] = await Promise.all([
+			capabilityKeys && !capabilityKeys.length
+				? Promise.resolve({})
+				: loadCachedWorkspaceCapabilities(cacheKey, () => getDepartmentCapabilities(capabilityKeys).then((value) => value || {}), { force }),
+			loadDepartmentCardSources(),
+			partnerWarmup,
+		])
 		const source = props.departmentKey ? await DEPARTMENT_CARD_SOURCES[props.departmentKey]?.(all, { includePartner: false }) : null
 		sections.value = await getReadableSections(view.sections, all)
 		reports.value = source?.reports || []

@@ -5,13 +5,15 @@ import ListTabs from "@/components/list/ListTabs.vue"
 import ListView from "@/components/list/ListView.vue"
 import IconButton from "@/components/common/IconButton.vue"
 import Icon from "@/components/ui/Icon.vue"
-import ReportView from "@/components/report/ReportView.vue"
 import { canAccessItem } from "@/permissions"
 import { getActiveTab, getTabCount, getVisibleTabs, getSharedReportFilters } from "@/config/workspaces/tabs"
+import { takeCountPrefetch } from "../../portalListPrefetch.js"
+import { markSalesPortalReady } from "../../portalReadiness.js"
 
 /** One workspace: header, a flat tab strip kept in `?tab=` (none for a `tabless` single-screen page), the active list, report or page, and document dialogs. */
 const route = useRoute()
 const router = useRouter()
+const ReportView = defineAsyncComponent(() => import("@/components/report/ReportView.vue").then((m) => m.default))
 const InvoicePreviewDialog = defineAsyncComponent(() => import("@/components/detail/invoices/InvoicePreviewDialog.vue"))
 const invoiceOpen = computed({
 	get: () => workspace.value.key === "packing-slips" && route.query.panel === "invoice" && Boolean(route.params.name) && Boolean(route.query.action),
@@ -51,6 +53,13 @@ const badge = computed(() => {
 })
 
 watch(() => active.value?.key, () => (selection.value = []))
+watch(
+	() => active.value?.type,
+	(type) => {
+		if (type && type !== "list") markSalesPortalReady()
+	},
+	{ immediate: true },
+)
 
 /** Fusion keeps the count of every loaded list tab, and loads Pending Orders on open (`preloadCount`) unless its list loads it. */
 function setCounts(listKey, values) {
@@ -58,7 +67,9 @@ function setCounts(listKey, values) {
 }
 
 async function preloadCount(tab) {
-	const count = await tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 })
+	const prefetched = takeCountPrefetch(tab.list.key, tab.fixedTab)
+	let count = prefetched ? await prefetched : null
+	if (count === null) count = await tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 })
 	setCounts(tab.list.key, { [tab.fixedTab]: count })
 }
 
