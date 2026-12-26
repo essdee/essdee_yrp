@@ -8,8 +8,10 @@ import { createMemoryHistory, createRouter, RouterView, useRouter } from "vue-ro
 
 import { call } from "@/api/client"
 import { startWebSessionManager } from "@/auth/session-manager"
+import { CREDIT_NOTE_ACTION } from "@/config/lists/return-goods"
 import { ppoReport } from "@/config/reports/stock"
 import { stockWorkspace } from "@/config/workspaces/stock"
+import { canAccess } from "@/permissions"
 import { getFusionPath } from "@/router/fusion-paths"
 import { routes as partnerRoutes } from "@/router/routes"
 import {
@@ -280,5 +282,258 @@ describe("Sales portal wiring inside /web", () => {
 
 		app.unmount()
 		expect(portalTarget.value).toBeUndefined()
+	})
+
+	it("matches partner guard allow/deny for EVERY partner route, redirect, and alias (including return_goods/credit_note/:name)", async () => {
+		const Dummy = { render: () => h("div") }
+		const stubComponents = (list) =>
+			list.map((route) => ({
+				...route,
+				...(route.component ? { component: Dummy } : {}),
+				...(Array.isArray(route.children) ? { children: stubComponents(route.children) } : {}),
+			}))
+
+		const partnerRouter = createRouter({ history: createMemoryHistory("/partner/"), routes: stubComponents(partnerRoutes) })
+		partnerRouter.beforeEach((to) => {
+			if (to.meta.public) return true
+			if (to.redirectedFrom && !canAccess(to.redirectedFrom)) return { name: "access-denied", replace: true }
+			if (!canAccess(to)) return { name: "access-denied", replace: true }
+			return true
+		})
+
+		const webRouter = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: Dummy },
+				...stubComponents(SALES_PORTAL_ROUTES),
+			],
+		})
+		webRouter.beforeEach(guardSalesPortalRoute)
+
+		const joinPath = (base, seg) => {
+			if (seg.startsWith("/")) return seg
+			const cleanBase = base.replace(/\/+$/, "")
+			const cleanSeg = seg.replace(/^\/+/, "")
+			return cleanSeg ? `${cleanBase}/${cleanSeg}` : cleanBase || "/"
+		}
+		const samplePath = (pattern) =>
+			pattern
+				.replace(/:name\b/g, "RG-2526-0003")
+				.replace(/:supplier\b/g, "SUP-1")
+				.replace(/:location\b/g, "LOC-1")
+				.replace(/:groupId\b/g, "1")
+				.replace(/:reportId\b/g, "1")
+
+		const concretePaths = []
+		const walk = (list, base = "") => {
+			for (const route of list) {
+				if (["login", "home", "not-found"].includes(route.name)) continue
+				const full = joinPath(base, route.path || "")
+				const aliases = route.alias ? (Array.isArray(route.alias) ? route.alias : [route.alias]) : []
+				const isShellRoot = route.path === "/" && Array.isArray(route.children)
+				if (!isShellRoot) {
+					concretePaths.push(samplePath(full))
+					for (const alias of aliases) {
+						concretePaths.push(samplePath(alias.startsWith("/") ? alias : joinPath(base, alias)))
+					}
+				}
+				if (Array.isArray(route.children)) walk(route.children, full)
+			}
+		}
+		walk(partnerRoutes)
+		expect(concretePaths.length).toBeGreaterThan(70)
+
+		const roleScenarios = [
+			{
+				label: "Sales User",
+				payload: makeBootPayload({
+					roles: ["Sales User"],
+					policy: [
+						"pages.orders",
+						"pages.orderProcess",
+						"pages.packingSlips",
+						"pages.returnGoods",
+						"routePolicies.orderCreate",
+						"routePolicies.orderEdit",
+						"routePolicies.orderDetail",
+						"routePolicies.returnGoodsCreate",
+						"routePolicies.returnGoodsEdit",
+						"routePolicies.returnGoodsDetail",
+					],
+					permissions: {
+						"YRP Sales Order": { read: true },
+						"YRP Delivery Note": { read: true },
+						"EYP Return Goods": { read: true, create: true, write: true },
+					},
+				}),
+			},
+			{
+				label: "Fabric User",
+				payload: makeBootPayload({
+					roles: ["Fabric User"],
+					policy: ["pages.fabricBills"],
+					permissions: { "SD YRP Fabric Bill": { read: true, create: true, write: true } },
+				}),
+			},
+			{
+				label: "Relay User",
+				payload: makeBootPayload({
+					roles: ["Relay Communication User"],
+					policy: [],
+					can_open_relay: true,
+					permissions: {},
+				}),
+			},
+			{
+				label: "System Manager",
+				payload: makeBootPayload({
+					roles: ["System Manager"],
+					policy: [
+						"pages.orders",
+						"pages.orderProcess",
+						"pages.packingSlips",
+						"pages.stock",
+						"pages.returnGoods",
+						"pages.accounts",
+						"pages.supplier",
+						"pages.agent",
+						"pages.salesRepresentative",
+						"pages.distributorStock",
+						"pages.masters",
+						"pages.scheme",
+						"pages.merchandiser",
+						"pages.audit",
+						"routePolicies.orderCreate",
+						"routePolicies.orderEdit",
+						"routePolicies.orderDetail",
+						"routePolicies.stockCreate",
+						"routePolicies.packingSlipEdit",
+						"routePolicies.packingSlipCarton",
+						"routePolicies.returnGoodsCreate",
+						"routePolicies.returnGoodsEdit",
+						"routePolicies.returnGoodsDetail",
+						"routePolicies.returnGoodsCreditNote",
+						"routePolicies.merchandiserCreate",
+						"routePolicies.merchandiserEdit",
+						"routePolicies.auditInventoryCreate",
+						"components.masterTabs.schemes",
+						"components.masterActions.createCustomer",
+						"components.masterActions.editCustomer",
+						"components.masterActions.createItem",
+						"components.masterActions.manageItem",
+						"components.masterActions.createSalesPartner",
+						"components.masterActions.editSalesPartner",
+						"components.agentTabs.commission",
+						"components.salesmanProductActions.create",
+						"components.salesPersonActions.create",
+						"components.salesPersonActions.manage",
+						"components.auditTabs.inventory",
+						"components.auditTabs.fixedAssets",
+						"components.fixedAssets.create",
+						"components.fixedAssets.verify",
+						"components.auditActions.settings",
+					],
+					permissions: {
+						"YRP Sales Order": { read: true },
+						"YRP Delivery Note": { read: true },
+						"EYP Return Goods": { read: true, create: true, write: true },
+						"Sales Invoice": { read: true },
+						"EYP Scheme": { read: true },
+						"EYP Cutting Ratio Calculation": { read: true, create: true, write: true },
+						"EYP Inventory Audit": { read: true, create: true },
+						"EYP Process Audit": { read: true, create: true },
+						"EYP Commission Statement": { read: true },
+						Customer: { read: true, create: true, write: true },
+						Item: { read: true, create: true, write: true },
+						"Sales Partner": { read: true, create: true, write: true },
+						"Sales Person": { read: true, create: true, write: true },
+					},
+				}),
+			},
+		]
+
+		for (const scenario of roleScenarios) {
+			resetPartnerBootForTests()
+			setActivePinia(createPinia())
+			vi.restoreAllMocks()
+			vi.spyOn(globalThis, "fetch").mockResolvedValue({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				json: async () => ({ message: scenario.payload }),
+			})
+			await ensurePartnerBoot()
+
+			for (const pPath of concretePaths) {
+				await partnerRouter.push("/access-denied")
+				await partnerRouter.push(pPath)
+				const pCurrent = partnerRouter.currentRoute.value
+
+				await webRouter.push("/sales/access-denied")
+				await webRouter.push(`/sales${pPath}`)
+				const wCurrent = webRouter.currentRoute.value
+
+				const partnerDenied = pCurrent.name === "access-denied"
+				const webDenied = wCurrent.name === "sales-access-denied"
+
+				expect(
+					webDenied,
+					`[${scenario.label}] allow/deny mismatch on ${pPath} (partner=${pCurrent.fullPath}, web=${wCurrent.fullPath})`,
+				).toBe(partnerDenied)
+
+				if (!partnerDenied && pPath !== "/access-denied") {
+					expect(
+						wCurrent.fullPath,
+						`[${scenario.label}] final destination mismatch on ${pPath}`,
+					).toBe(`/sales${pCurrent.fullPath}`)
+				}
+			}
+		}
+
+		// P3: return_goods/credit_note/:name redirect uses the partner CREDIT_NOTE_ACTION constant ("credit-note")
+		await webRouter.push("/sales/return_goods/credit_note/RG-2526-0003")
+		expect(webRouter.currentRoute.value.name).toBe("sales-return-goods-detail")
+		expect(webRouter.currentRoute.value.query.action).toBe(CREDIT_NOTE_ACTION)
+		expect(webRouter.currentRoute.value.query.action).toBe("credit-note")
+	})
+
+	it("fails closed (denies access) when a salesPortal route has no matching partner route meta", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: makeBootPayload({ roles: ["System Manager"] }) }),
+		})
+
+		const unknownRoute = {
+			name: "sales-nonexistent-portal-page",
+			path: "/sales/nonexistent-portal-page",
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-nonexistent-portal-page", path: "/sales/nonexistent-portal-page", meta: { salesPortal: true } },
+			],
+		}
+		expect(await guardSalesPortalRoute(unknownRoute)).toEqual({ name: "sales-access-denied", replace: true })
+
+		const unknownRedirect = {
+			name: "sales-orders",
+			path: "/sales/orders",
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+			],
+			redirectedFrom: {
+				name: "sales-mystery-redirect",
+				path: "/sales/mystery-redirect",
+				meta: { salesPortal: true },
+				matched: [
+					{ path: "/sales", meta: { salesPortal: true } },
+					{ name: "sales-mystery-redirect", path: "/sales/mystery-redirect", meta: { salesPortal: true } },
+				],
+			},
+		}
+		expect(await guardSalesPortalRoute(unknownRedirect)).toEqual({ name: "sales-access-denied", replace: true })
 	})
 })

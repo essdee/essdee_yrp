@@ -60,6 +60,7 @@ export const PORTAL_ROUTE_NAMES = new Set([
 	"retail-summaries-detail",
 	"return-goods",
 	"return-goods-create",
+	"return-goods-credit-note-redirect",
 	"return-goods-detail",
 	"return-goods-edit",
 	"sales-partner-edit",
