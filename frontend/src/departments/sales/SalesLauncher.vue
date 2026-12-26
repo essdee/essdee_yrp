@@ -21,6 +21,7 @@ import WorkspaceLauncher from "../../components/common/WorkspaceLauncher.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
 import { salesReportTabs } from "../departmentReports.js"
 import { SALES_WORKSPACES } from "../launcherCards.js"
+import { loadPortalGuard } from "./portalGuardLoader.js"
 
 const loading = ref(true)
 const error = ref("")
@@ -39,7 +40,7 @@ const visibleItems = computed(() =>
 async function loadPartnerCards() {
 	if (!partnerInstalled()) return new Set()
 	try {
-		const { getPermittedPortalCardKeys } = await import("./portalGuard.js")
+		const { getPermittedPortalCardKeys } = await loadPortalGuard()
 		return await getPermittedPortalCardKeys()
 	} catch {
 		return new Set()
