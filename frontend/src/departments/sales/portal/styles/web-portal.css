@@ -12,16 +12,17 @@
 @source "../../SalesBottomNav.vue";
 
 .sales-portal {
-	--brand: var(--erp-accent);
-	--brand-pressed: var(--erp-accent-hover);
+	/* Light-mode terracotta ramp stepped to 700/800 so accent text and solid buttons exceed WCAG AA (6.05:1 on white, 5.12:1 on accent-soft) while keeping the exact /web hue. */
+	--brand: var(--erp-accent-700);
+	--brand-pressed: var(--erp-accent-800);
 	--brand-soft: var(--erp-accent-soft);
 	--brand-outline: var(--erp-accent-border);
 
 	--canvas: var(--erp-canvas);
-	--accent: var(--erp-accent);
-	--accent-hover: var(--erp-accent-hover);
+	--accent: var(--erp-accent-700);
+	--accent-hover: var(--erp-accent-800);
 	--accent-soft: var(--erp-accent-soft);
-	--accent-ring: color-mix(in srgb, var(--erp-accent) 30%, transparent);
+	--accent-ring: color-mix(in srgb, var(--erp-accent-700) 30%, transparent);
 
 	--glass-surface: color-mix(in srgb, var(--erp-surface) 84%, transparent);
 	--glass-blur: 14px;
@@ -122,13 +123,19 @@
 
 :root[data-theme="dark"] .sales-portal,
 :root.erp-dark .sales-portal {
+	--brand: var(--erp-accent);
+	--brand-pressed: var(--erp-accent-hover);
+	--accent: var(--erp-accent);
+	--accent-hover: var(--erp-accent-hover);
 	--accent-ring: color-mix(in srgb, var(--erp-accent) 35%, transparent);
 	--glass-surface: color-mix(in srgb, var(--erp-surface-raised) 84%, transparent);
 	--surface-white: var(--erp-bg);
 	--surface-gray-3: var(--erp-surface-hover);
 	--surface-red-6: var(--erp-danger);
 	--ink-gray-3: var(--erp-border-strong);
-	--ink-gray-6: var(--erp-text-muted);
+	--ink-gray-4: var(--erp-text-muted);
+	--ink-gray-5: #C8C3BA;
+	--ink-gray-6: #C8C3BA;
 	--outline-gray-4: var(--erp-text-subtle);
 	--outline-red-2: color-mix(in srgb, var(--erp-danger) 45%, transparent);
 	--overlay: rgba(0, 0, 0, 0.6);

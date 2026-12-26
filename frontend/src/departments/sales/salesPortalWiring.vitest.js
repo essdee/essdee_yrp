@@ -206,7 +206,7 @@ describe("Sales portal wiring inside /web", () => {
 		expect(css).not.toMatch(/^:root\s*\{/m)
 		expect(css).toContain(".sales-portal {")
 		expect(css).toContain("--canvas: var(--erp-canvas);")
-		expect(css).toContain("--accent: var(--erp-accent);")
+		expect(css).toContain("--accent: var(--erp-accent-700);")
 		expect(css).toContain("--surface-cards: var(--erp-surface);")
 		expect(css).toContain(":root.erp-dark .sales-portal")
 		expect(css).toContain(':root[data-theme="dark"] .sales-portal')
@@ -956,5 +956,41 @@ describe("Sales portal wiring inside /web", () => {
 				expect(trimmed).toContain(".sales-portal")
 			}
 		}
+	})
+
+	it("meets >=4.5:1 WCAG AA for light-mode Sales accent and matches or exceeds /partner dark-mode muted contrast", () => {
+		const enterpriseCss = readFileSync(resolve(process.cwd(), "src/styles/enterprise.css"), "utf8")
+		const portalCss = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+
+		const hexToRgb = (hex) => {
+			const h = hex.replace("#", "")
+			return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+		}
+		const relLum = ([r, g, b]) => {
+			const f = (v) => {
+				const s = v / 255
+				return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+			}
+			return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+		}
+		const contrast = (a, b) => {
+			const l1 = relLum(hexToRgb(a))
+			const l2 = relLum(hexToRgb(b))
+			return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+		}
+
+		const lightAccentHex = enterpriseCss.match(/--erp-accent-700:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const lightSurfaceHex = enterpriseCss.match(/--erp-surface:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const lightSoftHex = enterpriseCss.match(/--erp-accent-50:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const darkSurfaceHex = enterpriseCss.match(/:root\.erp-dark\s*\{[\s\S]*?--erp-surface:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const darkMutedHex = portalCss.match(/:root\.erp-dark \.sales-portal\s*\{[\s\S]*?--ink-gray-5:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+
+		expect(lightAccentHex).toBeTruthy()
+		expect(darkMutedHex).toBeTruthy()
+		// Light mode accent on white surface / white button text and on accent-soft chip
+		expect(contrast(lightAccentHex, lightSurfaceHex)).toBeGreaterThanOrEqual(4.5)
+		expect(contrast(lightAccentHex, lightSoftHex)).toBeGreaterThanOrEqual(4.5)
+		// Dark mode muted text at least as strong as /partner (#b9c3cf on #14171a = 10.08)
+		expect(contrast(darkMutedHex, darkSurfaceHex)).toBeGreaterThanOrEqual(contrast("#b9c3cf", "#14171a"))
 	})
 })
