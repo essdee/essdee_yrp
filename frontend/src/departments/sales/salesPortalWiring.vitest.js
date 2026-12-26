@@ -1050,4 +1050,35 @@ describe("Sales portal wiring inside /web", () => {
 		app.unmount()
 		host.remove()
 	})
+
+	it("coalesces Sales portal chunks in Vite config without touching non-Sales chunks and keeps off-screen widgets lazy", () => {
+		const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.js"), "utf8")
+		expect(viteConfig).toContain("manifest: true")
+		expect(viteConfig).toContain("includeDependenciesRecursively: false")
+		expect(viteConfig).toContain("sales-portal-boot")
+		expect(viteConfig).toContain("sales-portal-core")
+		expect(viteConfig).toContain("sales-portal-ws-orders")
+		expect(viteConfig).toContain("sales-portal-ws-packing-slips")
+
+		const workspacePage = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/pages/WorkspacePage.vue"), "utf8")
+		expect(workspacePage).not.toMatch(/^import ReportView from /m)
+		expect(workspacePage).toContain('import("@/components/report/ReportView.vue")')
+
+		const listView = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/components/list/ListView.vue"), "utf8")
+		expect(listView).not.toMatch(/^import ListCards from /m)
+		expect(listView).not.toMatch(/^import BackgroundListExport from /m)
+		expect(listView).not.toMatch(/^import \{ downloadTable \} from /m)
+		expect(listView).toContain('import("@/utils/export")')
+
+		const listFilters = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/components/list/ListFilters.vue"), "utf8")
+		expect(listFilters).toContain('v-if="isDialogOpen"')
+
+		const filterControl = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/components/list/FilterControl.vue"), "utf8")
+		expect(filterControl).not.toMatch(/^import LinkInput from /m)
+		expect(filterControl).not.toMatch(/^import MultiLinkInput from /m)
+
+		const shell = readFileSync(resolve(process.cwd(), "src/departments/sales/SalesPortalShell.vue"), "utf8")
+		expect(shell).not.toMatch(/^import NewsLetterDialog from /m)
+		expect(shell).toContain("boot.hasNewsLetters")
+	})
 })

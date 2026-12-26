@@ -5,13 +5,13 @@ import ListTabs from "@/components/list/ListTabs.vue"
 import ListView from "@/components/list/ListView.vue"
 import IconButton from "@/components/common/IconButton.vue"
 import Icon from "@/components/ui/Icon.vue"
-import ReportView from "@/components/report/ReportView.vue"
 import { canAccessItem } from "@/permissions"
 import { getActiveTab, getTabCount, getVisibleTabs, getSharedReportFilters } from "@/config/workspaces/tabs"
 
 /** One workspace: header, a flat tab strip kept in `?tab=` (none for a `tabless` single-screen page), the active list, report or page, and document dialogs. */
 const route = useRoute()
 const router = useRouter()
+const ReportView = defineAsyncComponent(() => import("@/components/report/ReportView.vue").then((m) => m.default))
 const InvoicePreviewDialog = defineAsyncComponent(() => import("@/components/detail/invoices/InvoicePreviewDialog.vue"))
 const invoiceOpen = computed({
 	get: () => workspace.value.key === "packing-slips" && route.query.panel === "invoice" && Boolean(route.params.name) && Boolean(route.query.action),

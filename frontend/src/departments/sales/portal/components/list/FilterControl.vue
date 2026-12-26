@@ -1,9 +1,10 @@
 <script setup>
-import { computed, useId } from "vue"
+import { computed, defineAsyncComponent, useId } from "vue"
 import Input from "@/components/ui/Input.vue"
-import LinkInput from "@/components/ui/LinkInput.vue"
-import MultiLinkInput from "@/components/ui/MultiLinkInput.vue"
 import Select from "@/components/ui/Select.vue"
+
+const LinkInput = defineAsyncComponent(() => import("@/components/ui/LinkInput.vue").then((m) => m.default))
+const MultiLinkInput = defineAsyncComponent(() => import("@/components/ui/MultiLinkInput.vue").then((m) => m.default))
 
 const props = defineProps({
 	filter: { type: Object, required: true },
