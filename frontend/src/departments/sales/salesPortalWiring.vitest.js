@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createApp, defineComponent, h, nextTick } from "vue"
+import { createApp, defineComponent, h, nextTick, onBeforeUnmount, onMounted } from "vue"
 import { createMemoryHistory, createRouter, RouterView, useRouter } from "vue-router"
 
 import { call } from "@/api/client"
@@ -535,5 +535,111 @@ describe("Sales portal wiring inside /web", () => {
 			},
 		}
 		expect(await guardSalesPortalRoute(unknownRedirect)).toEqual({ name: "sales-access-denied", replace: true })
+	})
+
+	it("mounts SalesPortalShell child routes once without remounting after guard boot, and retries cleanly after a failed boot", async () => {
+		const payload = makeBootPayload()
+		const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		let mounts = 0
+		let unmounts = 0
+		const Probe = defineComponent({
+			setup() {
+				onMounted(() => { mounts += 1 })
+				onBeforeUnmount(() => { unmounts += 1 })
+				return () => h("div", { "data-single-mount": "ok" }, "ok")
+			},
+		})
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: Probe, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		router.beforeEach(guardSalesPortalRoute)
+
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({ render: () => h(RouterView) })
+		app.use(createPinia())
+		app.use(router)
+		app.mount(host)
+
+		await nextTick()
+		await Promise.resolve()
+		await nextTick()
+
+		// Must mount once and never unmount/remount after guard already loaded boot
+		expect(mounts).toBe(1)
+		expect(unmounts).toBe(0)
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+
+		app.unmount()
+		host.remove()
+
+		// Retry after a failed boot still works and mounts the child once on success
+		resetPartnerBootForTests()
+		setActivePinia(createPinia())
+		mounts = 0
+		unmounts = 0
+		fetchMock.mockReset()
+		fetchMock.mockRejectedValueOnce(new Error("Boot unavailable"))
+		fetchMock.mockRejectedValueOnce(new Error("Boot unavailable"))
+		fetchMock.mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+
+		const retryRouter = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: Probe, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		retryRouter.beforeEach(guardSalesPortalRoute)
+		await retryRouter.push("/sales/orders")
+		await retryRouter.isReady()
+
+		const host2 = document.createElement("div")
+		document.body.append(host2)
+		const app2 = createApp({ render: () => h(RouterView) })
+		app2.use(createPinia())
+		app2.use(retryRouter)
+		app2.mount(host2)
+
+		await vi.waitFor(() => expect(host2.textContent).toContain("Retry"))
+		expect(mounts).toBe(0)
+
+		const retryBtn = [...host2.querySelectorAll("button")].find((b) => b.textContent.trim() === "Retry")
+		expect(retryBtn).toBeDefined()
+		retryBtn.click()
+
+		await vi.waitFor(() => expect(host2.querySelector('[data-single-mount="ok"]')).not.toBeNull())
+		expect(mounts).toBe(1)
+		expect(unmounts).toBe(0)
+
+		app2.unmount()
+		host2.remove()
 	})
 })

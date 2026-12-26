@@ -38,15 +38,20 @@ onErrorCaptured((error) => {
 	return false
 })
 
-async function loadBoot() {
+async function loadBoot({ force = false } = {}) {
 	if (!partnerAvailable.value) {
 		loading.value = false
+		return
+	}
+	if (!force && isPartnerBootLoaded()) {
+		loading.value = false
+		bootError.value = ""
 		return
 	}
 	loading.value = true
 	bootError.value = ""
 	try {
-		await ensurePartnerBoot()
+		await ensurePartnerBoot({ force })
 	} catch (error) {
 		bootError.value = error?.message || "Unable to load Sales portal permissions."
 	} finally {
@@ -56,7 +61,7 @@ async function loadBoot() {
 
 onMounted(() => {
 	setPortalContainer(popupContainer.value)
-	loadBoot()
+	if (!isPartnerBootLoaded()) loadBoot()
 })
 
 onBeforeUnmount(() => {
@@ -84,7 +89,7 @@ onBeforeUnmount(() => {
 					<button
 						type="button"
 						class="rounded-md border border-outline-gray-2 bg-surface-cards px-3 py-1.5 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-2"
-						@click="loadBoot"
+						@click="loadBoot({ force: true })"
 					>
 						Retry
 					</button>
