@@ -138,6 +138,7 @@
 	"sales:merchandiser",
 	"sales:fabric_bills",
 	"sales:audit",
+	"sales:relay",
 	"sales:whatsapp_dashboard",
 	"planning:dashboard",
 	"planning:cutting_plans",

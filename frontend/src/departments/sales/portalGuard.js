@@ -134,7 +134,7 @@ export async function getPermittedPortalCardKeys() {
 	if (!boot) return new Set()
 	const allowed = new Set()
 	for (const [cardKey, navKey] of Object.entries(SALES_PORTAL_CARD_NAV_KEYS)) {
-		if (navKey === "relay-dashboard") {
+		if (navKey === "relay" || navKey === "relay-dashboard") {
 			if (useBootStore().canOpenRelay) allowed.add(cardKey)
 			continue
 		}

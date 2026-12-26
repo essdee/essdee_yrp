@@ -17,6 +17,7 @@ export const SALES_PORTAL_CARD_NAV_KEYS = {
 	merchandiser: "merchandiser",
 	fabric_bills: "fabric-bills",
 	audit: "audit",
+	relay: "relay",
 	whatsapp_dashboard: "relay-dashboard",
 }
 
@@ -37,6 +38,7 @@ export const SALES_PORTAL_CARDS = [
 	{ key: "merchandiser", label: "Merchandiser", description: "Create and review cutting ratio calculations.", icon: "pi pi-sliders-h", to: "/sales/merchandiser", partner: true },
 	{ key: "fabric_bills", label: "Fabric Bill", description: "Capture and review fabric bills with attached photos.", icon: "pi pi-receipt", to: "/sales/fabric-bills", partner: true },
 	{ key: "audit", label: "Audit", description: "Inventory, process and fixed asset audits, register and transfers.", icon: "pi pi-shield", to: "/sales/audit", partner: true },
+	{ key: "relay", label: "Relay", description: "Open the Relay WhatsApp inbox in a new tab.", icon: "pi pi-whatsapp", to: "/sales/relay", href: "/relay", external: true, partner: true },
 	{ key: "whatsapp_dashboard", label: "WhatsApp Dashboard", description: "Daily WhatsApp and Relay chats, tickets and team metrics.", icon: "pi pi-comments", to: "/sales/whatsapp-dashboard", partner: true },
 ]
 
@@ -57,6 +59,7 @@ export const SALES_PORTAL_SECTIONS = {
 	merchandiser: "merchandiser",
 	fabric_bills: "fabric-bills",
 	audit: "audit",
+	relay: "relay",
 	whatsapp_dashboard: "whatsapp-dashboard",
 }
 
@@ -83,5 +86,6 @@ export const SALES_PORTAL_OWNED_ROUTES = [
 	"/sales/merchandiser",
 	"/sales/fabric-bills",
 	"/sales/audit",
+	"/sales/relay",
 	"/sales/whatsapp-dashboard",
 ]
