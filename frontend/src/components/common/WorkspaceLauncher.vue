@@ -103,7 +103,7 @@ const props = defineProps({
 const selectedCardKey = ref("")
 const reportCards = inject(workspaceCardsSinkKey, null)
 
-const isVisible = (item) => isWorkspaceInLayout(item) && (item.external || canOpenList(item.to))
+const isVisible = (item) => isWorkspaceInLayout(item) && canOpenList(item.to)
 const visibleItems = computed(() => props.items.filter(isVisible))
 const visibleSections = computed(() => props.sections.map((section) => ({ label: section.label, items: section.items.filter(isVisible) })).filter((section) => section.items.length))
 const searchCards = computed(() => props.sections.length ? visibleSections.value.flatMap((section) => section.items.map((item) => ({ ...item, group: section.label }))) : visibleItems.value)
