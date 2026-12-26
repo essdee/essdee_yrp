@@ -1,5 +1,4 @@
-import { getCatalogueCard } from "../../departments/cardCatalogue.js"
-import { getWorkspacePaths } from "../../departments/registry.js"
+import { departments, getWorkspacePaths } from "../../departments/registry.js"
 import { SALES_PORTAL_CARD_NAV_KEYS } from "../../departments/sales/salesPortalViews.js"
 import { getDepartmentWorkspace } from "../../departments/workspace/departmentWorkspaces.js"
 import { isWorkspaceInLayout, lockedDepartment } from "../../router/departmentLock.js"
@@ -75,13 +74,23 @@ export function expectModuleSidebar(
 	const override = getDepartmentWorkspace(department.key, boot)
 	const sections = override?.sections || (lock && department.key === lock.key ? lock.sections : null)
 	if (Array.isArray(sections)) {
+		const pathsByDept = new Map()
+		const resolvePath = (deptKey, cardKey) => {
+			if (!pathsByDept.has(deptKey)) {
+				const dept = departments.find((d) => d.key === deptKey)
+				pathsByDept.set(deptKey, dept ? getWorkspacePaths(dept) : {})
+			}
+			return pathsByDept.get(deptKey)?.[cardKey]?.[0] || ""
+		}
 		let count = 0
 		for (const section of sections) {
 			for (const id of section.cards || []) {
-				const entry = getCatalogueCard(id)
-				if (!entry) continue
-				const card = entry.card
-				if (!canEstimateCard(entry.department.key, card.key, card.to, { boot, lock, partnerBoot })) continue
+				const sep = String(id || "").indexOf(":")
+				if (sep < 1) continue
+				const deptKey = id.slice(0, sep)
+				const cardKey = id.slice(sep + 1)
+				const to = resolvePath(deptKey, cardKey)
+				if (!canEstimateCard(deptKey, cardKey, to, { boot, lock, partnerBoot })) continue
 				count += 1
 				if (count > 1) return true
 			}

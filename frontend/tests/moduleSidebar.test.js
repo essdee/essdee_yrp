@@ -161,4 +161,9 @@ test("expectModuleSidebar reserves space before cards arrive only when >1 card i
 		}),
 		true,
 	)
+
+	// Must stay light in the entry chunk (never import cardCatalogue.js / department view configs)
+	const { readFileSync } = await import("node:fs")
+	const resSrc = readFileSync(new URL("../src/components/navigation/moduleSidebarReservation.js", import.meta.url), "utf8")
+	assert.doesNotMatch(resSrc, /cardCatalogue/)
 })
