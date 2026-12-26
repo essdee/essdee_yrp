@@ -596,7 +596,7 @@ describe("Sales portal wiring inside /web", () => {
 		// Must mount once and never unmount/remount after guard already loaded boot
 		expect(mounts).toBe(1)
 		expect(unmounts).toBe(0)
-		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("get_boot"))).toHaveLength(1)
 
 		app.unmount()
 		host.remove()
@@ -1080,5 +1080,88 @@ describe("Sales portal wiring inside /web", () => {
 		const shell = readFileSync(resolve(process.cwd(), "src/departments/sales/SalesPortalShell.vue"), "utf8")
 		expect(shell).not.toMatch(/^import NewsLetterDialog from /m)
 		expect(shell).toContain("boot.hasNewsLetters")
+	})
+
+	it("prefetches the active list and preloadCount during guardSalesPortalRoute only when permitted, and consumes it once", async () => {
+		const { clearListPrefetch, takeListPrefetch, takeCountPrefetch } = await import("./portalListPrefetch.js")
+		const { createServerListResource } = await import("@/components/list/server-resource")
+		const { parseListQuery, getServerArgs } = await import("@/components/list/query")
+		clearListPrefetch()
+
+		const rows = [{ name: "ORD-0001", customer: "Malabar" }]
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+			const str = String(url)
+			if (str.includes("get_all_orders")) {
+				return { ok: true, status: 200, headers: new Headers(), json: async () => ({ message: rows }) }
+			}
+			if (str.includes("get_pending_orders_count")) {
+				return { ok: true, status: 200, headers: new Headers(), json: async () => ({ message: 7 }) }
+			}
+			throw new Error(`Unexpected fetch: ${str}`)
+		})
+
+		// 1. Denied user (fail closed): zero list or count fetches!
+		window.partnerBoot = makeBootPayload({ policy: [], permissions: {}, is_internal: true })
+		const deniedLocation = {
+			name: "sales-orders",
+			path: "/sales/orders",
+			query: { tab: "all" },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+			],
+		}
+		const deniedResult = await guardSalesPortalRoute(deniedLocation)
+		expect(deniedResult).toEqual({ name: "sales-access-denied", replace: true })
+		expect(fetchSpy).not.toHaveBeenCalled()
+
+		// 2. Permitted user: prefetches get_all_orders + get_pending_orders_count in parallel with mount
+		resetPartnerBootForTests()
+		window.partnerBoot = makeBootPayload({
+			is_internal: true,
+			policy: ["pages.orders", "navigation.orders", "components.orderTabs.operations"],
+			permissions: { "YRP Sales Order": { read: true } },
+		})
+		const allowedLocation = {
+			name: "sales-orders",
+			path: "/sales/orders",
+			query: { tab: "all" },
+			meta: { salesPortal: true },
+			matched: [
+				{ path: "/sales", meta: { salesPortal: true } },
+				{ name: "sales-orders", path: "/sales/orders", meta: { salesPortal: true } },
+			],
+		}
+		const allowedResult = await guardSalesPortalRoute(allowedLocation)
+		expect(allowedResult).toBe(true)
+
+		const urls = fetchSpy.mock.calls.map(([u]) => String(u))
+		expect(urls.some((u) => u.includes("get_all_orders"))).toBe(true)
+		expect(urls.some((u) => u.includes("get_pending_orders_count"))).toBe(true)
+
+		// Consuming the count prefetch succeeds once and is empty on second take
+		const prefetchedCount = takeCountPrefetch("orders", "pending")
+		expect(prefetchedCount).not.toBeNull()
+		expect(await prefetchedCount).toBe(7)
+		expect(takeCountPrefetch("orders", "pending")).toBeNull()
+
+		// createServerListResource consumes the list prefetch once without firing a second get_all_orders call
+		const listConfig = allowedLocation.meta.workspace.tabs.find((t) => t.key === "all").list
+		const parsed = parseListQuery(listConfig, { tab: "all" }, { tabKey: "tab", fixedTab: "all" })
+		const beforeCount = fetchSpy.mock.calls.filter(([u]) => String(u).includes("get_all_orders")).length
+		const resource = createServerListResource(listConfig)
+		await resource.load(parsed, { page: 1 })
+		expect(resource.state.rows).toEqual(rows)
+		expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes("get_all_orders")).length).toBe(beforeCount)
+
+		// Reload (recount: true) fetches fresh from the server
+		const args = getServerArgs(listConfig, parsed, { page: 1, search: "" })
+		expect(takeListPrefetch("orders", "all", args)).toBeNull()
+		await resource.load(parsed, { page: 1, recount: true })
+		expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes("get_all_orders")).length).toBe(beforeCount + 1)
+
+		delete window.partnerBoot
+		clearListPrefetch()
 	})
 })

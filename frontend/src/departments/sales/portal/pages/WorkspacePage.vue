@@ -7,6 +7,7 @@ import IconButton from "@/components/common/IconButton.vue"
 import Icon from "@/components/ui/Icon.vue"
 import { canAccessItem } from "@/permissions"
 import { getActiveTab, getTabCount, getVisibleTabs, getSharedReportFilters } from "@/config/workspaces/tabs"
+import { takeCountPrefetch } from "../../portalListPrefetch.js"
 
 /** One workspace: header, a flat tab strip kept in `?tab=` (none for a `tabless` single-screen page), the active list, report or page, and document dialogs. */
 const route = useRoute()
@@ -58,7 +59,8 @@ function setCounts(listKey, values) {
 }
 
 async function preloadCount(tab) {
-	const count = await tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 })
+	const prefetched = takeCountPrefetch(tab.list.key, tab.fixedTab)
+	const count = await (prefetched ?? tab.list.tabs.find((item) => item.key === tab.fixedTab).count({ filters: [], limit: 0 }))
 	setCounts(tab.list.key, { [tab.fixedTab]: count })
 }
 

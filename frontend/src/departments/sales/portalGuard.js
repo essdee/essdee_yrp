@@ -1,10 +1,13 @@
 import { PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
+import { getServerArgs, parseListQuery } from "@/components/list/query"
 import { withWorkspaceDefaults } from "@/config/workspaces/defaults"
+import { getActiveTab, getVisibleTabs, isListRoute } from "@/config/workspaces/tabs"
 import { canAccess } from "@/permissions"
 import { translateFusionState } from "@/router/fusion-state"
 import { fromSalesRouteName, resolvePortalLocation, SALES_PORTAL_BASE } from "@/router/sales-route-names"
 import { evaluatePortalAccess } from "./portalAccessEval.js"
 import { ensurePartnerBoot, isPartnerInstalled } from "./portalBoot.js"
+import { seedCountPrefetch, seedListPrefetch } from "./portalListPrefetch.js"
 
 export { getPermittedPortalCardKeys } from "./portalCards.js"
 
@@ -116,6 +119,31 @@ function attachWorkspaceObjects(location, workspace) {
 	Object.assign(location.meta, merged)
 }
 
+function prefetchWorkspaceList(to, workspace) {
+	if (!workspace) return
+	const visibleTabs = getVisibleTabs(workspace)
+	const active = getActiveTab(workspace, to.query?.tab)
+	const panelOpen = Boolean(active?.panelQuery?.some((key) => to.query?.[key]))
+
+	if (active?.type === "list" && active.list && !active.list.localState && !panelOpen && isListRoute(to, active.list.key)) {
+		const queryOptions = { tabKey: active.fixedTab ? "tab" : "subtab", fixedTab: active.fixedTab ?? "" }
+		const parsed = parseListQuery(active.list, to.query, queryOptions)
+		const listTab = active.list.tabs.find((item) => item.key === parsed.tab)
+		if (listTab && typeof listTab.api === "function") {
+			const args = getServerArgs(active.list, parsed, { page: 1, search: "" })
+			seedListPrefetch(active.list.key, listTab.key, args, listTab.api(args))
+		}
+	}
+
+	for (const tab of visibleTabs) {
+		if (!tab.preloadCount || tab.key === active?.key) continue
+		const countTab = tab.list?.tabs?.find((item) => item.key === tab.fixedTab)
+		if (countTab && typeof countTab.count === "function") {
+			seedCountPrefetch(tab.list.key, tab.fixedTab, countTab.count({ filters: [], limit: 0 }))
+		}
+	}
+}
+
 /** Route guard for `/web/sales/<partner-route>` pages; lazily loaded only on Sales portal navigations. */
 export async function guardSalesPortalRoute(to) {
 	if (!to.meta?.salesPortal) return undefined
@@ -164,5 +192,6 @@ export async function guardSalesPortalRoute(to) {
 	if (!canAccess(to)) {
 		return { name: "sales-access-denied", replace: true }
 	}
+	prefetchWorkspaceList(to, workspace)
 	return true
 }
