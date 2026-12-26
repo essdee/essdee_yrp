@@ -1,12 +1,14 @@
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
 import { defineAsyncComponent } from "vue"
+import { withListDefaults } from "@/config/lists/defaults"
+import { salesmanProductsList } from "@/config/lists/salesman-products"
+import { withReportDefaults } from "@/config/reports/defaults"
+import { salesRepPerformanceReport, salesRepVisitsReport } from "@/config/reports/sales-rep"
 
 const page = { policy: "pages.salesRepresentative" }
 const personRead = { doctype: "Sales Person", ptype: "read" }
-const performance = reportConfigs["sales-rep-performance"]
-const visits = reportConfigs["sales-rep-visits"]
-const products = listConfigs["salesman-products"]
+const performance = withReportDefaults(salesRepPerformanceReport)
+const visits = withReportDefaults(salesRepVisitsReport)
+const products = withListDefaults(salesmanProductsList)
 /** Summary, Visit Details and Sales Person share Fusion's one filter state, so their filters stay on tab switch. */
 const FILTER_GROUP = "sales-rep"
 const SalesPersonFormDialog = () => import("@/components/sales-rep/SalesPersonFormDialog.vue")

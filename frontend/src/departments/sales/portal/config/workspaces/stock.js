@@ -1,10 +1,12 @@
 import { defineAsyncComponent } from "vue"
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { withListDefaults } from "@/config/lists/defaults"
+import { stockEntriesList } from "@/config/lists/stock-entries"
+import { withReportDefaults } from "@/config/reports/defaults"
+import { ppoReport } from "@/config/reports/stock"
 
 const page = { policy: "pages.stock" }
-const entries = listConfigs["stock-entries"]
-const ppo = reportConfigs.ppo
+const entries = withListDefaults(stockEntriesList)
+const ppo = withReportDefaults(ppoReport)
 const StockReport = defineAsyncComponent(() => import("@/components/stock/StockReport.vue"))
 const reportTab = (key, label, doctype) => ({ key, label, type: "component", component: StockReport, access: [page, { doctype, ptype: "read" }] })
 

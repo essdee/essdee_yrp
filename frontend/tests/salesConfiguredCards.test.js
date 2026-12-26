@@ -1,35 +1,106 @@
 import assert from "node:assert/strict"
+import { resolve } from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 
-import { setPortalGuardLoader } from "../src/departments/sales/portalGuardLoader.js"
-import { getDepartmentEntries } from "../src/departments/search/departmentCards.js"
+import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
+import { setPortalCardsLoader, setPortalGuardLoader } from "../src/departments/sales/portalGuardLoader.js"
+import { getDepartmentEntries, getSalesPartnerEntries } from "../src/departments/search/departmentCards.js"
+import * as departmentSearch from "../src/departments/search/departmentSearch.js"
 import { getReadableSections } from "../src/departments/workspace/workspaceSections.js"
 
 const ADMIN = { user: { name: "Administrator" } }
 const all = { sales: { sections: { production_orders: { can_read: true } } } }
 const sections = [{ label: "Sales", cards: ["sales:production_orders", "sales:orders", "sales:fabric_bills", "sales:relay"] }]
+const nonPartnerSections = [{ label: "Sales", cards: ["sales:production_orders"] }]
+const rootPath = fileURLToPath(new URL("../../", import.meta.url))
+const tick = async () => { await new Promise((done) => setImmediate(done)); await Vue.nextTick() }
 
 async function withPartner(installed, permitted, run) {
-	globalThis.window = { frappe: { boot: { partner_installed: installed } } }
-	setPortalGuardLoader(async () => ({ getPermittedPortalCardKeys: async () => new Set(permitted) }))
+	let loaderCalls = 0
+	globalThis.window = {
+		frappe: { boot: { partner_installed: installed } },
+		addEventListener() {},
+		removeEventListener() {},
+	}
+	setPortalCardsLoader(async () => {
+		loaderCalls += 1
+		return { getPermittedPortalCardKeys: async () => new Set(permitted) }
+	})
+	setPortalGuardLoader(null)
 	try {
-		return await run()
+		return await run(() => loaderCalls)
 	} finally {
 		delete globalThis.window
+		setPortalCardsLoader(null)
 		setPortalGuardLoader(null)
 	}
 }
 
-const keys = async () => (await getReadableSections(sections, all, ADMIN)).flatMap((section) => section.items.map((item) => item.key))
+const keys = async (list = sections) => (await getReadableSections(list, all, ADMIN)).flatMap((section) => section.items.map((item) => item.key))
 
 test("a customised Sales layout shows only the partner cards the partner policy grants", async () => {
-	assert.deepEqual(await withPartner(true, ["orders", "relay"], keys), ["sales:production_orders", "sales:orders", "sales:relay"])
-	assert.deepEqual(await withPartner(true, [], keys), ["sales:production_orders"])
-	assert.deepEqual(await withPartner(false, ["orders"], keys), ["sales:production_orders"])
+	assert.deepEqual(await withPartner(true, ["orders", "relay"], () => keys()), ["sales:production_orders", "sales:orders", "sales:relay"])
+	assert.deepEqual(await withPartner(true, [], () => keys()), ["sales:production_orders"])
+	assert.deepEqual(await withPartner(false, ["orders"], () => keys()), ["sales:production_orders"])
 })
 
-test("the /web search offers permitted partner cards but not external links", async () => {
-	const entries = await withPartner(true, ["orders", "relay"], () => getDepartmentEntries(all, { boot: ADMIN, lock: null }))
+test("a customised layout without partner cards never loads partner card permissions", async () => {
+	const result = await withPartner(true, ["orders"], async (getCalls) => {
+		const found = await keys(nonPartnerSections)
+		return { found, calls: getCalls() }
+	})
+	assert.deepEqual(result, { found: ["sales:production_orders"], calls: 0 })
+})
+
+test("the /web search skips partner permissions on initial load and loads only permitted partner cards when the user searches", async () => {
+	const entries = await withPartner(true, ["orders", "relay"], async (getCalls) => {
+		const initial = await getDepartmentEntries(all, { boot: ADMIN, lock: null, includePartner: false })
+		assert.equal(getCalls(), 0, "initial home load must not call partner card loader")
+		const partner = await getSalesPartnerEntries({ boot: ADMIN, lock: null })
+		assert.equal(getCalls(), 1, "searching loads partner card permissions once")
+		return [...initial, ...partner]
+	})
 	const found = entries.filter((entry) => entry.department.key === "sales" && entry.kind === "card").map((entry) => entry.item.key)
 	assert.deepEqual(found, ["production_orders", "orders"])
+})
+
+test("DepartmentSearch does not load partner cards on mount, then finds only permitted Sales cards on typing", async (t) => {
+	globalThis.document = { getElementById: () => ({ focus() {} }) }
+	t.after(() => { delete globalThis.document })
+	const InputText = (props) => Vue.h("input", props)
+	const RouterLink = (props, { slots }) => Vue.h("a", props, slots.default?.())
+
+	await withPartner(true, ["orders", "packing_slips"], async (getCalls) => {
+		const component = loadComponent(resolve(rootPath, "frontend/src/departments/search/DepartmentSearch.vue"), {
+			"primevue/inputtext": InputText,
+			"vue-router": { RouterLink, useRouter: () => ({ push() {} }) },
+			"../../api/departmentSearch.js": { getDepartmentCapabilities: async () => all },
+			"./departmentCards.js": {
+				getDepartmentEntries: (payload, opts) => getDepartmentEntries(payload, { boot: ADMIN, lock: null, ...opts }),
+				getSalesPartnerEntries: () => getSalesPartnerEntries({ boot: ADMIN, lock: null }),
+			},
+			"./departmentSearch.js": departmentSearch,
+		})
+		const root = mountComponent(component, {})
+		try {
+			await tick()
+			assert.equal(getCalls(), 0, "mounting DepartmentSearch on /web home must not load partner code")
+
+			const input = findNodes(root, (node) => node.type === "input")[0]
+			input.props["onUpdate:modelValue"]("packing")
+			await tick()
+			await tick()
+			assert.equal(getCalls(), 1, "typing into search loads partner cards")
+			const labels = findNodes(root, (node) => node.type === "a").map((a) => a.props.to)
+			assert.deepEqual(labels, ["/sales/packing-slips"])
+
+			input.props["onUpdate:modelValue"]("fabric")
+			await tick()
+			const unpermitted = findNodes(root, (node) => node.type === "a")
+			assert.equal(unpermitted.length, 0, "unpermitted partner card must not appear in search")
+		} finally {
+			root.__vue_app__.unmount()
+		}
+	})
 })

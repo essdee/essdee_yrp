@@ -1,10 +1,14 @@
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { withListDefaults } from "@/config/lists/defaults"
+import { packingSlipsList } from "@/config/lists/packing-slips"
+import { pickupManifestsList } from "@/config/lists/pickup-manifests"
+import { dailyCartonCountReport } from "@/config/reports/daily-carton-count"
+import { datewiseItemPackedReport } from "@/config/reports/datewise-item-packed"
+import { withReportDefaults } from "@/config/reports/defaults"
 
-const slips = listConfigs["packing-slips"]
-const manifests = listConfigs["pickup-manifests"]
-const packedItems = reportConfigs["datewise-item-packed"]
-const dailyCartons = reportConfigs["daily-carton-count"]
+const slips = withListDefaults(packingSlipsList)
+const manifests = withListDefaults(pickupManifestsList)
+const packedItems = withReportDefaults(datewiseItemPackedReport)
+const dailyCartons = withReportDefaults(dailyCartonCountReport)
 const listTab = (key, label, extra = {}) => ({
 	key,
 	label,

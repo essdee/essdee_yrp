@@ -25,7 +25,11 @@ import { useBootStore } from "@/stores/boot"
 import { useSessionStore } from "@/stores/session"
 import { PORTAL_CONTAINER_ID, portalTarget } from "@/utils/portal-target"
 import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from "./portalBoot.js"
+import { SALES_DENSITY_STORAGE_KEY, salesPortalDensity, setSalesPortalDensity } from "./portalDensity.js"
+import { PORTAL_NAV_ACCESS, PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
+import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
+import SalesBottomNav from "./SalesBottomNav.vue"
 import SalesPortalShell from "./SalesPortalShell.vue"
 import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
 import { SALES_PORTAL_CARDS } from "./salesPortalViews.js"
@@ -203,7 +207,7 @@ describe("Sales portal wiring inside /web", () => {
 		expect(css).not.toMatch(/^:root\s*\{/m)
 		expect(css).toContain(".sales-portal {")
 		expect(css).toContain("--canvas: var(--erp-canvas);")
-		expect(css).toContain("--accent: var(--erp-accent);")
+		expect(css).toContain("--accent: var(--erp-accent-700);")
 		expect(css).toContain("--surface-cards: var(--erp-surface);")
 		expect(css).toContain(":root.erp-dark .sales-portal")
 		expect(css).toContain(':root[data-theme="dark"] .sales-portal')
@@ -739,6 +743,309 @@ describe("Sales portal wiring inside /web", () => {
 		expect(sidebarLink.getAttribute("href")).toBe("/relay")
 		expect(sidebarLink.getAttribute("target")).toBe("_blank")
 		expect(sidebarLink.getAttribute("rel")).toContain("noopener")
+
+		app.unmount()
+		host.remove()
+	})
+
+	it("keeps portalCards.js lightweight (no @/router/routes, no layout/page/workspace configs) and matches partner navigation permissions", async () => {
+		const cardsSource = readFileSync(resolve(process.cwd(), "src/departments/sales/portalCards.js"), "utf8")
+		expect(cardsSource).not.toContain("@/router/routes")
+		expect(cardsSource).not.toContain("@/config/navigation")
+		expect(cardsSource).not.toContain("@/config/workspaces")
+		expect(cardsSource).not.toContain("@/config/lists")
+		expect(cardsSource).not.toContain("@/config/reports")
+		expect(cardsSource).not.toContain("AppShell")
+		expect(cardsSource).not.toContain("AppSidebar")
+		expect(cardsSource).not.toContain("BottomNav")
+
+		const { navigation } = await import("@/config/navigation")
+		const { canAccessItem } = await import("@/permissions")
+
+		const scenarios = [
+			makeBootPayload({ roles: ["Sales User"] }),
+			makeBootPayload({
+				roles: ["Fabric User"],
+				policy: ["pages.fabricBills"],
+				permissions: { "SD YRP Fabric Bill": { read: true } },
+			}),
+			makeBootPayload({
+				roles: ["Relay Communication User"],
+				policy: [],
+				permissions: {},
+				can_open_relay: true,
+			}),
+		]
+
+		for (const payload of scenarios) {
+			resetPartnerBootForTests()
+			setActivePinia(createPinia())
+			vi.restoreAllMocks()
+			vi.spyOn(globalThis, "fetch").mockResolvedValue({
+				ok: true,
+				status: 200,
+				headers: new Headers(),
+				json: async () => ({ message: payload }),
+			})
+			const lightKeys = await getLightPortalCardKeys()
+			const guardKeys = await getPermittedPortalCardKeys()
+			expect([...lightKeys].sort()).toEqual([...guardKeys].sort())
+
+			const expectedNav = navigation.filter(canAccessItem).map((entry) => entry.name)
+			const actualNav = getPermittedPortalNavItems().map((entry) => entry.name)
+			expect(actualNav).toEqual(expectedNav)
+		}
+	})
+
+	it("keeps portalGuard.js free of @/router/routes, AppShell/AppSidebar/BottomNav and barrel configs, and stays strictly synced with partner definitions", async () => {
+		const guardSource = readFileSync(resolve(process.cwd(), "src/departments/sales/portalGuard.js"), "utf8")
+		expect(guardSource).not.toContain("@/router/routes")
+		expect(guardSource).not.toContain("@/config/navigation")
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/workspaces["']/)
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/lists["']/)
+		expect(guardSource).not.toMatch(/from\s+["']@\/config\/reports["']/)
+		expect(guardSource).not.toContain("AppShell")
+		expect(guardSource).not.toContain("AppSidebar")
+		expect(guardSource).not.toContain("BottomNav")
+
+		// Verify extracted PORTAL_ROUTE_ACCESS matches every partner route name, workspaceKey, listKey, bare, public
+		const partnerByName = flattenNames(partnerRoutes)
+		for (const [name, route] of partnerByName.entries()) {
+			const extracted = PORTAL_ROUTE_ACCESS.byName[name]
+			expect(extracted, `missing extracted route meta for ${name}`).toBeDefined()
+			expect(Boolean(extracted.bare)).toBe(Boolean(route.meta?.bare))
+			expect(Boolean(extracted.public)).toBe(Boolean(route.meta?.public))
+			expect(extracted.workspaceKey ?? null).toBe(route.meta?.workspace?.key ?? null)
+			expect(extracted.listKey ?? null).toBe(route.meta?.list?.key ?? null)
+			expect(extracted.access !== undefined).toBe(route.meta?.access !== undefined)
+		}
+
+		// Verify extracted PORTAL_NAV_ACCESS matches navigation order and labels
+		const { navigation } = await import("@/config/navigation")
+		expect(PORTAL_NAV_ACCESS.map((item) => item.name)).toEqual(navigation.map((item) => item.name))
+		expect(PORTAL_NAV_ACCESS.map((item) => item.label)).toEqual(navigation.map((item) => item.label))
+	})
+
+	it("consumes embedded window.partnerBoot with zero fetch calls and keeps JS target es2015 with modern cssTarget", async () => {
+		const payload = makeBootPayload({ csrf_token: "embedded-csrf-456" })
+		window.partnerBoot = payload
+		const fetchSpy = vi.spyOn(globalThis, "fetch")
+		try {
+			const boot = await ensurePartnerBoot()
+			expect(fetchSpy).not.toHaveBeenCalled()
+			expect(boot.user).toBe(payload.user)
+			expect(boot.csrfToken).toBe("embedded-csrf-456")
+			expect(boot.policy).toEqual(payload.policy)
+			expect(useSessionStore().isLoggedIn).toBe(true)
+		} finally {
+			delete window.partnerBoot
+		}
+
+		const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.js"), "utf8")
+		expect(viteConfig).toContain('target: "es2015"')
+		expect(viteConfig).toMatch(/cssTarget:\s*\[[^\]]*chrome111/)
+	})
+
+	it("renders /partner bottom navigation below 768px with matching items, permissions, /web/sales links and clearance", async () => {
+		const payload = makeBootPayload({
+			roles: ["System Manager"],
+			policy: [
+				"pages.orders",
+				"navigation.orders",
+				"components.orderTabs.operations",
+				"pages.orderProcess",
+				"pages.packingSlips",
+				"pages.stock",
+				"components.stockTabs.ppoReport",
+				"pages.scheme",
+				"pages.accounts",
+				"components.accountTabs.standard",
+			],
+			permissions: {
+				"YRP Sales Order": { read: true },
+				"YRP Delivery Note": { read: true },
+				"YRP Production Order": { report: true },
+				"Sales Invoice": { read: true },
+			},
+			reports: ["ppo", "scheme-customer-wise", "party-wise-total-sales"],
+			can_open_relay: true,
+		})
+		useBootStore().apply(payload)
+
+		window.matchMedia = vi.fn((query) => ({
+			matches: query.includes("max-width: 767px"),
+			media: query,
+			addEventListener() {},
+			removeEventListener() {},
+		}))
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: { render: () => h("div") } },
+				...SALES_PORTAL_ROUTES.map((r) => ({
+					...r,
+					component: { render: () => h("div") },
+					children: r.children.map((c) => ({ ...c, component: { render: () => h("div") } })),
+				})),
+			],
+		})
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({
+			setup() {
+				const hostRouter = useRouter()
+				const proxy = createPortalRouterProxy(hostRouter)
+				return () => h(defineComponent({
+					setup() {
+						// Provide portal router proxy just like SalesPortalShell does
+						return () => h(SalesBottomNav)
+					},
+				}))
+			},
+		})
+		app.use(createPinia())
+		app.use(router)
+		useBootStore().apply(payload)
+		app.provide(
+			(await import("vue-router")).routerKey,
+			createPortalRouterProxy(router),
+		)
+		app.mount(host)
+		await nextTick()
+
+		const nav = host.querySelector('nav[aria-label="Main"]')
+		expect(nav).not.toBeNull()
+		const tabLinks = [...nav.querySelectorAll("a")]
+		expect(tabLinks.map((a) => a.textContent.trim())).toEqual(["Orders", "Process Order", "Packing Slips", "Stock"])
+		expect(tabLinks.map((a) => a.getAttribute("href"))).toEqual([
+			"/web/sales/orders",
+			"/web/sales/order-process",
+			"/web/sales/packing-slips",
+			"/web/sales/stock",
+		])
+		expect(tabLinks[0].getAttribute("aria-current")).toBe("page")
+
+		const moreBtn = nav.querySelector("button")
+		expect(moreBtn).not.toBeNull()
+		expect(moreBtn.textContent.trim()).toBe("More")
+
+		const css = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+		expect(css).toMatch(/sales-portal-shell--has-bottom-nav\s+\.sales-portal-frame\s*\{[^}]*padding-bottom:\s*var\(--spacing-nav\)/)
+
+		app.unmount()
+		host.remove()
+	})
+
+	it("tightens desktop vertical chrome strictly inside .sales-portal to reclaim >=56px for table rows", () => {
+		const css = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+		const desktopBlock = css.slice(css.indexOf("@media (min-width: 768px)"))
+		expect(desktopBlock).toContain(".sales-portal .sales-portal-frame")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace] > header")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace-content]")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace-content] header:empty")
+		expect(desktopBlock).toContain(".sales-portal [data-list-card] > div:first-child")
+		expect(desktopBlock).toContain(".sales-portal [data-workspace] [data-report]")
+		expect(desktopBlock).toContain(".sales-portal [data-stock-report]")
+		// Every rule in the desktop compensation block must be scoped under .sales-portal
+		for (const line of desktopBlock.split("\n")) {
+			const trimmed = line.trim()
+			if (trimmed.endsWith("{") && !trimmed.startsWith("@media")) {
+				expect(trimmed).toContain(".sales-portal")
+			}
+		}
+	})
+
+	it("meets >=4.5:1 WCAG AA for light-mode Sales accent and matches or exceeds /partner dark-mode muted contrast", () => {
+		const enterpriseCss = readFileSync(resolve(process.cwd(), "src/styles/enterprise.css"), "utf8")
+		const portalCss = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+
+		const hexToRgb = (hex) => {
+			const h = hex.replace("#", "")
+			return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+		}
+		const relLum = ([r, g, b]) => {
+			const f = (v) => {
+				const s = v / 255
+				return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+			}
+			return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+		}
+		const contrast = (a, b) => {
+			const l1 = relLum(hexToRgb(a))
+			const l2 = relLum(hexToRgb(b))
+			return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+		}
+
+		const lightAccentHex = enterpriseCss.match(/--erp-accent-700:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const lightSurfaceHex = enterpriseCss.match(/--erp-surface:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const lightSoftHex = enterpriseCss.match(/--erp-accent-50:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const darkSurfaceHex = enterpriseCss.match(/:root\.erp-dark\s*\{[\s\S]*?--erp-surface:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+		const darkMutedHex = portalCss.match(/:root\.erp-dark \.sales-portal\s*\{[\s\S]*?--ink-gray-5:\s*(#[0-9A-Fa-f]{6})/)?.[1]
+
+		expect(lightAccentHex).toBeTruthy()
+		expect(darkMutedHex).toBeTruthy()
+		// Light mode accent on white surface / white button text and on accent-soft chip
+		expect(contrast(lightAccentHex, lightSurfaceHex)).toBeGreaterThanOrEqual(4.5)
+		expect(contrast(lightAccentHex, lightSoftHex)).toBeGreaterThanOrEqual(4.5)
+		// Dark mode muted text at least as strong as /partner (#b9c3cf on #14171a = 10.08)
+		expect(contrast(darkMutedHex, darkSurfaceHex)).toBeGreaterThanOrEqual(contrast("#b9c3cf", "#14171a"))
+	})
+
+	it("toggles Compact and Comfortable density reactively across SalesPortalShell and popup container", async () => {
+		localStorage.removeItem(SALES_DENSITY_STORAGE_KEY)
+		setSalesPortalDensity("compact")
+
+		const payload = makeBootPayload()
+		vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({ message: payload }),
+		})
+		await ensurePartnerBoot()
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{
+					path: "/sales",
+					component: SalesPortalShell,
+					meta: { salesPortal: true },
+					children: [{ path: "orders", name: "sales-orders", component: { render: () => h("div", "orders") }, meta: { salesPortal: true } }],
+				},
+			],
+		})
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({ render: () => h(RouterView) })
+		app.use(createPinia())
+		app.use(router)
+		app.mount(host)
+		await nextTick()
+
+		const shell = host.querySelector("[data-shell]")
+		const popups = document.getElementById(PORTAL_CONTAINER_ID)
+		expect(shell.getAttribute("data-density")).toBe("compact")
+		expect(popups.getAttribute("data-density")).toBe("compact")
+
+		setSalesPortalDensity("comfortable")
+		await nextTick()
+		expect(salesPortalDensity.value).toBe("comfortable")
+		expect(localStorage.getItem(SALES_DENSITY_STORAGE_KEY)).toBe("comfortable")
+		expect(shell.getAttribute("data-density")).toBe("comfortable")
+		expect(popups.getAttribute("data-density")).toBe("comfortable")
+
+		setSalesPortalDensity("compact")
+		await nextTick()
+		expect(localStorage.getItem(SALES_DENSITY_STORAGE_KEY)).toBe("compact")
+		expect(shell.getAttribute("data-density")).toBe("compact")
 
 		app.unmount()
 		host.remove()

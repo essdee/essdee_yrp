@@ -1,53 +1,47 @@
-import { navigation } from "@/config/navigation"
-import { canAccess, canAccessItem } from "@/permissions"
+import { PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
+import { withWorkspaceDefaults } from "@/config/workspaces/defaults"
+import { canAccess } from "@/permissions"
 import { translateFusionState } from "@/router/fusion-state"
-import { routes as partnerRoutes } from "@/router/routes"
 import { fromSalesRouteName, resolvePortalLocation, SALES_PORTAL_BASE } from "@/router/sales-route-names"
-import { useBootStore } from "@/stores/boot"
+import { evaluatePortalAccess } from "./portalAccessEval.js"
 import { ensurePartnerBoot, isPartnerInstalled } from "./portalBoot.js"
-import { SALES_PORTAL_CARD_NAV_KEYS } from "./salesPortalViews.js"
 
-const navByKey = Object.fromEntries(navigation.map((entry) => [entry.name, entry]))
+export { getPermittedPortalCardKeys } from "./portalCards.js"
 
-let partnerRouteIndex = null
+const WORKSPACE_LOADERS = {
+	orders: () => import("@/config/workspaces/orders").then((m) => m.ordersWorkspace),
+	"packing-slips": () => import("@/config/workspaces/packing-slips").then((m) => m.packingSlipsWorkspace),
+	stock: () => import("@/config/workspaces/stock").then((m) => m.stockWorkspace),
+	"distributor-stock": () => import("@/config/workspaces/distributor-stock").then((m) => m.distributorStockWorkspace),
+	"return-goods": () => import("@/config/workspaces/return-goods").then((m) => m.returnGoodsWorkspace),
+	agent: () => import("@/config/workspaces/agent").then((m) => m.agentWorkspace),
+	"sales-representative": () => import("@/config/workspaces/sales-rep").then((m) => m.salesRepWorkspace),
+	accounts: () => import("@/config/workspaces/accounts").then((m) => m.accountsWorkspace),
+	supplier: () => import("@/config/workspaces/supplier").then((m) => m.supplierWorkspace),
+	masters: () => import("@/config/workspaces/masters").then((m) => m.mastersWorkspace),
+	scheme: () => import("@/config/workspaces/scheme").then((m) => m.schemeWorkspace),
+	merchandiser: () => import("@/config/workspaces/merchandiser").then((m) => m.merchandiserWorkspace),
+	audit: () => import("@/config/workspaces/audit").then((m) => m.auditWorkspace),
+	"fabric-bills": () => import("@/config/workspaces/fabric-bills").then((m) => m.fabricBillsWorkspace),
+}
+
+const loadedWorkspaces = new Map()
+
+async function loadWorkspaceConfig(workspaceKey) {
+	if (!workspaceKey) return null
+	if (loadedWorkspaces.has(workspaceKey)) return loadedWorkspaces.get(workspaceKey)
+	const loader = WORKSPACE_LOADERS[workspaceKey]
+	if (!loader) return null
+	const raw = await loader()
+	const resolved = withWorkspaceDefaults(raw)
+	loadedWorkspaces.set(workspaceKey, resolved)
+	return resolved
+}
 
 function normalizePath(path) {
 	if (typeof path !== "string") return ""
 	const trimmed = path.replace(/\/+$/, "")
 	return trimmed.startsWith("/") ? trimmed : `/${trimmed}`
-}
-
-function joinPartnerPath(parentPath, childPath) {
-	if (typeof childPath !== "string") return parentPath
-	if (childPath.startsWith("/")) return normalizePath(childPath)
-	const base = parentPath === "/" ? "" : parentPath.replace(/\/+$/, "")
-	const seg = childPath.replace(/^\/+/, "")
-	return normalizePath(seg ? `${base}/${seg}` : base || "/")
-}
-
-function collectPartnerRoutes(routeList, index, parentPath = "") {
-	for (const route of routeList) {
-		const fullPath = joinPartnerPath(parentPath, route.path ?? "")
-		const meta = route.meta ?? {}
-		if (route.name) index.byName.set(route.name, meta)
-		const isShellRoot = route.path === "/" && Array.isArray(route.children)
-		if (!isShellRoot && fullPath) {
-			index.byPath.set(fullPath, meta)
-			const aliases = route.alias ? (Array.isArray(route.alias) ? route.alias : [route.alias]) : []
-			for (const alias of aliases) {
-				index.byPath.set(joinPartnerPath(parentPath, alias), meta)
-			}
-		}
-		if (Array.isArray(route.children)) collectPartnerRoutes(route.children, index, fullPath)
-	}
-}
-
-function getPartnerRouteIndex() {
-	if (!partnerRouteIndex) {
-		partnerRouteIndex = { byName: new Map(), byPath: new Map() }
-		collectPartnerRoutes(partnerRoutes, partnerRouteIndex)
-	}
-	return partnerRouteIndex
 }
 
 function toPartnerPath(recordPath) {
@@ -60,19 +54,34 @@ function toPartnerPath(recordPath) {
 }
 
 function lookupPartnerRouteMeta(record) {
-	const index = getPartnerRouteIndex()
 	if (record.name) {
 		const partnerName = fromSalesRouteName(record.name)
-		if (index.byName.has(partnerName)) return { found: true, meta: index.byName.get(partnerName) }
+		if (Object.hasOwn(PORTAL_ROUTE_ACCESS.byName, partnerName)) {
+			return { found: true, meta: PORTAL_ROUTE_ACCESS.byName[partnerName] }
+		}
 	}
 	if (typeof record.path === "string" && record.path) {
 		const partnerPath = toPartnerPath(record.path)
-		if (index.byPath.has(partnerPath)) return { found: true, meta: index.byPath.get(partnerPath) }
+		if (Object.hasOwn(PORTAL_ROUTE_ACCESS.byPath, partnerPath)) {
+			return { found: true, meta: PORTAL_ROUTE_ACCESS.byPath[partnerPath] }
+		}
 	}
 	return { found: false, meta: null }
 }
 
-/** Hydrate `workspace`, `list`, `access`, `bare`, `public` onto matched /sales portal routes from partner's real configs.
+function materializeMeta(entry) {
+	const meta = {}
+	if (entry.bare) meta.bare = true
+	if (entry.public) meta.public = true
+	if (entry.workspaceKey) meta.workspaceKey = entry.workspaceKey
+	if (entry.listKey) meta.listKey = entry.listKey
+	if (entry.access !== undefined) {
+		meta.access = () => evaluatePortalAccess(entry.access)
+	}
+	return meta
+}
+
+/** Hydrate access, bare, public, workspaceKey and listKey onto matched /sales portal routes from extracted partner rules.
  * Returns `false` if any non-shell matched salesPortal route has no corresponding partner route (fail closed). */
 export function hydrateSalesPortalRoute(location) {
 	if (!location) return false
@@ -83,12 +92,28 @@ export function hydrateSalesPortalRoute(location) {
 		sawPortalChild = true
 		const { found, meta } = lookupPartnerRouteMeta(record)
 		if (!found) return false
-		if (meta) Object.assign(record.meta, meta)
+		if (meta) Object.assign(record.meta, materializeMeta(meta))
 	}
 	const merged = {}
 	for (const record of location.matched ?? []) Object.assign(merged, record.meta)
 	Object.assign(location.meta, merged)
 	return sawPortalChild
+}
+
+function attachWorkspaceObjects(location, workspace) {
+	if (!location || !workspace) return
+	for (const record of location.matched ?? []) {
+		if (record.meta?.workspaceKey === workspace.key) {
+			record.meta.workspace = workspace
+		}
+		if (record.meta?.listKey) {
+			const tab = workspace.tabs?.find((item) => item.list?.key === record.meta.listKey)
+			if (tab?.list) record.meta.list = tab.list
+		}
+	}
+	const merged = {}
+	for (const record of location.matched ?? []) Object.assign(merged, record.meta)
+	Object.assign(location.meta, merged)
 }
 
 /** Route guard for `/web/sales/<partner-route>` pages; lazily loaded only on Sales portal navigations. */
@@ -105,9 +130,24 @@ export async function guardSalesPortalRoute(to) {
 
 	if (to.meta.public) return true
 
-	try {
-		await ensurePartnerBoot()
-	} catch {
+	const workspaceKey = to.meta.workspaceKey
+	const workspacePromise = workspaceKey ? loadWorkspaceConfig(workspaceKey) : Promise.resolve(null)
+
+	let bootFailed = false
+	const [, workspace] = await Promise.all([
+		ensurePartnerBoot().catch(() => {
+			bootFailed = true
+			return null
+		}),
+		workspacePromise,
+	])
+
+	if (workspaceKey && !workspace) {
+		return { name: "sales-access-denied", replace: true }
+	}
+	if (workspace) attachWorkspaceObjects(to, workspace)
+
+	if (bootFailed) {
 		// Let SalesPortalShell render its retry state instead of aborting navigation silently.
 		return true
 	}
@@ -125,21 +165,4 @@ export async function guardSalesPortalRoute(to) {
 		return { name: "sales-access-denied", replace: true }
 	}
 	return true
-}
-
-/** Compute the set of permitted partner Sales launcher card keys using the exact partner policy + boot. */
-export async function getPermittedPortalCardKeys() {
-	if (!isPartnerInstalled()) return new Set()
-	const boot = await ensurePartnerBoot()
-	if (!boot) return new Set()
-	const allowed = new Set()
-	for (const [cardKey, navKey] of Object.entries(SALES_PORTAL_CARD_NAV_KEYS)) {
-		if (navKey === "relay" || navKey === "relay-dashboard") {
-			if (useBootStore().canOpenRelay) allowed.add(cardKey)
-			continue
-		}
-		const entry = navByKey[navKey]
-		if (entry && canAccessItem(entry)) allowed.add(cardKey)
-	}
-	return allowed
 }

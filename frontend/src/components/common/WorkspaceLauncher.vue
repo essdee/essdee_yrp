@@ -114,7 +114,7 @@ const shownSections = computed(() => {
 })
 const reportsCard = computed(() => searchCards.value.find((item) => item.key === "reports" || item.key === props.reportsCardKey))
 const searchReports = computed(() => reportsCard.value ? props.reports : [])
-if (reportCards) watchEffect(() => reportCards(props.loading ? [] : searchCards.value))
+if (reportCards) watchEffect(() => reportCards(props.loading ? [] : searchCards.value, props.loading))
 const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-workspace-title`)
 </script>
 

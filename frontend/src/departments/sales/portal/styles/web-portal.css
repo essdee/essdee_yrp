@@ -8,18 +8,21 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("../");
+@source "../../SalesPortalShell.vue";
+@source "../../SalesBottomNav.vue";
 
 .sales-portal {
-	--brand: var(--erp-accent);
-	--brand-pressed: var(--erp-accent-hover);
+	/* Light-mode terracotta ramp stepped to 700/800 so accent text and solid buttons exceed WCAG AA (6.05:1 on white, 5.12:1 on accent-soft) while keeping the exact /web hue. */
+	--brand: var(--erp-accent-700);
+	--brand-pressed: var(--erp-accent-800);
 	--brand-soft: var(--erp-accent-soft);
 	--brand-outline: var(--erp-accent-border);
 
 	--canvas: var(--erp-canvas);
-	--accent: var(--erp-accent);
-	--accent-hover: var(--erp-accent-hover);
+	--accent: var(--erp-accent-700);
+	--accent-hover: var(--erp-accent-800);
 	--accent-soft: var(--erp-accent-soft);
-	--accent-ring: color-mix(in srgb, var(--erp-accent) 30%, transparent);
+	--accent-ring: color-mix(in srgb, var(--erp-accent-700) 30%, transparent);
 
 	--glass-surface: color-mix(in srgb, var(--erp-surface) 84%, transparent);
 	--glass-blur: 14px;
@@ -104,6 +107,12 @@
 	--page-gutter: 6px;
 }
 
+@media (max-width: 767px) {
+	.sales-portal {
+		--spacing-nav: calc(3.5rem + var(--page-gutter) + env(safe-area-inset-bottom));
+	}
+}
+
 @media (max-width: 639px) {
 	.sales-portal,
 	.sales-portal[data-density="compact"] {
@@ -114,13 +123,19 @@
 
 :root[data-theme="dark"] .sales-portal,
 :root.erp-dark .sales-portal {
+	--brand: var(--erp-accent);
+	--brand-pressed: var(--erp-accent-hover);
+	--accent: var(--erp-accent);
+	--accent-hover: var(--erp-accent-hover);
 	--accent-ring: color-mix(in srgb, var(--erp-accent) 35%, transparent);
 	--glass-surface: color-mix(in srgb, var(--erp-surface-raised) 84%, transparent);
 	--surface-white: var(--erp-bg);
 	--surface-gray-3: var(--erp-surface-hover);
 	--surface-red-6: var(--erp-danger);
 	--ink-gray-3: var(--erp-border-strong);
-	--ink-gray-6: var(--erp-text-muted);
+	--ink-gray-4: var(--erp-text-muted);
+	--ink-gray-5: #C8C3BA;
+	--ink-gray-6: #C8C3BA;
 	--outline-gray-4: var(--erp-text-subtle);
 	--outline-red-2: color-mix(in srgb, var(--erp-danger) 45%, transparent);
 	--overlay: rgba(0, 0, 0, 0.6);
@@ -412,6 +427,12 @@
 		scrollbar-gutter: stable;
 	}
 
+	@media (max-width: 767px) {
+		.sales-portal-shell--has-bottom-nav .sales-portal-frame {
+			padding-bottom: var(--spacing-nav);
+		}
+	}
+
 	.sales-portal .table-surface-green,
 	.sales-portal .table-surface-blue,
 	.sales-portal .table-surface-red {
@@ -483,5 +504,74 @@
 	.sales-portal *::after {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
+	}
+}
+
+/* Desktop vertical spacing compensation strictly inside Sales portal pages (>=768px).
+ * Reclaims >=56px lost to /web's global top bar so visible row counts and table body heights
+ * match or exceed /partner at 1440x900 and 1366x768 without altering non-Sales /web pages. */
+@media (min-width: 768px) {
+	.sales-portal .sales-portal-frame {
+		padding: 0;
+	}
+
+	.sales-portal [data-workspace] > header {
+		min-height: 32px;
+		padding-top: 2px;
+		padding-bottom: 2px;
+	}
+
+	.sales-portal [data-workspace] > header > div:first-child > span:first-child {
+		width: 26px;
+		height: 26px;
+	}
+
+	.sales-portal [data-workspace] > header > div:first-child > div {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 8px;
+	}
+
+	.sales-portal [data-workspace] > header h1 {
+		font-size: 15px;
+		line-height: 1.25;
+	}
+
+	.sales-portal [data-workspace] [role="tablist"] [role="tab"] {
+		min-height: 36px;
+	}
+
+	.sales-portal[data-density="compact"] [data-workspace] [role="tablist"] [role="tab"] {
+		min-height: 26px;
+	}
+
+	.sales-portal [data-workspace-content]:not(.p-0) {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-workspace-content] header:empty {
+		display: none;
+	}
+
+	.sales-portal [data-list-card] > div:first-child {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-workspace] [data-report] {
+		padding-top: 2px;
+		padding-bottom: 2px;
+		gap: 4px;
+	}
+
+	.sales-portal [data-stock-report] > div:first-child,
+	.sales-portal [data-stock-report] > div:nth-child(2) {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.sales-portal [data-stock-report] > div:nth-child(3) {
+		padding: 4px 10px;
 	}
 }

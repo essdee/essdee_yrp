@@ -1,11 +1,16 @@
 import { defineAsyncComponent } from "vue"
-import { listConfigs } from "@/config/lists"
+import { assetMovementsList } from "@/config/lists/asset-movements"
+import { assetVerificationsList } from "@/config/lists/asset-verifications"
+import { withListDefaults } from "@/config/lists/defaults"
+import { fixedAssetsList } from "@/config/lists/fixed-assets"
+import { inventoryAuditsList } from "@/config/lists/inventory-audits"
+import { processAuditsList } from "@/config/lists/process-audits"
 
-const audits = listConfigs["inventory-audits"]
-const processAudits = listConfigs["process-audits"]
-const assetVerifications = listConfigs["asset-verifications"]
-const fixedAssets = listConfigs["fixed-assets"]
-const assetMovements = listConfigs["asset-transfers"]
+const audits = withListDefaults(inventoryAuditsList)
+const processAudits = withListDefaults(processAuditsList)
+const assetVerifications = withListDefaults(assetVerificationsList)
+const fixedAssets = withListDefaults(fixedAssetsList)
+const assetMovements = withListDefaults(assetMovementsList)
 
 const InventoryAuditCreateDialog = () => import("@/components/audit/InventoryAuditCreateDialog.vue")
 const ProcessAuditCreateDialog = () => import("@/components/audit/ProcessAuditCreateDialog.vue")

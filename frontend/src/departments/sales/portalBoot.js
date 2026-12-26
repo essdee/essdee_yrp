@@ -36,7 +36,8 @@ export async function ensurePartnerBoot({ force = false } = {}) {
 	if (!bootPromise || force) {
 		bootPromise = (async () => {
 			try {
-				await boot.load()
+				if (force) await boot.refresh()
+				else await boot.load()
 				syncSessionFromBoot(boot)
 				bootLoaded = true
 				return boot

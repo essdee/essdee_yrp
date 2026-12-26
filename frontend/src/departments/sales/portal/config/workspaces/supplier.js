@@ -1,9 +1,11 @@
-import { listConfigs } from "@/config/lists"
-import { reportConfigs } from "@/config/reports"
+import { withListDefaults } from "@/config/lists/defaults"
+import { supplierPaymentsList } from "@/config/lists/supplier-payments"
+import { withReportDefaults } from "@/config/reports/defaults"
+import { supplierLedgerReport, supplierOutstandingReport } from "@/config/reports/supplier"
 
-const ledger = reportConfigs["supplier-ledger"]
-const outstanding = reportConfigs["supplier-outstanding"]
-const payments = listConfigs["supplier-payments"]
+const ledger = withReportDefaults(supplierLedgerReport)
+const outstanding = withReportDefaults(supplierOutstandingReport)
+const payments = withListDefaults(supplierPaymentsList)
 
 /** Fusion /supplier: Supplier Ledger, Supplier Outstanding and Supplier Payment List. The two reports run on the
  * server; each tab shows only where the site lets the user read its data. */
