@@ -57,7 +57,7 @@ export default defineConfig({
 								) {
 									return true
 								}
-								if (/\/src\/departments\/sales\/(SalesPortalShell\.vue|portalGuard\.js|portalSession\.js|portalListPrefetch\.js)/.test(id)) return true
+								if (/\/src\/departments\/sales\/(SalesPortalShell\.vue|portalGuard\.js|portalSession\.js)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/pages\/WorkspacePage\.vue/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/(stores\/(session|toast)|api\/(client|notify)|auth\/)/.test(id)) return true
 								if (/\/src\/departments\/sales\/portal\/(permissions\/|router\/(sales-route-names|fusion-state)|composables\/|realtime\/)/.test(id)) return true

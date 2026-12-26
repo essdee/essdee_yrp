@@ -1256,6 +1256,9 @@ describe("Sales portal wiring inside /web", () => {
 		const wsSrc = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/pages/WorkspacePage.vue"), "utf8")
 		expect(wsSrc).toContain("markSalesPortalReady")
 		expect(wsSrc).toMatch(/type !== "list"/)
+
+		const viteSrc = readFileSync(resolve(process.cwd(), "vite.config.js"), "utf8")
+		expect(viteSrc).not.toContain("portalListPrefetch")
 	})
 
 	it("never prefetches on document open, back, panel open, or same-workspace tab switch/return, and drops unconsumed prefetches on workspace switch and navigation cancel", async () => {
