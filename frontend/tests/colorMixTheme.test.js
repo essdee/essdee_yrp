@@ -10,6 +10,9 @@ const sourceFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((
 
 test("F-G08 colour mixes tint over the theme surface, never hard-coded white", () => {
 	const root = new URL("../src", import.meta.url).pathname
-	const offenders = sourceFiles(root).filter((path) => /color-mix\([^;]*,\s*white\)/.test(readFileSync(path, "utf8")))
+	// `portal/styles/tokens.css` is the unimported verbatim copy kept for copied snapshot tests; /web loads `portal/styles/web-portal.css`.
+	const offenders = sourceFiles(root)
+		.filter((path) => !path.endsWith("/departments/sales/portal/styles/tokens.css"))
+		.filter((path) => /color-mix\([^;]*,\s*white\)/.test(readFileSync(path, "utf8")))
 	assert.deepEqual(offenders, [])
 })

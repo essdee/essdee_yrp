@@ -4,7 +4,7 @@ import { renderToString } from "@vue/server-renderer"
 import CrcRatioGrid from "./CrcRatioGrid.vue"
 import CrcScreenshotView from "./CrcScreenshotView.vue"
 import ItemSizeGrid from "../detail/grid/ItemSizeGrid.vue"
-import cases from "../../../../essdee_yrp_partner/tests/fixtures/cutting_ratio_legacy.json"
+import cases from "@/__fixtures__/cutting_ratio_legacy.json"
 import { applyChildren, applyRows, createCrc, getOutputGrid, getOutputRows, recomputeRowValues, SAVED_KEYS } from "./crc"
 
 describe("saved legacy cutting calculations", () => {

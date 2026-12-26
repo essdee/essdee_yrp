@@ -23,7 +23,7 @@ describe("Itemwise order reports", () => {
 
 	it("Desk offers the same warehouse multi-select with leaf warehouse search", () => {
 		const frappe = { query_reports: {}, db: { get_link_options: vi.fn(() => []) } }
-		const script = new URL("../../../../essdee_yrp_partner/essdee_yrp_partner/report/itemwise_pending/itemwise_pending.js", import.meta.url)
+		const script = new URL("../../__fixtures__/itemwise_pending.js", import.meta.url)
 		runInNewContext(readFileSync(script, "utf8"), { frappe, __: (label) => label })
 		const warehouse = frappe.query_reports["Itemwise Pending"].filters.find((filter) => filter.fieldname === "warehouse")
 		expect(warehouse).toMatchObject({ label: "Warehouses", fieldtype: "MultiSelectList" })

@@ -4,7 +4,7 @@ import { navigation } from "@/config/navigation"
 import { canAccessItem } from "@/permissions"
 import { useBootStore } from "@/stores/boot"
 import { addImageFiles, getBillCard, getSaveValues, getSupplierLabel, isBillEditable } from "@/components/fabric-bills/fabric-bills"
-import policyFile from "../../../../essdee_yrp_partner/permissions/policy.json"
+import policyFile from "@/__fixtures__/policy.json"
 import { workspaces } from "."
 import { getActiveTab, getVisibleTabs } from "./tabs"
 

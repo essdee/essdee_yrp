@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { createPinia, setActivePinia } from "pinia"
 import { navigation } from "@/config/navigation"
 import { useBootStore } from "@/stores/boot"
-import policyFile from "../../../essdee_yrp_partner/permissions/policy.json"
+import policyFile from "@/__fixtures__/policy.json"
 import { can, canAccess, canAccessItem, canRunReport, hasPermission } from "."
 
 const sources = import.meta.glob(["/src/**/*.{js,vue}", "!/src/**/*.test.js"], { query: "?raw", import: "default", eager: true })

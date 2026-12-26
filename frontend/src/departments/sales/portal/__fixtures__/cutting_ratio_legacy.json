@@ -1,0 +1,360 @@
+[
+  {
+    "name": "CRC-00097",
+    "item": "UL-22212 HIP STAR PANTIES MICRO MODAL ELASTANE",
+    "start_date": "2024-11-14",
+    "end_date": "2025-11-14",
+    "calculation_based_on": "Order",
+    "manually_rounded": 0,
+    "pieces_per_box": 5,
+    "rows": [
+      {
+        "attributes": [],
+        "children": [
+          {
+            "lot": null,
+            "qty": {
+              "75 cm": 66,
+              "80 cm": 264,
+              "85 cm": 924,
+              "90 cm": 924,
+              "95 cm": 198,
+              "100 cm": 198
+            }
+          }
+        ],
+        "sales_ratio": {
+          "75 cm": 0,
+          "80 cm": 0,
+          "85 cm": 0,
+          "90 cm": 0,
+          "95 cm": 0,
+          "100 cm": 0
+        },
+        "current_order": {
+          "75 cm": 0,
+          "80 cm": 29,
+          "85 cm": 82,
+          "90 cm": 94,
+          "95 cm": 40,
+          "100 cm": 36
+        },
+        "order_received": {
+          "75 cm": 0,
+          "80 cm": 0,
+          "85 cm": 0,
+          "90 cm": 0,
+          "95 cm": 0,
+          "100 cm": 0
+        },
+        "stock": {
+          "75 cm": 0,
+          "80 cm": 0,
+          "85 cm": 0,
+          "90 cm": 0,
+          "95 cm": 0,
+          "100 cm": 0
+        },
+        "manually_rounded": {
+          "75 cm": 0,
+          "80 cm": 200,
+          "85 cm": 400,
+          "90 cm": 600,
+          "95 cm": 400,
+          "100 cm": 400
+        }
+      }
+    ],
+    "sizes": [
+      "75 cm",
+      "80 cm",
+      "85 cm",
+      "90 cm",
+      "95 cm",
+      "100 cm"
+    ],
+    "plan_qty": 2000,
+    "expected_raw": {
+      "75 cm": 0,
+      "80 cm": 202,
+      "85 cm": 392,
+      "90 cm": 585,
+      "95 cm": 445,
+      "100 cm": 380
+    },
+    "expected": {
+      "75 cm": 0,
+      "80 cm": 200,
+      "85 cm": 400,
+      "90 cm": 600,
+      "95 cm": 400,
+      "100 cm": 400
+    },
+    "before": {
+      "rows": 26,
+      "output": [
+        {
+          "attributes": [
+            "Pack",
+            null,
+            null
+          ],
+          "qty": {
+            "75 cm": 0,
+            "80 cm": 200,
+            "85 cm": 400,
+            "90 cm": 600,
+            "95 cm": 400,
+            "100 cm": 400
+          },
+          "total": 2000,
+          "childrens": [],
+          "lot": null
+        }
+      ],
+      "pieces_per_box": 5
+    }
+  },
+  {
+    "name": "CRC-00101",
+    "item": "UL-12217 MODAL TRUNKS TOP OPEN",
+    "start_date": "2024-12-01",
+    "end_date": "2025-12-01",
+    "calculation_based_on": "Order Received",
+    "manually_rounded": 0,
+    "pieces_per_box": 5,
+    "rows": [
+      {
+        "attributes": [],
+        "children": [
+          {
+            "lot": null,
+            "qty": {
+              "75 cm": 0,
+              "80 cm": 227,
+              "85 cm": 1336,
+              "90 cm": 1012,
+              "95 cm": 1695,
+              "100 cm": 1242,
+              "105 cm": 0,
+              "110 cm": 0
+            }
+          }
+        ],
+        "sales_ratio": {
+          "75 cm": 0,
+          "80 cm": 41,
+          "85 cm": 218,
+          "90 cm": 255,
+          "95 cm": 86,
+          "100 cm": 74,
+          "105 cm": 3,
+          "110 cm": 3
+        },
+        "current_order": {
+          "75 cm": 2,
+          "80 cm": 44,
+          "85 cm": 187,
+          "90 cm": 215,
+          "95 cm": 160,
+          "100 cm": 112,
+          "105 cm": 11,
+          "110 cm": 11
+        },
+        "order_received": {
+          "75 cm": 2,
+          "80 cm": 85,
+          "85 cm": 412,
+          "90 cm": 492,
+          "95 cm": 255,
+          "100 cm": 194,
+          "105 cm": 14,
+          "110 cm": 14
+        },
+        "stock": {
+          "75 cm": 23,
+          "80 cm": 64,
+          "85 cm": 271,
+          "90 cm": 519,
+          "95 cm": 1,
+          "100 cm": 5,
+          "105 cm": 18,
+          "110 cm": 23
+        },
+        "manually_rounded": {
+          "75 cm": 0,
+          "80 cm": 300,
+          "85 cm": 1500,
+          "90 cm": 1400,
+          "95 cm": 900,
+          "100 cm": 700,
+          "105 cm": 100,
+          "110 cm": 0
+        }
+      }
+    ],
+    "sizes": [
+      "75 cm",
+      "80 cm",
+      "85 cm",
+      "90 cm",
+      "95 cm",
+      "100 cm",
+      "105 cm",
+      "110 cm"
+    ],
+    "plan_qty": 5000,
+    "expected_raw": {
+      "75 cm": 0,
+      "80 cm": 325,
+      "85 cm": 1530,
+      "90 cm": 1433,
+      "95 cm": 913,
+      "100 cm": 721,
+      "105 cm": 54,
+      "110 cm": 29
+    },
+    "expected": {
+      "75 cm": 0,
+      "80 cm": 300,
+      "85 cm": 1500,
+      "90 cm": 1400,
+      "95 cm": 900,
+      "100 cm": 700,
+      "105 cm": 100,
+      "110 cm": 0
+    },
+    "before": {
+      "rows": 32,
+      "output": [
+        {
+          "attributes": [
+            "Pack",
+            null,
+            null
+          ],
+          "qty": {
+            "75 cm": 0,
+            "80 cm": 300,
+            "85 cm": 1500,
+            "90 cm": 1400,
+            "95 cm": 900,
+            "100 cm": 700,
+            "105 cm": 100,
+            "110 cm": 0
+          },
+          "total": 4900,
+          "childrens": [],
+          "lot": null
+        }
+      ],
+      "pieces_per_box": 5
+    }
+  },
+  {
+    "name": "CRC-00115",
+    "item": "Designer Long Trunks I.E",
+    "start_date": "2025-02-09",
+    "end_date": "2026-02-09",
+    "calculation_based_on": "Sales",
+    "manually_rounded": 0,
+    "pieces_per_box": 10,
+    "rows": [
+      {
+        "attributes": [],
+        "children": [
+          {
+            "lot": null,
+            "qty": {
+              "80 cm": 0,
+              "85 cm": 643,
+              "90 cm": 1453,
+              "95 cm": 1457,
+              "100 cm": 4312
+            }
+          }
+        ],
+        "sales_ratio": {
+          "80 cm": 121,
+          "85 cm": 852,
+          "90 cm": 1333,
+          "95 cm": 414,
+          "100 cm": 521
+        },
+        "current_order": {
+          "80 cm": 19,
+          "85 cm": 143,
+          "90 cm": 208,
+          "95 cm": 93,
+          "100 cm": 121
+        },
+        "order_received": {
+          "80 cm": 137,
+          "85 cm": 964,
+          "90 cm": 1458,
+          "95 cm": 476,
+          "100 cm": 617
+        },
+        "stock": {
+          "80 cm": 122,
+          "85 cm": 524,
+          "90 cm": 437,
+          "95 cm": 35,
+          "100 cm": 2
+        },
+        "manually_rounded": {
+          "80 cm": 0,
+          "85 cm": 200,
+          "90 cm": 3700,
+          "95 cm": 1100,
+          "100 cm": 0
+        }
+      }
+    ],
+    "sizes": [
+      "80 cm",
+      "85 cm",
+      "90 cm",
+      "95 cm",
+      "100 cm"
+    ],
+    "plan_qty": 5000,
+    "expected_raw": {
+      "80 cm": 0,
+      "85 cm": 187,
+      "90 cm": 3673,
+      "95 cm": 1143,
+      "100 cm": 0
+    },
+    "expected": {
+      "80 cm": 0,
+      "85 cm": 200,
+      "90 cm": 3700,
+      "95 cm": 1100,
+      "100 cm": 0
+    },
+    "before": {
+      "rows": 55,
+      "output": [
+        {
+          "attributes": [
+            "Pack",
+            null,
+            null
+          ],
+          "qty": {
+            "80 cm": 0,
+            "85 cm": 200,
+            "90 cm": 3700,
+            "95 cm": 1100,
+            "100 cm": 0
+          },
+          "total": 5000,
+          "childrens": [],
+          "lot": null
+        }
+      ],
+      "pieces_per_box": 10
+    }
+  }
+]

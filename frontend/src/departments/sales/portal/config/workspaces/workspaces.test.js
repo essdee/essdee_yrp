@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { createPinia, setActivePinia } from "pinia"
 import { navigation } from "@/config/navigation"
-import policyFile from "../../../../essdee_yrp_partner/permissions/policy.json"
+import policyFile from "@/__fixtures__/policy.json"
 import { useBootStore } from "@/stores/boot"
 import { canAccessItem } from "@/permissions"
 import { reports } from "@/config/reports"

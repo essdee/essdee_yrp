@@ -140,7 +140,7 @@ describe("report engine totals (Frappe footer)", () => {
 
 describe("report engine totals against the export", () => {
 	it("skips subtotal and heading rows, giving the export's totals (shared fixture)", () => {
-		const shared = JSON.parse(readFileSync(new URL("../../../../../essdee_yrp_partner/tests/report_totals.json", import.meta.url), "utf8"))
+		const shared = JSON.parse(readFileSync(new URL("../../../__fixtures__/report_totals.json", import.meta.url), "utf8"))
 		const fields = [...shared.columns.map((column) => column.fieldname), "_g", "_k"]
 		const engine = createEngine()
 		engine.reset({ columns: shared.columns, rowCount: shared.rows.length })
