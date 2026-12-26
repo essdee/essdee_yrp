@@ -28,6 +28,7 @@ import { ensurePartnerBoot, isPartnerInstalled, resetPartnerBootForTests } from 
 import { PORTAL_NAV_ACCESS, PORTAL_ROUTE_ACCESS } from "virtual:sales-portal-access"
 import { getPermittedPortalCardKeys as getLightPortalCardKeys, getPermittedPortalNavItems } from "./portalCards.js"
 import { getPermittedPortalCardKeys, guardSalesPortalRoute } from "./portalGuard.js"
+import SalesBottomNav from "./SalesBottomNav.vue"
 import SalesPortalShell from "./SalesPortalShell.vue"
 import { SALES_PORTAL_ROUTES } from "./salesPortalRoutes.js"
 import { SALES_PORTAL_CARDS } from "./salesPortalViews.js"
@@ -842,5 +843,99 @@ describe("Sales portal wiring inside /web", () => {
 		const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.js"), "utf8")
 		expect(viteConfig).toContain('target: "es2015"')
 		expect(viteConfig).toMatch(/cssTarget:\s*\[[^\]]*chrome111/)
+	})
+
+	it("renders /partner bottom navigation below 768px with matching items, permissions, /web/sales links and clearance", async () => {
+		const payload = makeBootPayload({
+			roles: ["System Manager"],
+			policy: [
+				"pages.orders",
+				"navigation.orders",
+				"components.orderTabs.operations",
+				"pages.orderProcess",
+				"pages.packingSlips",
+				"pages.stock",
+				"components.stockTabs.ppoReport",
+				"pages.scheme",
+				"pages.accounts",
+				"components.accountTabs.standard",
+			],
+			permissions: {
+				"YRP Sales Order": { read: true },
+				"YRP Delivery Note": { read: true },
+				"YRP Production Order": { report: true },
+				"Sales Invoice": { read: true },
+			},
+			reports: ["ppo", "scheme-customer-wise", "party-wise-total-sales"],
+			can_open_relay: true,
+		})
+		useBootStore().apply(payload)
+
+		window.matchMedia = vi.fn((query) => ({
+			matches: query.includes("max-width: 767px"),
+			media: query,
+			addEventListener() {},
+			removeEventListener() {},
+		}))
+
+		const router = createRouter({
+			history: createMemoryHistory("/web/"),
+			routes: [
+				{ path: "/sales", name: "sales", component: { render: () => h("div") } },
+				...SALES_PORTAL_ROUTES.map((r) => ({
+					...r,
+					component: { render: () => h("div") },
+					children: r.children.map((c) => ({ ...c, component: { render: () => h("div") } })),
+				})),
+			],
+		})
+		await router.push("/sales/orders")
+		await router.isReady()
+
+		const host = document.createElement("div")
+		document.body.append(host)
+		const app = createApp({
+			setup() {
+				const hostRouter = useRouter()
+				const proxy = createPortalRouterProxy(hostRouter)
+				return () => h(defineComponent({
+					setup() {
+						// Provide portal router proxy just like SalesPortalShell does
+						return () => h(SalesBottomNav)
+					},
+				}))
+			},
+		})
+		app.use(createPinia())
+		app.use(router)
+		useBootStore().apply(payload)
+		app.provide(
+			(await import("vue-router")).routerKey,
+			createPortalRouterProxy(router),
+		)
+		app.mount(host)
+		await nextTick()
+
+		const nav = host.querySelector('nav[aria-label="Main"]')
+		expect(nav).not.toBeNull()
+		const tabLinks = [...nav.querySelectorAll("a")]
+		expect(tabLinks.map((a) => a.textContent.trim())).toEqual(["Orders", "Process Order", "Packing Slips", "Stock"])
+		expect(tabLinks.map((a) => a.getAttribute("href"))).toEqual([
+			"/web/sales/orders",
+			"/web/sales/order-process",
+			"/web/sales/packing-slips",
+			"/web/sales/stock",
+		])
+		expect(tabLinks[0].getAttribute("aria-current")).toBe("page")
+
+		const moreBtn = nav.querySelector("button")
+		expect(moreBtn).not.toBeNull()
+		expect(moreBtn.textContent.trim()).toBe("More")
+
+		const css = readFileSync(resolve(process.cwd(), "src/departments/sales/portal/styles/web-portal.css"), "utf8")
+		expect(css).toMatch(/sales-portal-shell--has-bottom-nav\s+\.sales-portal-frame\s*\{[^}]*padding-bottom:\s*var\(--spacing-nav\)/)
+
+		app.unmount()
+		host.remove()
 	})
 })

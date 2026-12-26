@@ -8,6 +8,8 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("../");
+@source "../../SalesPortalShell.vue";
+@source "../../SalesBottomNav.vue";
 
 .sales-portal {
 	--brand: var(--erp-accent);
@@ -102,6 +104,12 @@
 	--control-height: 30px;
 	--row-height: 32px;
 	--page-gutter: 6px;
+}
+
+@media (max-width: 767px) {
+	.sales-portal {
+		--spacing-nav: calc(3.5rem + var(--page-gutter) + env(safe-area-inset-bottom));
+	}
 }
 
 @media (max-width: 639px) {
@@ -410,6 +418,12 @@
 		overflow: hidden;
 		padding: var(--page-gutter);
 		scrollbar-gutter: stable;
+	}
+
+	@media (max-width: 767px) {
+		.sales-portal-shell--has-bottom-nav .sales-portal-frame {
+			padding-bottom: var(--spacing-nav);
+		}
 	}
 
 	.sales-portal .table-surface-green,
