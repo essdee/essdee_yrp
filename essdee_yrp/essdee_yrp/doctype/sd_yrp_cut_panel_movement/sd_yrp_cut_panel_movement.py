@@ -310,16 +310,31 @@ def _get_cut_bundle_unmoved_data(
 			frappe.throw(_("Cutting Plan {0} does not belong to Lot {1}.").format(plan.name, lot))
 		if plan.version == "V1":
 			frappe.throw(_("Cut Panel Movement is not supported for a V1 Cutting Plan."))
-		plan_lay_nos = sorted(
-			{
-				lay_no
-				for lay_no in frappe.get_all(
-					"SD YRP Cutting LaySheet",
-					filters={"cutting_plan": cutting_plan, "status": ["!=", "Cancelled"]},
-					pluck="lay_no",
-				)
-				if lay_no is not None
-			}
+		plan_laysheets = frappe.get_all(
+			"SD YRP Cutting LaySheet",
+			filters={"cutting_plan": cutting_plan},
+			pluck="name",
+		)
+		plan_lay_nos = (
+			sorted(
+				{
+					lay_no
+					for lay_no in frappe.get_all(
+						"SD YRP Cut Bundle Movement Ledger",
+						filters={
+							"voucher_type": "SD YRP Cutting LaySheet",
+							"voucher_no": ["in", plan_laysheets],
+							"lot": lot,
+							"is_cancelled": 0,
+						},
+						pluck="lay_no",
+						distinct=True,
+					)
+					if lay_no is not None
+				}
+			)
+			if plan_laysheets
+			else []
 		)
 
 	production_detail = attribute_db.get_value("SD YRP Lot", lot, "production_detail")
