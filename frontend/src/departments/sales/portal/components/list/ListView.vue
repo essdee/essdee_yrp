@@ -134,9 +134,17 @@ watch(search, (value) => {
 	searchTimer = setTimeout(loadFirstPage, delay)
 })
 watch(() => ({ ...state.counts }), (counts) => emit("counts", counts), { deep: true })
+function scheduleSalesPortalReady() {
+	if (typeof globalThis.requestAnimationFrame === "function") {
+		globalThis.requestAnimationFrame(() => setTimeout(markSalesPortalReady, 0))
+	} else {
+		markSalesPortalReady()
+	}
+}
+
 watch(
 	() => state.hasLoaded || Boolean(state.error),
-	(ready) => { if (ready) markSalesPortalReady() },
+	(ready) => { if (ready) scheduleSalesPortalReady() },
 	{ immediate: true },
 )
 /** Order lists retain selection on refresh; applying a query still clears it. */
