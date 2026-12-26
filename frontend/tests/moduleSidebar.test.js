@@ -100,3 +100,65 @@ test("the desktop sidebar's open state is remembered per user and survives unava
 	assert.equal(isSidebarPinned("a@example.com", blocked), false)
 	assert.doesNotThrow(() => saveSidebarPinned("a@example.com", true, blocked))
 })
+
+test("expectModuleSidebar reserves space before cards arrive only when >1 card is permitted", async () => {
+	const { expectModuleSidebar } = await import("../src/components/navigation/moduleSidebarReservation.js")
+	const { departments } = await import("../src/departments/registry.js")
+	const { getLockedDepartment } = await import("../src/router/departmentLock.js")
+	const sales = departments.find((d) => d.key === "sales")
+	const cutting = departments.find((d) => d.key === "cutting")
+
+	// Sales manager with multiple partner cards -> reserves space immediately (no 52px jump)
+	assert.equal(
+		expectModuleSidebar(sales, {
+			boot: { partner_installed: true, user: { name: "sales@example.com", can_read: [] } },
+			lock: null,
+			partnerBoot: { policy: ["pages.orders", "navigation.orders", "pages.orderProcess"], permissions: {}, can_open_relay: false },
+		}),
+		true,
+	)
+
+	// Fabric User with only 1 permitted Sales card -> does NOT reserve space (no empty gap)
+	assert.equal(
+		expectModuleSidebar(sales, {
+			boot: { partner_installed: true, user: { name: "fabric@example.com", can_read: [] } },
+			lock: null,
+			partnerBoot: { policy: ["pages.fabricBills"], permissions: { "SD YRP Fabric Bill": { read: true } }, can_open_relay: false },
+		}),
+		false,
+	)
+
+	// Relay User with 2 permitted Sales cards (Relay + WhatsApp Dashboard) -> reserves space
+	assert.equal(
+		expectModuleSidebar(sales, {
+			boot: { partner_installed: true, user: { name: "relay@example.com", can_read: [] } },
+			lock: null,
+			partnerBoot: { policy: [], permissions: {}, can_open_relay: true },
+		}),
+		true,
+	)
+
+	// Locked layout with only 1 card -> does NOT reserve space
+	const singleCardLock = getLockedDepartment({
+		ui_config: {
+			meta: { render_mode: "Registered Experience", experience_key: "cutting" },
+			config: { experience_props: { workspaces: ["cutting-plans"] } },
+		},
+	})
+	assert.equal(
+		expectModuleSidebar(cutting, {
+			boot: { user: { name: "Administrator" } },
+			lock: singleCardLock,
+		}),
+		false,
+	)
+
+	// Cutting with multiple permitted cards -> reserves space
+	assert.equal(
+		expectModuleSidebar(cutting, {
+			boot: { user: { name: "Administrator" } },
+			lock: null,
+		}),
+		true,
+	)
+})

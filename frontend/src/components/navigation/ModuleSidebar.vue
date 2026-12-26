@@ -1,5 +1,5 @@
 <template>
-	<aside v-if="department && !isLanding" id="module-sidebar" class="module-sidebar" :class="{ 'is-visible': cards.length > 1, 'is-open': isDrawerOpen, 'is-pinned': isAvailable && isPinned && !isDrawer }">
+	<aside v-if="department && !isLanding" id="module-sidebar" class="module-sidebar" :class="{ 'is-visible': isAvailable, 'is-open': isDrawerOpen, 'is-pinned': isAvailable && isPinned && !isDrawer }">
 		<div hidden aria-hidden="true"><component :is="landing" :key="department.key" /></div>
 		<CollapsibleNavList v-if="cards.length > 1" :items="cards" :label="`${department.label} workspaces`" :selected-key="selectedKey" :search-placeholder="`Search ${department.label}`" :pinned="isDrawer || isPinned" />
 	</aside>
@@ -12,6 +12,7 @@ import { useRoute } from "vue-router"
 
 import CollapsibleNavList from "./CollapsibleNavList.vue"
 import { DRAWER_MEDIA_QUERY, getSelectedCardKey, isSidebarPinned, saveSidebarPinned, workspaceCardsSinkKey } from "./moduleSidebar.js"
+import { expectModuleSidebar } from "./moduleSidebarReservation.js"
 import { getSessionUser } from "./sessionUser.js"
 
 /** Left rail of the active department's other workspace cards, loaded through the department's own launcher; kept open per user on desktop, an off-canvas drawer on tablets and phones. */
@@ -22,10 +23,15 @@ const props = defineProps({
 const emit = defineEmits(["update:open", "availability"])
 const route = useRoute()
 const cards = shallowRef([])
+const cardsLoading = ref(true)
 const isLanding = computed(() => route.path === props.department?.path)
 const landing = computed(() => props.department && defineAsyncComponent(props.department.component))
 const selectedKey = computed(() => getSelectedCardKey(cards.value, route.path))
-const isAvailable = computed(() => Boolean(props.department) && !isLanding.value && cards.value.length > 1)
+const isAvailable = computed(() => {
+	if (!props.department || isLanding.value) return false
+	if (!cardsLoading.value) return cards.value.length > 1
+	return expectModuleSidebar(props.department)
+})
 
 const drawerMedia = globalThis.window?.matchMedia?.(DRAWER_MEDIA_QUERY)
 const isDrawer = ref(Boolean(drawerMedia?.matches))
@@ -55,9 +61,15 @@ onBeforeUnmount(() => {
 	globalThis.window?.removeEventListener?.("keydown", onKeydown)
 })
 
-watch(() => props.department?.key, () => { cards.value = [] })
+watch(() => props.department?.key, () => {
+	cards.value = []
+	cardsLoading.value = true
+})
 watch(isAvailable, (available) => emit("availability", available), { immediate: true })
-provide(workspaceCardsSinkKey, (items) => { cards.value = items })
+provide(workspaceCardsSinkKey, (items, loading = false) => {
+	cards.value = items
+	cardsLoading.value = Boolean(loading)
+})
 defineExpose({ toggle, isExpanded })
 </script>
 
