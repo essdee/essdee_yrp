@@ -10,7 +10,7 @@ from frappe import _
 from frappe.utils import cint, flt, nowdate, nowtime
 from yrp.stock.dimensions import get_dimension_fieldnames
 from yrp.stock.save_stock_items import _resolve_or_create_variant
-from yrp.stock.uom import apply_item_uom
+from yrp.stock.uom import resolve_item_uom
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry import (
 	_validate_warehouse_user,
@@ -367,10 +367,8 @@ def _get_issue_valuation_rates(issue_doc) -> dict[str, float]:
 	return rates
 
 
-def _uom_conversion_factor(item_variant: str, uom: str | None) -> float:
-	probe = frappe._dict(item_variant=item_variant, uom=uom)
-	apply_item_uom(probe, item_field="item_variant")
-	return flt(probe.get("conversion_factor")) or 1.0
+def _uom_conversion_factor(item_variant: str) -> float:
+	return flt(resolve_item_uom(item_variant).get("conversion_factor")) or 1.0
 
 
 def create_fg_stock_entry_for_grn(grn) -> str | None:
@@ -421,7 +419,7 @@ def create_fg_stock_entry_for_grn(grn) -> str | None:
 	for idx, source in enumerate(resolved_items):
 		variant = source["variant"]
 		stock_rate = flt(issue_stock_rates.get(variant))
-		rate = flt(stock_rate * _uom_conversion_factor(variant, source["uom"])) if stock_rate > 0 else 0.0
+		rate = flt(stock_rate * _uom_conversion_factor(variant)) if stock_rate > 0 else 0.0
 		row = {
 			"item_variant": variant,
 			"lot": source.get("lot") or fg_doc.lot or None,
