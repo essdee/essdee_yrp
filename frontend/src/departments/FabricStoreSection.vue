@@ -41,6 +41,7 @@ const props = defineProps({
 	deliveryChallanNewRouteName: { type: String, default: "" },
 	goodsReceivedNoteViewRouteName: { type: String, default: "fabric-goods-received-note" },
 	goodsReceivedNoteNewRouteName: { type: String, default: "" },
+	ownerOnly: { type: Boolean, default: false },
 	reportKeys: { type: Array, default: () => ["stock_balance"] },
 })
 const definitions = {
@@ -55,6 +56,11 @@ const definitions = {
 const definition = computed(() => definitions[props.section] || definitions.work_orders)
 const capability = ref(null)
 const workOrderFilters = ref([])
+const documentFilters = computed(() => {
+	if (!props.ownerOnly) return []
+	const user = globalThis.window?.frappe?.boot?.user?.name
+	return user && user !== "Guest" ? [["owner", "=", user]] : []
+})
 const DOCUMENT_VIEW_ROUTES = { delivery_challans: "deliveryChallanViewRouteName", goods_received_notes: "goodsReceivedNoteViewRouteName" }
 const sectionProps = computed(() => ({
 	capability: capability.value,
@@ -64,6 +70,7 @@ const sectionProps = computed(() => ({
 		newRouteName: props.workOrderNewRouteName,
 	} : {}),
 	...(DOCUMENT_VIEW_ROUTES[props.section] ? {
+		filters: documentFilters.value,
 		viewRouteName: props[DOCUMENT_VIEW_ROUTES[props.section]],
 	} : {}),
 	...(props.section === "delivery_challans" ? { newRouteName: props.deliveryChallanNewRouteName } : {}),
