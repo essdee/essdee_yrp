@@ -262,8 +262,8 @@ test("Layout Builder catalogue exposes Simple Work Order, Simple DC, Simple GRN 
 		["cutting:work-orders", "Simple Work Order", "Work Order", "/cutting/work-orders"],
 		["cutting:simple-delivery-challans", "Simple DC", "Delivery Challan", "/cutting/delivery-challans"],
 		["cutting:simple-goods-received-notes", "Simple GRN", "Goods Received Note", "/cutting/goods-received-notes"],
-		["cutting:simple-reports", "Simple Report", "Reports", "/cutting/simple-reports"],
-		["cutting:compacting-reports", "Compacting Report", "Reports", "/cutting/compacting-reports"],
+		["cutting:simple-reports", "Cutting Reports", "Cutting Reports", "/cutting/simple-reports"],
+		["cutting:compacting-reports", "Compact Report", "Compact Report", "/cutting/compacting-reports"],
 	]
 	for (const [id, builderLabel, uiLabel, to] of expected) {
 		const entry = getCatalogueCard(id)
