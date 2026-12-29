@@ -510,6 +510,7 @@ doc_events = {
 	"Item": {
 		"before_validate": "essdee_yrp.product_sales.validate_sales_template",
 		"validate": "essdee_yrp.item_validations.validate",
+		"before_save": "essdee_yrp.product_sales.disable_out_of_range_variants_on_save",
 		"on_update": "essdee_yrp.product_sales.ensure_size_variants",
 	},
 	"Warehouse": {"autoname": "essdee_yrp.overrides.warehouse.autoname"},
@@ -699,9 +700,9 @@ scheduler_events = {
 # ------------------------------
 #
 # Specify custom mixins to extend the standard doctype controller.
-# extend_doctype_class = {
-# 	"Task": "essdee_yrp.custom.task.CustomTaskMixin"
-# }
+extend_doctype_class = {
+	"Item": "essdee_yrp.product_sales.EssdeeSalesItemMixin",
+}
 
 # Base YRP owns ordinary GRNs. This subclass activates only the Essdee
 # Finishing return transaction (is_return), including its two-warehouse stock

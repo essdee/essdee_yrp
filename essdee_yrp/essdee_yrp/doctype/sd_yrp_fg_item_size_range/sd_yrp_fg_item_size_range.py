@@ -8,7 +8,7 @@ from yrp.attribute_links import value as _attribute_value
 
 class SDYRPFGItemSizeRange(Document):
 	def validate(self):
-		from essdee_yrp.product_sales import size_value_domains, validate_range_rows
+		from essdee_yrp.product_sales import size_value_domains, validate_range_removal, validate_range_rows
 		coverage=None
 		if self.get('size_type'):
 			type_doc=frappe.get_doc('SD YRP FG Item Size Type',self.size_type)
@@ -19,6 +19,7 @@ class SDYRPFGItemSizeRange(Document):
 			frappe.throw(str(exc))
 		if not self.uid:
 			frappe.throw(_("UID is required."))
+		validate_range_removal(self)
 
 
 def get_sizes(size_range: str) -> list[str]:

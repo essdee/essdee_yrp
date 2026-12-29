@@ -210,6 +210,167 @@ class TestProductSalesSite(unittest.TestCase):
         with self.assertRaises(frappe.ValidationError):
             self.size_range.save()
 
+    def _add_extra_size(self, suffix='Extra'):
+        from yrp.attribute_values import ensure_value_master
+
+        size = frappe.get_doc('Item Attribute', 'Size')
+        value = self.label(suffix)
+        size.append('item_attribute_values', {'attribute_value': value, 'abbr': 'X' + frappe.generate_hash(length=6)})
+        size.save()
+        link = ensure_value_master('Size', value)
+        return value, link
+
+    def _make_range(self, links, suffix='Range'):
+        return frappe.get_doc({
+            'doctype': 'SD YRP FG Item Size Range',
+            'name1': self.label(suffix),
+            'uid': secrets.randbelow(1_000_000_000),
+            'size_type': self.size_type.name,
+            'sizes': [{'attribute_value': link} for link in links],
+        }).insert()
+
+    def test_creating_out_of_range_variant_is_blocked(self):
+        from yrp.yrp.doctype.yrp_item.yrp_item import build_variant_attributes, get_or_create_variant
+
+        extra_size, extra_link = self._add_extra_size('Outside')
+        self.size_mapping.append('values', {'attribute_value': extra_link})
+        self.size_mapping.save()
+        template = self.template().insert()
+        for stage in ('Pack', 'Cut'):
+            with self.subTest(stage=stage):
+                attrs = build_variant_attributes({'Size': extra_size}, stage, template)
+                with self.assertRaisesRegex(frappe.ValidationError, 'outside template'):
+                    get_or_create_variant(template.name, attrs)
+
+    def test_re_enabling_out_of_range_variant_is_blocked(self):
+        smaller = self._make_range([self.size_links[0]], 'Smaller')
+        template = self.template().insert()
+        dropped_variant = f'{template.name}-{self.size_values[1]}'
+        template.reload()
+        template.custom_size_range = smaller.name
+        template.save()
+        vdoc = frappe.get_doc('Item', dropped_variant)
+        self.assertEqual(vdoc.disabled, 1)
+        vdoc.disabled = 0
+        with self.assertRaisesRegex(frappe.ValidationError, 'outside template'):
+            vdoc.save()
+
+    def test_changing_size_range_disables_out_of_range_and_reenables_in_range_variants(self):
+        from essdee_yrp.product_sales import get_variants_to_disable_for_size_range
+        from yrp.yrp.doctype.yrp_item.yrp_item import build_variant_attributes, get_or_create_variant
+
+        # Give Cut stage a display_name so its item_code is distinct from Pack stage.
+        for row in self.dependent_mapping.details:
+            if row.attribute_value != self.dependent_mapping.details[0].attribute_value:
+                row.display_name = 'Cut'
+        self.dependent_mapping.save()
+
+        smaller = self._make_range([self.size_links[0]], 'Smaller')
+        template = self.template().insert()
+        # Also create an in-range non-Pack stage variant for the second size.
+        cut_variant = get_or_create_variant(
+            template.name, build_variant_attributes({'Size': self.size_values[1]}, 'Cut', template)
+        )
+        pack_variant = f'{template.name}-{self.size_values[1]}'
+        keep_variant = f'{template.name}-{self.size_values[0]}'
+
+        preview = get_variants_to_disable_for_size_range(template.name, smaller.name)
+        self.assertEqual({row.item for row in preview}, {pack_variant, cut_variant})
+
+        # Shrink range: both Pack and Cut out-of-range variants are disabled.
+        template.reload()
+        template.custom_size_range = smaller.name
+        template.save()
+        self.assertEqual(frappe.db.get_value('Item', keep_variant, 'disabled'), 0)
+        self.assertEqual(frappe.db.get_value('Item', pack_variant, 'disabled'), 1)
+        self.assertEqual(frappe.db.get_value('Item', cut_variant, 'disabled'), 1)
+
+        # Saving without changing Size Range leaves manually disabled in-range variant untouched.
+        keep_doc = frappe.get_doc('Item', keep_variant)
+        keep_doc.disabled = 1
+        keep_doc.save()
+        template.reload()
+        template.custom_display_name = 'Updated Display'
+        template.save()
+        self.assertEqual(frappe.db.get_value('Item', keep_variant, 'disabled'), 1)
+
+        # Expand range back: previously disabled in-range variants are re-enabled without duplicates.
+        template.reload()
+        template.custom_size_range = self.size_range.name
+        template.save()
+        self.assertEqual(frappe.db.get_value('Item', keep_variant, 'disabled'), 0)
+        self.assertEqual(frappe.db.get_value('Item', pack_variant, 'disabled'), 0)
+        self.assertEqual(frappe.db.get_value('Item', cut_variant, 'disabled'), 0)
+        self.assertEqual(len(self.variants(template.name)), 3)
+
+    def test_removing_size_from_size_range_blocked_when_enabled_variants_exist(self):
+        template = self.template().insert()
+        dropped_variant = f'{template.name}-{self.size_values[1]}'
+
+        self.size_range.sizes = [self.size_range.sizes[0]]
+        with self.assertRaisesRegex(frappe.ValidationError, 'Cannot remove size'):
+            self.size_range.save()
+
+        # Once the variant for that size is disabled, removing the size from the Size Range is allowed.
+        vdoc = frappe.get_doc('Item', dropped_variant)
+        vdoc.disabled = 1
+        vdoc.save()
+        self.size_range.reload()
+        self.size_range.sizes = [self.size_range.sizes[0]]
+        self.size_range.save()
+        self.assertEqual(len(self.size_range.sizes), 1)
+
+    def test_migration_patch_disables_existing_out_of_range_variants_idempotently(self):
+        from essdee_yrp.patches import disable_out_of_range_size_variants
+        from yrp.yrp.doctype.yrp_item.yrp_item import build_variant_attributes, get_or_create_variant
+
+        for row in self.dependent_mapping.details:
+            if row.attribute_value != self.dependent_mapping.details[0].attribute_value:
+                row.display_name = 'Cut'
+        self.dependent_mapping.save()
+
+        smaller = self._make_range([self.size_links[0]], 'Smaller')
+        template = self.template().insert()
+        pack_in = f'{template.name}-{self.size_values[0]}'
+        pack_out = f'{template.name}-{self.size_values[1]}'
+        cut_out = get_or_create_variant(
+            template.name, build_variant_attributes({'Size': self.size_values[1]}, 'Cut', template)
+        )
+
+        # Simulate pre-existing legacy production state: template has narrower range,
+        # while out-of-range Pack and Cut variants are still enabled (bypassing hooks via db.set_value),
+        # and an in-range variant was manually disabled.
+        frappe.db.set_value('Item', template.name, 'custom_size_range', smaller.name)
+        frappe.db.set_value('Item', pack_in, 'disabled', 1)
+
+        # Run migration patch once
+        disable_out_of_range_size_variants.execute()
+
+        # Both out-of-range variants (Pack + Cut) are disabled; manually disabled in-range stays disabled
+        self.assertEqual(frappe.db.get_value('Item', pack_out, 'disabled'), 1)
+        self.assertEqual(frappe.db.get_value('Item', cut_out, 'disabled'), 1)
+        self.assertEqual(frappe.db.get_value('Item', pack_in, 'disabled'), 1)
+
+        # Audit comment was recorded on the template
+        comments_after_first = frappe.db.count(
+            'Comment', {'reference_doctype': 'Item', 'reference_name': template.name, 'comment_type': 'Info'}
+        )
+        self.assertEqual(comments_after_first, 1)
+
+        # Saving the template afterwards succeeds cleanly (no validation error from legacy variants)
+        template.reload()
+        template.custom_display_name = 'Post-migration edit'
+        template.save()
+        self.assertEqual(frappe.db.get_value('Item', pack_out, 'disabled'), 1)
+        self.assertEqual(frappe.db.get_value('Item', cut_out, 'disabled'), 1)
+
+        # Running the patch a second time is completely idempotent (no duplicate comments)
+        disable_out_of_range_size_variants.execute()
+        comments_after_second = frappe.db.count(
+            'Comment', {'reference_doctype': 'Item', 'reference_name': template.name, 'comment_type': 'Info'}
+        )
+        self.assertEqual(comments_after_second, 1)
+
 
 def make_sales_fixture():
     """Sales Item template with size variants. Caller must call fixture.doCleanups()."""
