@@ -2057,17 +2057,19 @@ class TestEssdeeValuationContract(UnitTestCase):
 		self.assertIs(doc.flags.essdee_mapped_consumption, plan)
 
 		with (
-			patch.object(GoodsReceivedNote, "on_submit") as base_submit_action,
+			patch.object(
+				GoodsReceivedNote, "on_submit", side_effect=lambda: doc.update_work_order_stock_update()
+			) as base_submit_action,
 			patch(
 				"essdee_yrp.overrides.goods_received_note._claim_mapped_stock_update_transition",
 				return_value=True,
 			),
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped") as enqueue,
 		):
 			doc.on_submit()
 		base_submit_action.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", plan)
+		apply.assert_called_once_with("WO-1", plan, cancel=False, work_order_doc=None)
 		enqueue.assert_called_once_with()
 
 		persisted_plan = [{"work_order_deliverable": "WO-INPUT-1", "quantity": 2}]
@@ -2096,17 +2098,21 @@ class TestEssdeeValuationContract(UnitTestCase):
 			self.assertIs(doc.flags.essdee_mapped_consumption, persisted_plan)
 
 		with (
-			patch.object(GoodsReceivedNote, "on_cancel") as base_cancel_action,
+			patch.object(
+				GoodsReceivedNote,
+				"on_cancel",
+				side_effect=lambda: doc.update_work_order_stock_update(cancel=True),
+			) as base_cancel_action,
 			patch(
 				"essdee_yrp.overrides.goods_received_note._claim_mapped_stock_update_transition",
 				return_value=True,
 			),
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped") as enqueue,
 		):
 			doc.on_cancel()
 		base_cancel_action.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", persisted_plan, cancel=True)
+		apply.assert_called_once_with("WO-1", persisted_plan, cancel=True, work_order_doc=None)
 		enqueue.assert_called_once_with()
 
 	def test_cutting_submit_and_cancel_use_the_same_rounded_quantities(self):
@@ -2177,7 +2183,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 				return_value=False,
 			),
 			patch.object(GoodsReceivedNote, "on_submit") as base_submit,
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 		):
 			doc.on_submit()
 
@@ -2192,14 +2198,20 @@ class TestEssdeeValuationContract(UnitTestCase):
 		with (
 			patch.object(frappe.db, "get_value", return_value=0),
 			patch.object(frappe.db, "set_value") as set_value,
-			patch.object(GoodsReceivedNote, "on_cancel") as base_cancel,
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch.object(
+				GoodsReceivedNote,
+				"on_cancel",
+				side_effect=lambda: doc.update_work_order_stock_update(cancel=True),
+			) as base_cancel,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped"),
 		):
 			doc.on_cancel()
 
 		base_cancel.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", doc.flags.essdee_mapped_consumption, cancel=True)
+		apply.assert_called_once_with(
+			"WO-1", doc.flags.essdee_mapped_consumption, cancel=True, work_order_doc=None
+		)
 		set_value.assert_called_once_with(
 			"YRP Goods Received Note",
 			"GRN-OLD",

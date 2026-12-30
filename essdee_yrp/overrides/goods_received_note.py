@@ -16,6 +16,7 @@ from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.dimensions import get_dimension_fieldnames
 from yrp.stock.utils import get_last_sle_rate
+from yrp.stock.work_order_consumption import apply_work_order_stock_update
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_get_warehouse_for_supplier,
@@ -346,17 +347,9 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def on_submit(self):
 		plan = self.flags.get("essdee_mapped_consumption")
-		apply_update = bool(plan and _claim_mapped_stock_update_transition(self, target_state=1))
-		if plan and not apply_update:
+		if plan and not _claim_mapped_stock_update_transition(self, target_state=1):
 			return
 		super().on_submit()
-		if apply_update:
-			from essdee_yrp.fabric_grn import apply_work_order_stock_update
-
-			kwargs = {}
-			if self.flags.get("cloth_execution_locked_work_order"):
-				kwargs["work_order_doc"] = self.flags.cloth_execution_locked_work_order
-			apply_work_order_stock_update(self.against_id, plan, **kwargs)
 		self._enqueue_repost_if_mapped()
 		from essdee_yrp.grn_fg_stock import create_fg_stock_entry_for_grn
 
@@ -364,18 +357,19 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def on_cancel(self):
 		plan = self.flags.get("essdee_mapped_consumption")
-		apply_update = bool(plan and _claim_mapped_stock_update_transition(self, target_state=-1))
-		if plan and not apply_update:
+		if plan and not _claim_mapped_stock_update_transition(self, target_state=-1):
 			return
 		super().on_cancel()
-		if apply_update:
-			from essdee_yrp.fabric_grn import apply_work_order_stock_update
-
-			kwargs = {"cancel": True}
-			if self.flags.get("cloth_execution_locked_work_order"):
-				kwargs["work_order_doc"] = self.flags.cloth_execution_locked_work_order
-			apply_work_order_stock_update(self.against_id, plan, **kwargs)
 		self._enqueue_repost_if_mapped()
+
+	def update_work_order_stock_update(self, cancel=False):
+		"""Base YRP calls this last; use the plan and Work Order already locked and checked."""
+		apply_work_order_stock_update(
+			self.against_id,
+			self.flags.get("essdee_mapped_consumption"),
+			cancel=cancel,
+			work_order_doc=self.flags.get("cloth_execution_locked_work_order"),
+		)
 
 	def validate_has_received_quantity(self):
 		if self.docstatus == 1 and not (

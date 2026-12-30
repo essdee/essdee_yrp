@@ -2,10 +2,10 @@
 
 Every newly calculated input remains mapped to the exact received GRN row whose
 valuation it contributes. Base YRP owns physical stock posting, actual FIFO or
-Moving Average valuation, persisted production lineage, and cancellation. This
-module owns only Essdee's IPD/BOM calculation and Work Order ``stock_update``
-bookkeeping. Historical all-unmapped rows retain the explicit legacy hook at
-the bottom of this module.
+Moving Average valuation, persisted production lineage, the Work Order
+``stock_update``, and cancellation. This module owns only Essdee's IPD/BOM
+calculation. Historical all-unmapped rows retain the explicit legacy hook at the
+bottom of this module.
 """
 
 from collections import defaultdict
@@ -15,6 +15,7 @@ from frappe import _
 from frappe.utils import flt
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.shortage import get_stock_qty_precision, get_stock_shortage
+from yrp.stock.work_order_consumption import apply_work_order_stock_update
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
@@ -944,45 +945,6 @@ def load_submitted_consumption_plan(grn):
 			}
 		)
 	return plan
-
-
-def apply_work_order_stock_update(work_order, plan, cancel=False, work_order_doc=None):
-	"""Apply mapped input quantities exactly once to their Work Order rows."""
-	if not plan:
-		return
-	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
-		_update_work_order_status,
-	)
-
-	rows = {
-		row.name: row
-		for row in (work_order_doc or frappe.get_doc("YRP Work Order", work_order)).get("deliverables") or []
-	}
-	qty_by_row = defaultdict(float)
-	for item in plan:
-		row_name = item.get("work_order_deliverable")
-		if not row_name:
-			frappe.throw(_("A new mapped GRN input is missing its Work Order Deliverable."))
-		qty_by_row[row_name] += flt(item["quantity"])
-
-	for row_name, qty in qty_by_row.items():
-		row = rows.get(row_name)
-		if not row:
-			frappe.throw(
-				_("Work Order Deliverable {0} no longer exists on {1}.").format(row_name, work_order)
-			)
-		current = flt(row.stock_update)
-		if cancel and current + QTY_TOLERANCE < qty:
-			frappe.throw(_("Consumed stock audit mismatch for Work Order Deliverable {0}.").format(row_name))
-		new_value = current - qty if cancel else current + qty
-		frappe.db.set_value(
-			"YRP Work Order Deliverables",
-			row_name,
-			"stock_update",
-			flt(max(new_value, 0), 6),
-			update_modified=False,
-		)
-	_update_work_order_status(work_order)
 
 
 def _apply_consumption(grn, cancel=False):
