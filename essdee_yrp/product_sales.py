@@ -344,6 +344,9 @@ def validate_range_removal(size_range):
     """Block removing a size from a Size Range if any linked template has enabled variants for that size."""
     if size_range.is_new():
         return
+    from yrp.yrp_retail.pricing import lock_pricing_policy
+
+    lock_pricing_policy()
     new_allowed = {
         attribute_db.value(r.attribute_value)
         for r in size_range.get('sizes') or []
