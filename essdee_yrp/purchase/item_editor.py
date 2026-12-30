@@ -544,6 +544,13 @@ def _validate_attribute_rule_stock_lock(doc, primary_attribute, dependent_attrib
 		)
 
 
+def _prices_lock_attribute_list(item: str) -> bool:
+	"""A cancelled price locks the list only while submitted documents use the Item."""
+	if frappe.db.exists("YRP Item Price", {"item_name": item, "docstatus": ["!=", 2]}):
+		return True
+	return bool(frappe.db.exists("YRP Item Price", {"item_name": item})) and has_item_transactions(item)
+
+
 def _price_references_attribute(item: str, attributes: set[str]) -> bool:
 	return bool(
 		attributes
@@ -551,6 +558,7 @@ def _price_references_attribute(item: str, attributes: set[str]) -> bool:
 			"YRP Item Price",
 			{
 				"item_name": item,
+				"docstatus": ["!=", 2],
 				"depends_on_attribute": 1,
 				"attribute": ["in", list(attributes)],
 			},
@@ -593,7 +601,7 @@ def update_item(name: str, values, expected_modified) -> dict:
 	requested_names = [row["attribute"] for row in attributes]
 	crosses_template_boundary = bool(stored_names) != bool(requested_names)
 	if crosses_template_boundary and (
-		_item_family_has_yrp_stock(doc.name) or frappe.db.exists("YRP Item Price", {"item_name": doc.name})
+		_item_family_has_yrp_stock(doc.name) or _prices_lock_attribute_list(doc.name)
 	):
 		frappe.throw(_("The Item attribute list cannot change after stock or prices exist."))
 	removed_attributes = set(stored_names) - set(requested_names)
