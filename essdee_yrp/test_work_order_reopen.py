@@ -121,7 +121,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 	def test_reopen_restores_stock_at_zero_value_when_close_valuation_moved_it_to_outputs(self):
 		work_order, bucket = self._closable_work_order()
 		close_work_order(work_order.name, sd_close_reason="NA")
-		with patch("essdee_yrp.work_order_reopen.has_close_valuation", return_value=True):
+		with patch("yrp.stock.work_order_reopen.has_close_valuation", return_value=True):
 			result = reopen_work_order(work_order.name)
 
 		receipt = frappe.get_doc("YRP Stock Entry", result["stock_entry"])
@@ -154,7 +154,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 		entries = [frappe._dict(voucher_detail_no="ROW-1", qty=qty) for qty in (-0.13, -1.2)]
 		doc = frappe._dict(deliverables=[row])
 		with patch(
-			"essdee_yrp.work_order_reopen.get_conversion_factor", return_value={"conversion_factor": 1}
+			"yrp.stock.work_order_reopen.get_conversion_factor", return_value={"conversion_factor": 1}
 		):
 			restore_deliverable_stock_update(doc, entries)
 		self.assertEqual(row.stock_update, 0)
@@ -165,14 +165,15 @@ class TestWorkOrderReopen(IntegrationTestCase):
 			docstatus=1,
 			open_status="Close",
 			deliverables=[frappe._dict(name="ROW-1", stock_update=5.551115123125783e-17)],
+			is_stock_kept_on_close=lambda: False,
 		)
 		with (
 			patch.object(frappe.db, "sql"),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_reopen.get_unreversed_close_entries", return_value=[]),
-			patch("essdee_yrp.work_order_reopen.get_stock_qty_precision", return_value=3),
+			patch("yrp.stock.work_order_reopen.get_unreversed_close_entries", return_value=[]),
+			patch("yrp.stock.work_order_reopen.get_stock_qty_precision", return_value=3),
 			patch(
-				"essdee_yrp.work_order_reopen.restore_deliverable_stock_update",
+				"yrp.stock.work_order_reopen.restore_deliverable_stock_update",
 				side_effect=AssertionError("reached"),
 			),
 		):
@@ -333,7 +334,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 		frappe.db.set_value("YRP Work Order Deliverables", row.name, "qty", 3)
 
 		# Close 1 -> Reopen -> Close 2 (with reopen receipt active)
-		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+		with patch("yrp.stock.work_order_close._post_close_valuations_and_comments"):
 			close_work_order(work_order.name, sd_close_reason="NA")
 			reopened = reopen_work_order(work_order.name)
 			close_work_order(work_order.name, sd_close_reason="NA")
@@ -344,7 +345,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 
 		# Now reopen, cancel the reopen receipt so the two active WO close SLEs sit consecutively
 		# in the same bucket at distinct timestamps, and close again to consume the remaining 3 @ 7.
-		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+		with patch("yrp.stock.work_order_close._post_close_valuations_and_comments"):
 			reopened2 = reopen_work_order(work_order.name)
 			frappe.get_doc("YRP Stock Entry", reopened2["stock_entry"]).cancel()
 			close_work_order(work_order.name, sd_close_reason="NA")
@@ -370,7 +371,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 		extra.submit()
 		frappe.db.set_value("YRP Work Order Deliverables", row.name, "qty", 3)
 
-		with patch("essdee_yrp.work_order_close._post_close_valuations_and_comments"):
+		with patch("yrp.stock.work_order_close._post_close_valuations_and_comments"):
 			# Close 1 consumes first FIFO layer: 3 @ 7 (-21), leaving 3 @ 30 (90).
 			close_work_order(work_order.name, sd_close_reason="NA")
 			# Reopen and cancel its receipt so the next close consumes directly after Close 1's WO SLE.

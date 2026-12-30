@@ -5,11 +5,12 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 from yrp.attribute_links import value as _attribute_value
 from yrp.yrp.doctype.yrp_process_cost.yrp_process_cost import is_flat_process_cost
 from yrp.yrp.doctype.yrp_work_order.yrp_work_order import (
 	WorkOrder,
+	_apply_close_details,
 	get_process_cost_rate,
 	get_receivable_stock_quantity,
 	get_variant_attributes,
@@ -93,6 +94,48 @@ class EssdeeWorkOrder(WorkOrder):
 			ignored.append("SD YRP Material Request")
 		self.ignore_linked_doctypes = tuple(ignored)
 		return result
+
+	def set_close_options(self, options):
+		if options.get("no_stock_reduce") is not None:
+			self.no_stock_reduce = cint(options["no_stock_reduce"])
+
+	def get_close_ledger_options(self, options):
+		"""Secondary quantities to keep at the supplier, by deliverable row."""
+		keep_secondary = options.get("keep_secondary_by_row")
+		if isinstance(keep_secondary, str):
+			keep_secondary = frappe.parse_json(keep_secondary)
+		if not keep_secondary or not isinstance(keep_secondary, dict):
+			return {}
+		return {"keep_secondary_by_detail": keep_secondary}
+
+	def is_stock_kept_on_close(self):
+		return bool(cint(self.get("no_stock_reduce")))
+
+	def set_close_details(self, open_status, close_reason=None, close_other_reason=None, close_remarks=None):
+		"""The reason is Essdee's own list, so it goes to SD Close Reason."""
+		_apply_close_details(self, open_status, None, close_other_reason, close_remarks)
+		self.sd_close_reason = close_reason
+
+	def clear_close_details(self):
+		super().clear_close_details()
+		if self.meta.get_field("sd_close_reason"):
+			self.set("sd_close_reason", None)
+		if self.meta.get_field("no_stock_reduce"):
+			self.set("no_stock_reduce", 0)
+
+	def make_close_stock_entries(self, entries, **options):
+		from essdee_yrp.secondary_uom.ledger import make_sl_entries
+
+		return make_sl_entries(entries, **options)
+
+	def filter_close_consumption(self, rows, warehouse):
+		"""Leave out the stock moved from the parent lot by _transfer_alternative_stock."""
+		transferred_lot = (
+			frappe.db.get_value("SD YRP Lot", self.lot, "transferred_lot") if self.get("lot") else None
+		)
+		if not transferred_lot:
+			return rows
+		return [row for row in rows if row.get("lot") != transferred_lot or row.warehouse != warehouse]
 
 	def get_receivable_process_cost(self):
 		"""The Lot's cost first, then a lot-less cost when the Process allows one."""

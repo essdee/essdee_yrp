@@ -226,7 +226,7 @@ class TestBulkCloseAndApproveLive(IntegrationTestCase):
 		return reopen_fixtures.TestWorkOrderReopen._balance(self, bucket)
 
 	def _not_an_approver(self):
-		return patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=False)
+		return patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=False)
 
 	def test_bulk_close_of_an_external_order_closes_directly_and_writes_off_stock(self):
 		work_order, bucket = self._closable()

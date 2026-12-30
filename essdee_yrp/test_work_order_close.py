@@ -1,10 +1,12 @@
 from contextlib import ExitStack
+from functools import partial
 from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import UnitTestCase
 from frappe.utils import flt
 
+from essdee_yrp.overrides.work_order import EssdeeWorkOrder
 from essdee_yrp.work_order_close import (
 	_validate_internal_transfers_complete,
 	close_work_order,
@@ -12,12 +14,28 @@ from essdee_yrp.work_order_close import (
 	post_close_valuation,
 )
 
+CLOSE_METHODS = (
+	"set_close_options",
+	"get_close_ledger_options",
+	"is_stock_kept_on_close",
+	"set_close_details",
+	"make_close_stock_entries",
+	"filter_close_consumption",
+)
+
+
+def add_close_methods(doc):
+	"""Give a mock Work Order the close methods of the real Essdee class."""
+	for method in CLOSE_METHODS:
+		doc[method] = partial(getattr(EssdeeWorkOrder, method), doc)
+	return doc
+
 
 class TestWorkOrderClose(UnitTestCase):
 	def setUp(self):
 		# flt(..., precision) reads the rounding method; load it before tests mock frappe.db.sql.
 		frappe.get_system_settings("rounding_method")
-		precision = patch("essdee_yrp.work_order_close.get_stock_qty_precision", return_value=3)
+		precision = patch("yrp.stock.work_order_close.get_stock_qty_precision", return_value=3)
 		precision.start()
 		self.addCleanup(precision.stop)
 
@@ -45,7 +63,7 @@ class TestWorkOrderClose(UnitTestCase):
 		doc.save = MagicMock()
 		doc.check_permission = MagicMock()
 		doc.add_comment = MagicMock()
-		return doc, row
+		return add_close_methods(doc), row
 
 	def test_selected_reason_is_stored_only_in_essdee_fields(self):
 		doc = frappe._dict(
@@ -54,13 +72,14 @@ class TestWorkOrderClose(UnitTestCase):
 			open_status="Open",
 			sd_close_reason=None,
 		)
+		add_close_methods(doc)
 		doc.save = MagicMock()
 		doc.check_permission = MagicMock()
 		with (
 			patch.object(frappe.db, "sql"),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=False),
-			patch("essdee_yrp.work_order_close._apply_close_details") as apply_details,
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=False),
+			patch("essdee_yrp.overrides.work_order._apply_close_details") as apply_details,
 			patch.object(frappe, "msgprint"),
 		):
 			result = close_work_order(
@@ -88,13 +107,14 @@ class TestWorkOrderClose(UnitTestCase):
 			open_status="Open",
 			sd_close_reason=None,
 		)
+		add_close_methods(doc)
 		doc.save = MagicMock()
 		doc.check_permission = MagicMock()
 		with (
 			patch.object(frappe.db, "sql"),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=False),
-			patch("essdee_yrp.work_order_close._apply_close_details"),
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=False),
+			patch("essdee_yrp.overrides.work_order._apply_close_details"),
 			patch.object(frappe, "msgprint"),
 		):
 			close_work_order("WO-1", close_reason="Sewing Shortage")
@@ -108,7 +128,7 @@ class TestWorkOrderClose(UnitTestCase):
 		)
 		doc.save = MagicMock()
 		doc.check_permission = MagicMock()
-		return doc
+		return add_close_methods(doc)
 
 	def test_bulk_close_closes_every_order_directly_without_approver_role(self):
 		for internal in (0, 1):
@@ -119,9 +139,9 @@ class TestWorkOrderClose(UnitTestCase):
 				with (
 					patch.object(frappe.db, "sql"),
 					patch.object(frappe, "get_doc", return_value=doc),
-					patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=False) as manager,
+					patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=False) as manager,
 					patch(
-						"essdee_yrp.work_order_close._validate_wo_close",
+						"yrp.stock.work_order_close._validate_wo_close",
 						side_effect=frappe.ValidationError("No GRN"),
 					),
 				):
@@ -138,7 +158,7 @@ class TestWorkOrderClose(UnitTestCase):
 				with (
 					patch.object(frappe.db, "sql"),
 					patch.object(frappe, "get_doc", return_value=doc),
-					patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=False),
+					patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=False),
 					patch.object(frappe, "msgprint") as message,
 				):
 					result = close_work_order("WO-1", sd_close_reason="NA")
@@ -165,14 +185,14 @@ class TestWorkOrderClose(UnitTestCase):
 		with (
 			patch.object(frappe.db, "sql"),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager") as manager,
+			patch("yrp.stock.work_order_close._is_wo_close_manager") as manager,
 		):
 			with self.assertRaises(frappe.PermissionError):
 				close_work_order("WO-1", sd_close_reason="NA")
 
 		manager.assert_not_called()
 
-	@patch("essdee_yrp.work_order_close.has_close_valuation", return_value=False)
+	@patch("yrp.stock.work_order_close.has_close_valuation", return_value=False)
 	def test_manager_close_reduces_unreturned_excess_at_actual_fifo_value(self, _has_close_valuation):
 		doc, row = self._manager_close_doc()
 		ledger_result = {
@@ -191,20 +211,20 @@ class TestWorkOrderClose(UnitTestCase):
 		with (
 			patch.object(frappe.db, "sql", return_value=[]) as sql,
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=True),
-			patch("essdee_yrp.work_order_close._validate_wo_close"),
-			patch("essdee_yrp.work_order_close._validate_internal_transfers_complete"),
-			patch("essdee_yrp.work_order_close._apply_close_details"),
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=True),
+			patch("yrp.stock.work_order_close._validate_wo_close"),
+			patch("yrp.stock.work_order_close._validate_internal_transfers_complete"),
+			patch("essdee_yrp.overrides.work_order._apply_close_details"),
 			patch(
-				"essdee_yrp.work_order_close._stock_dimension_values",
+				"yrp.stock.work_order_close._stock_dimension_values",
 				return_value={"lot": "LOT-1", "received_type": "Accepted"},
 			),
 			patch(
-				"essdee_yrp.work_order_close.get_work_order_output_allocations",
+				"yrp.stock.work_order_close.get_work_order_output_allocations",
 				return_value=[_output("SLE-OUTPUT-1", "OUTPUT-VARIANT", 400, 20)],
 			),
 			patch(
-				"essdee_yrp.work_order_close._record_excess_usage",
+				"yrp.stock.work_order_close._record_excess_usage",
 				side_effect=record_usage,
 			),
 			patch(
@@ -229,8 +249,8 @@ class TestWorkOrderClose(UnitTestCase):
 			patch(
 				"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.create_adjustment"
 			) as create_adjustment,
-			patch("essdee_yrp.work_order_close.nowdate", return_value="2026-08-26"),
-			patch("essdee_yrp.work_order_close.nowtime", return_value="17:30:00"),
+			patch("yrp.stock.work_order_close.nowdate", return_value="2026-08-26"),
+			patch("yrp.stock.work_order_close.nowtime", return_value="17:30:00"),
 		):
 			result = close_work_order("WO-1", sd_close_reason="Sewing Shortage")
 
@@ -330,17 +350,17 @@ class TestWorkOrderClose(UnitTestCase):
 
 		with ExitStack() as stack:
 			for target, kwargs in (
-				("essdee_yrp.work_order_close._is_wo_close_manager", {"return_value": True}),
-				("essdee_yrp.work_order_close._validate_wo_close", {}),
-				("essdee_yrp.work_order_close._validate_internal_transfers_complete", {}),
-				("essdee_yrp.work_order_close._apply_close_details", {}),
-				("essdee_yrp.work_order_close.get_work_order_output_allocations", {"return_value": []}),
-				("essdee_yrp.work_order_close.has_close_valuation", {"return_value": False}),
+				("yrp.stock.work_order_close._is_wo_close_manager", {"return_value": True}),
+				("yrp.stock.work_order_close._validate_wo_close", {}),
+				("yrp.stock.work_order_close._validate_internal_transfers_complete", {}),
+				("essdee_yrp.overrides.work_order._apply_close_details", {}),
+				("yrp.stock.work_order_close.get_work_order_output_allocations", {"return_value": []}),
+				("yrp.stock.work_order_close.has_close_valuation", {"return_value": False}),
 				(
-					"essdee_yrp.work_order_close._stock_dimension_values",
+					"yrp.stock.work_order_close._stock_dimension_values",
 					{"return_value": {"lot": "LOT-1", "received_type": "Accepted"}},
 				),
-				("essdee_yrp.work_order_close._record_excess_usage", {"side_effect": record_usage}),
+				("yrp.stock.work_order_close._record_excess_usage", {"side_effect": record_usage}),
 				(
 					"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_warehouse_for_supplier",
 					{"return_value": "WH-1"},
@@ -352,8 +372,8 @@ class TestWorkOrderClose(UnitTestCase):
 				("yrp.stock.utils.get_stock_balance", {"return_value": (200, 12)}),
 				("yrp.stock.stock_ledger.enqueue_voucher_repost", {}),
 				("yrp.stock.utils.close_voucher_reservations", {}),
-				("essdee_yrp.work_order_close.nowdate", {"return_value": "2026-08-26"}),
-				("essdee_yrp.work_order_close.nowtime", {"return_value": "17:30:00"}),
+				("yrp.stock.work_order_close.nowdate", {"return_value": "2026-08-26"}),
+				("yrp.stock.work_order_close.nowtime", {"return_value": "17:30:00"}),
 			):
 				stack.enter_context(patch(target, **kwargs))
 			stack.enter_context(patch.object(frappe.db, "sql", return_value=[]))
@@ -386,16 +406,16 @@ class TestWorkOrderClose(UnitTestCase):
 
 		with ExitStack() as stack:
 			for target, kwargs in (
-				("essdee_yrp.work_order_close._is_wo_close_manager", {"return_value": True}),
-				("essdee_yrp.work_order_close._validate_wo_close", {}),
-				("essdee_yrp.work_order_close._validate_internal_transfers_complete", {}),
-				("essdee_yrp.work_order_close._apply_close_details", {}),
-				("essdee_yrp.work_order_close.has_close_valuation", {"return_value": False}),
+				("yrp.stock.work_order_close._is_wo_close_manager", {"return_value": True}),
+				("yrp.stock.work_order_close._validate_wo_close", {}),
+				("yrp.stock.work_order_close._validate_internal_transfers_complete", {}),
+				("essdee_yrp.overrides.work_order._apply_close_details", {}),
+				("yrp.stock.work_order_close.has_close_valuation", {"return_value": False}),
 				(
-					"essdee_yrp.work_order_close._stock_dimension_values",
+					"yrp.stock.work_order_close._stock_dimension_values",
 					{"return_value": {"lot": "LOT-1", "received_type": "Accepted"}},
 				),
-				("essdee_yrp.work_order_close._record_excess_usage", {"side_effect": record_usage}),
+				("yrp.stock.work_order_close._record_excess_usage", {"side_effect": record_usage}),
 				(
 					"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_warehouse_for_supplier",
 					{"return_value": "WH-1"},
@@ -407,8 +427,8 @@ class TestWorkOrderClose(UnitTestCase):
 				("yrp.stock.utils.get_stock_balance", {"return_value": (300, 12)}),
 				("yrp.stock.stock_ledger.enqueue_voucher_repost", {}),
 				("yrp.stock.utils.close_voucher_reservations", {}),
-				("essdee_yrp.work_order_close.nowdate", {"return_value": "2026-08-26"}),
-				("essdee_yrp.work_order_close.nowtime", {"return_value": "17:30:00"}),
+				("yrp.stock.work_order_close.nowdate", {"return_value": "2026-08-26"}),
+				("yrp.stock.work_order_close.nowtime", {"return_value": "17:30:00"}),
 			):
 				stack.enter_context(patch(target, **kwargs))
 			stack.enter_context(patch.object(frappe.db, "sql", side_effect=_unconsumed_accessory_sql))
@@ -438,12 +458,12 @@ class TestWorkOrderClose(UnitTestCase):
 		with (
 			patch.object(frappe.db, "sql", return_value=[]),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=True),
-			patch("essdee_yrp.work_order_close._validate_wo_close"),
-			patch("essdee_yrp.work_order_close._validate_internal_transfers_complete"),
-			patch("essdee_yrp.work_order_close._apply_close_details"),
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=True),
+			patch("yrp.stock.work_order_close._validate_wo_close"),
+			patch("yrp.stock.work_order_close._validate_internal_transfers_complete"),
+			patch("essdee_yrp.overrides.work_order._apply_close_details"),
 			patch(
-				"essdee_yrp.work_order_close.get_job_worker_stock_variant",
+				"yrp.stock.work_order_close.get_job_worker_stock_variant",
 				return_value="INPUT-VARIANT-LOOSE-PIECE",
 			),
 			patch(
@@ -453,8 +473,8 @@ class TestWorkOrderClose(UnitTestCase):
 			patch("yrp.stock.utils.get_stock_balance") as get_balance,
 			patch("yrp.stock.stock_ledger.make_sl_entries", return_value={"entries": {}}) as make_entries,
 			patch("essdee_yrp.secondary_uom.ledger.post_voucher_secondary_entries"),
-			patch("essdee_yrp.work_order_close.nowdate", return_value="2026-08-26"),
-			patch("essdee_yrp.work_order_close.nowtime", return_value="17:30:00"),
+			patch("yrp.stock.work_order_close.nowdate", return_value="2026-08-26"),
+			patch("yrp.stock.work_order_close.nowtime", return_value="17:30:00"),
 			patch("yrp.stock.stock_ledger.enqueue_voucher_repost"),
 			patch("yrp.stock.utils.close_voucher_reservations"),
 			patch(
@@ -479,18 +499,18 @@ class TestWorkOrderClose(UnitTestCase):
 		with (
 			patch.object(frappe.db, "sql", return_value=[]),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=True),
-			patch("essdee_yrp.work_order_close._validate_wo_close"),
-			patch("essdee_yrp.work_order_close._validate_internal_transfers_complete"),
-			patch("essdee_yrp.work_order_close._apply_close_details"),
-			patch("essdee_yrp.work_order_close.get_work_order_output_allocations", return_value=[]),
-			patch("essdee_yrp.work_order_close._stock_dimension_values", return_value={}),
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=True),
+			patch("yrp.stock.work_order_close._validate_wo_close"),
+			patch("yrp.stock.work_order_close._validate_internal_transfers_complete"),
+			patch("essdee_yrp.overrides.work_order._apply_close_details"),
+			patch("yrp.stock.work_order_close.get_work_order_output_allocations", return_value=[]),
+			patch("yrp.stock.work_order_close._stock_dimension_values", return_value={}),
 			patch(
-				"essdee_yrp.work_order_close.get_job_worker_stock_variant",
+				"yrp.stock.work_order_close.get_job_worker_stock_variant",
 				side_effect=lambda _doc, item: item,
 			),
-			patch("essdee_yrp.work_order_close._record_excess_usage"),
-			patch("essdee_yrp.work_order_close.has_close_valuation", return_value=True),
+			patch("yrp.stock.work_order_close._record_excess_usage"),
+			patch("yrp.stock.work_order_close.has_close_valuation", return_value=True),
 			patch(
 				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_warehouse_for_supplier",
 				return_value="WH-1",
@@ -539,11 +559,11 @@ class TestWorkOrderClose(UnitTestCase):
 		with (
 			patch.object(frappe.db, "sql", return_value=[]),
 			patch.object(frappe, "get_doc", return_value=doc),
-			patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=True),
-			patch("essdee_yrp.work_order_close._validate_wo_close"),
-			patch("essdee_yrp.work_order_close._validate_internal_transfers_complete"),
+			patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=True),
+			patch("yrp.stock.work_order_close._validate_wo_close"),
+			patch("yrp.stock.work_order_close._validate_internal_transfers_complete"),
 			patch(
-				"essdee_yrp.work_order_close._stock_dimension_values",
+				"yrp.stock.work_order_close._stock_dimension_values",
 				return_value={"lot": "LOT-1", "received_type": "Accepted"},
 			),
 			patch(
@@ -559,8 +579,8 @@ class TestWorkOrderClose(UnitTestCase):
 				"yrp.stock.stock_ledger.make_sl_entries",
 				side_effect=frappe.ValidationError("Stock valuation period is closed"),
 			),
-			patch("essdee_yrp.work_order_close.nowdate", return_value="2026-08-26"),
-			patch("essdee_yrp.work_order_close.nowtime", return_value="17:30:00"),
+			patch("yrp.stock.work_order_close.nowdate", return_value="2026-08-26"),
+			patch("yrp.stock.work_order_close.nowtime", return_value="17:30:00"),
 		):
 			with self.assertRaisesRegex(frappe.ValidationError, "period is closed"):
 				close_work_order("WO-1", sd_close_reason="Sewing Shortage")
@@ -594,36 +614,36 @@ def _work_order(rows):
 	)
 	doc.save = MagicMock()
 	doc.check_permission = MagicMock()
-	return doc
+	return add_close_methods(doc)
 
 
 def _close_patches(doc, *, balance=(20, 20), has_close_valuation=False):
 	return (
 		patch.object(frappe.db, "sql", return_value=[]),
 		patch("essdee_yrp.secondary_uom.ledger.post_voucher_secondary_entries"),
-		patch("essdee_yrp.work_order_close.has_close_valuation", return_value=has_close_valuation),
-		patch("essdee_yrp.work_order_close.frappe.get_doc", return_value=doc),
-		patch("essdee_yrp.work_order_close._is_wo_close_manager", return_value=True),
-		patch("essdee_yrp.work_order_close._validate_wo_close"),
-		patch("essdee_yrp.work_order_close._validate_internal_transfers_complete"),
-		patch("essdee_yrp.work_order_close._apply_close_details"),
+		patch("yrp.stock.work_order_close.has_close_valuation", return_value=has_close_valuation),
+		patch("yrp.stock.work_order_close.frappe.get_doc", return_value=doc),
+		patch("yrp.stock.work_order_close._is_wo_close_manager", return_value=True),
+		patch("yrp.stock.work_order_close._validate_wo_close"),
+		patch("yrp.stock.work_order_close._validate_internal_transfers_complete"),
+		patch("essdee_yrp.overrides.work_order._apply_close_details"),
 		patch(
 			"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_warehouse_for_supplier",
 			return_value="SUPPLIER-WH",
 		),
 		patch(
-			"essdee_yrp.work_order_close._stock_dimension_values",
+			"yrp.stock.work_order_close._stock_dimension_values",
 			return_value={"received_type": "Accepted"},
 		),
 		patch("yrp.stock.utils.get_stock_balance", return_value=balance),
 		patch("yrp.stock.stock_ledger.enqueue_voucher_repost"),
 		patch("yrp.stock.utils.close_voucher_reservations"),
 		patch(
-			"essdee_yrp.work_order_close.get_work_order_output_allocations",
+			"yrp.stock.work_order_close.get_work_order_output_allocations",
 			return_value=[_output("SLE-OUTPUT", "OUTPUT-ITEM", 10, 30)],
 		),
 		patch(
-			"essdee_yrp.work_order_close._record_excess_usage",
+			"yrp.stock.work_order_close._record_excess_usage",
 			side_effect=_record_excess_usage,
 		),
 		patch(
@@ -632,8 +652,8 @@ def _close_patches(doc, *, balance=(20, 20), has_close_valuation=False):
 		patch(
 			"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.create_adjustment"
 		),
-		patch("essdee_yrp.work_order_close.nowdate", return_value="2026-08-11"),
-		patch("essdee_yrp.work_order_close.nowtime", return_value="10:00:00"),
+		patch("yrp.stock.work_order_close.nowdate", return_value="2026-08-11"),
+		patch("yrp.stock.work_order_close.nowtime", return_value="10:00:00"),
 	)
 
 
@@ -641,7 +661,7 @@ class TestEssdeeWorkOrderClose(UnitTestCase):
 	def setUp(self):
 		# flt(..., precision) reads the rounding method; load it before tests mock frappe.db.sql.
 		frappe.get_system_settings("rounding_method")
-		precision = patch("essdee_yrp.work_order_close.get_stock_qty_precision", return_value=3)
+		precision = patch("yrp.stock.work_order_close.get_stock_qty_precision", return_value=3)
 		precision.start()
 		self.addCleanup(precision.stop)
 
@@ -800,7 +820,7 @@ class TestEssdeeWorkOrderClose(UnitTestCase):
 				stack.enter_context(context)
 			make_sl_entries = stack.enter_context(patch("essdee_yrp.secondary_uom.ledger.make_sl_entries"))
 			write_off_correction = stack.enter_context(
-				patch("essdee_yrp.work_order_correction.write_off_correction_stock")
+				patch("yrp.stock.work_order_correction.write_off_correction_stock")
 			)
 			register_links = stack.enter_context(patch(f"{svc}.register_production_links"))
 			create_adjustment = stack.enter_context(patch(f"{svc}.create_adjustment"))

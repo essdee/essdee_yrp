@@ -5,6 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from yrp.stock.save_stock_items import group_items_for_ui
 
+from essdee_yrp.test_work_order_close import add_close_methods
 from essdee_yrp.work_order_correction import (
 	_delivered_correction_rows,
 	create_work_order_correction,
@@ -32,7 +33,9 @@ class TestWorkOrderCorrectionHook(TestCase):
 
 class TestCorrectionCloseWriteOff(TestCase):
 	def make_work_order(self, open_status="Close"):
-		return frappe._dict(doctype="YRP Work Order", name="WO-1", supplier="SUP", open_status=open_status)
+		return add_close_methods(
+			frappe._dict(doctype="YRP Work Order", name="WO-1", supplier="SUP", open_status=open_status)
+		)
 
 	def test_close_writes_off_delivered_correction_stock_capped_at_balance(self):
 		rows = [
@@ -55,7 +58,7 @@ class TestCorrectionCloseWriteOff(TestCase):
 		]
 		balances = {"PANEL-L": 20, "PANEL-XL": 3}
 		with (
-			patch(f"{MODULE}._delivered_correction_rows", return_value=rows),
+			patch(f"{YRP_MODULE}._delivered_correction_rows", return_value=rows),
 			patch(
 				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_warehouse_for_supplier",
 				return_value="SUP-WH",
@@ -86,30 +89,32 @@ class TestCorrectionCloseWriteOff(TestCase):
 		]
 		correction = frappe._dict(deliverables=[residual, leftover])
 		with (
-			patch("essdee_yrp.work_order_reopen.get_unreversed_close_entries", return_value=close_entries),
+			patch("yrp.stock.work_order_reopen.get_unreversed_close_entries", return_value=close_entries),
 			patch(f"{MODULE}.frappe.get_all", return_value=["CORR-1"]),
 			patch(f"{MODULE}.frappe.get_doc", return_value=correction),
-			patch(f"{MODULE}.get_stock_qty_precision", return_value=3),
+			patch(f"{YRP_MODULE}.get_stock_qty_precision", return_value=3),
 		):
 			rows = _delivered_correction_rows("WO-1")
 		self.assertEqual([(row.name, row.outstanding_qty) for row in rows], [("ROW-2", 0.1)])
 
 	def test_skips_a_work_order_that_is_not_closed(self):
-		with patch(f"{MODULE}._delivered_correction_rows") as rows:
+		with patch(f"{YRP_MODULE}._delivered_correction_rows") as rows:
 			write_off_correction_stock(self.make_work_order(open_status="Close Request"))
 		rows.assert_not_called()
 
 	def test_close_owns_the_write_off_instead_of_a_generic_hook(self):
 		import inspect
 
+		from yrp.stock.work_order_close import close_work_order
+
 		from essdee_yrp import hooks
-		from essdee_yrp.work_order_close import close_work_order
 
 		self.assertNotIn("on_update_after_submit", hooks.doc_events["YRP Work Order"])
 		self.assertIn("write_off_correction_stock(doc)", inspect.getsource(close_work_order))
 
 
 MODULE = "essdee_yrp.work_order_correction"
+YRP_MODULE = "yrp.stock.work_order_correction"
 
 
 class TestWorkOrderCorrection(IntegrationTestCase):
