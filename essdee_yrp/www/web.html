@@ -1,13 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-default-white-theme="on">
 <head>
 	<meta charset="UTF-8" />
 	<script>
-		try {
-			document.documentElement.classList.toggle("erp-dark", localStorage.getItem("essdee-yrp-theme") === "dark")
-		} catch (_) {}
+		(function (root) {
+			var whiteTheme = null
+			try {
+				root.classList.toggle("erp-dark", localStorage.getItem("essdee-yrp-theme") === "dark")
+				whiteTheme = localStorage.getItem("essdee-yrp-white-theme")
+			} catch (_) {}
+			if (whiteTheme !== "on" && whiteTheme !== "off") whiteTheme = root.dataset.defaultWhiteTheme
+			root.classList.toggle("erp-white", whiteTheme === "on")
+		})(document.documentElement)
 	</script>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta name="theme-color" content="#ffffff" />
 	<title>Essdee YRP</title>
 	<link rel="icon" href="{{ favicon }}" />
 	{% if frontend_css %}<link rel="stylesheet" crossorigin href="{{ frontend_css }}">{% endif %}

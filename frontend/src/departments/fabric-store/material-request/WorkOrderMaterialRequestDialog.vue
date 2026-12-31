@@ -13,9 +13,9 @@
 
 			<div class="mr-dlg-meta">
 				<div><span>Work Order</span><strong>{{ workOrder.name }}</strong></div>
-				<div v-if="workOrder.lot"><span>Lot</span><strong>{{ workOrder.lot }}</strong></div>
-				<div v-if="workOrder.process_name"><span>Process</span><strong>{{ workOrder.process_name }}</strong></div>
-				<div v-if="workOrder.supplier_name || workOrder.supplier"><span>Supplier</span><strong>{{ workOrder.supplier_name || workOrder.supplier }}</strong></div>
+				<div v-if="workOrder.lot"><span>Lot</span><strong><DocumentLink doctype="SD YRP Lot" :name="workOrder.lot" new-tab /></strong></div>
+				<div v-if="workOrder.process_name"><span>Process</span><strong><DocumentLink doctype="YRP Process" :name="workOrder.process_name" new-tab /></strong></div>
+				<div v-if="workOrder.supplier_name || workOrder.supplier"><span>Supplier</span><strong><DocumentLink doctype="Supplier" :name="workOrder.supplier" :label="workOrder.supplier_name || workOrder.supplier" new-tab /></strong></div>
 			</div>
 
 			<div class="mr-dlg-fields">
@@ -122,6 +122,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, ref, watch } from "vue"
 
 import { getMaterialRequestDefaults, saveMaterialRequest } from "../../../api/materialRequest.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import { applyRowQtyInput, commitRowQtyInput, formatQty, normalizeEditableItems, rowQtyText, selectedPayloadItems } from "./materialRequestViews.js"

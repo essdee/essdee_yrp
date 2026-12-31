@@ -18,13 +18,13 @@
 			<div class="laysheet-create__sections">
 				<section class="laysheet-create__section">
 					<header><div><span>Source</span><h3>Marker source</h3></div><small>Select the submitted marker for this Lay Sheet.</small></header>
-					<div class="create-fields create-fields--single"><LinkField v-model="createForm.cutting_marker" label="Cutting Marker *" help-text="Search by marker name or ID." doctype="SD YRP Cutting Marker" :filters="markerFilters" :show-open-button="false" /></div>
+					<div class="create-fields create-fields--single"><LinkField v-model="createForm.cutting_marker" label="Cutting Marker *" help-text="Search by marker name or ID." doctype="SD YRP Cutting Marker" :filters="markerFilters" /></div>
 				</section>
 				<section class="laysheet-create__section">
 					<header><div><span>Team</span><h3>Cutting team</h3></div><small>Assign spreading and cutting responsibility.</small></header>
 					<div class="create-fields">
-						<LinkField v-model="createForm.cutting_spreader" label="Cutting Spreader *" doctype="SD YRP Cutting Spreader" :show-open-button="false" />
-						<LinkField v-model="createForm.cutter" label="Cutter *" doctype="SD YRP Cutter" :filters="cutterFilters" :show-open-button="false" />
+						<LinkField v-model="createForm.cutting_spreader" label="Cutting Spreader *" doctype="SD YRP Cutting Spreader" />
+						<LinkField v-model="createForm.cutter" label="Cutter *" doctype="SD YRP Cutter" :filters="cutterFilters" />
 					</div>
 				</section>
 			</div>

@@ -221,7 +221,7 @@ body.is-column-resizing { cursor: col-resize; user-select: none; }
 	padding: 1px 6px;
 	border-radius: 4px;
 	background: var(--erp-accent);
-	color: #fff;
+	color: var(--erp-on-accent-strong);
 	font-size: var(--erp-font-size-caption);
 	white-space: nowrap;
 }

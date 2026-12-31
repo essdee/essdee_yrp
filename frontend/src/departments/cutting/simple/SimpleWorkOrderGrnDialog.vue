@@ -14,11 +14,11 @@
 				</label>
 				<div class="simple-field">
 					<span class="required">Delivery Location</span>
-					<LinkField v-model="values.deliveryLocation" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="Delivery Location" aria-label="Delivery Location" />
+					<LinkField v-model="values.deliveryLocation" doctype="Supplier" :allow-create="false" placeholder="Delivery Location" aria-label="Delivery Location" />
 				</div>
 				<div class="simple-field simple-field--full">
 					<span :class="{ required: requiresDeliveryChallan }">Delivery Challan</span>
-					<LinkField v-model="values.deliveryChallan" doctype="YRP Delivery Challan" :filters="{ work_order: workOrder, docstatus: 1 }" :allow-create="false" :show-open-button="false" show-clear placeholder="Optional Delivery Challan" aria-label="Delivery Challan" />
+					<LinkField v-model="values.deliveryChallan" doctype="YRP Delivery Challan" :filters="{ work_order: workOrder, docstatus: 1 }" :allow-create="false" show-clear placeholder="Optional Delivery Challan" aria-label="Delivery Challan" />
 				</div>
 			</div>
 			<p v-if="loading" class="erp-help-text">Loading receivables for this Work Order…</p>

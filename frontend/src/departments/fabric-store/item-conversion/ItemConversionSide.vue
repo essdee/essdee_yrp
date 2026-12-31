@@ -6,14 +6,14 @@
 		</header>
 
 		<div class="conversion-side__fields">
-			<FormField class="conversion-side__wide" :field="itemField" :model-value="side.item" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="changeItem" />
+			<FormField class="conversion-side__wide" :field="itemField" :model-value="side.item" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="changeItem" />
 			<p v-if="loadingSchema" class="conversion-side__hint">Loading item attributes…</p>
 			<template v-else-if="side.item && schema">
 				<FormField v-for="field in attributeFields" :key="field.fieldname" :field="field" :model-value="side.attributes?.[field.attribute]" :disabled="readOnly" @update:model-value="updateAttribute(field.attribute, $event)" />
 				<FormField v-if="primaryField" :field="primaryField" :model-value="side.primary_value" :required="!readOnly" :disabled="readOnly" @update:model-value="update({ primary_value: $event })" />
 			</template>
-			<FormField :field="lotField" :model-value="side.lot" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="update({ lot: $event })" />
-			<FormField :field="receivedTypeField" :model-value="side.received_type" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="update({ received_type: $event })" />
+			<FormField :field="lotField" :model-value="side.lot" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="update({ lot: $event })" />
+			<FormField :field="receivedTypeField" :model-value="side.received_type" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="update({ received_type: $event })" />
 			<FormField :field="quantityField" :model-value="side.qty" :required="!readOnly" :disabled="readOnly" @update:model-value="update({ qty: $event })" />
 			<div v-if="secondaryRuleForSide.uoms.length" class="conversion-side__secondary">
 				<span>{{ secondaryLabel }}</span>

@@ -11,7 +11,7 @@
 					<tr v-for="(entry, index) in entries" :key="entry.laysheet" :class="{ 'simple-row--cancelled': entry.status === 'Cancelled' }">
 						<td class="erp-number">{{ index + 1 }}</td>
 						<td>{{ formatDisplayDate(entry.posting_date) }}</td>
-						<td>{{ entry.work_order }}</td>
+						<td><DocumentLink doctype="YRP Work Order" :name="entry.work_order" /></td>
 						<td>{{ entry.cutter || "—" }}</td>
 						<td>{{ colourLabel(entry) }}</td>
 						<td><span v-for="row in entry.sizes || []" :key="row.size" class="simple-entries__size">{{ row.size }} × {{ formatNumber(row.qty) }}</span></td>

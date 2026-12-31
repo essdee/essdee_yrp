@@ -166,7 +166,7 @@ function reset() {
 	display: flex;
 	justify-content: space-between;
 	gap: var(--erp-space-2);
-	color: #52645b;
+	color: var(--erp-text-muted);
 	font-size: var(--erp-font-size-min);
 }
 
@@ -177,7 +177,7 @@ function reset() {
 }
 
 .panel-values i {
-	color: #96a39d;
+	color: var(--erp-text-subtle);
 	font-style: normal;
 }
 

@@ -1,6 +1,6 @@
 <template>
 	<section data-sewing-plan-tab="closed-work-order-grn" class="sewing-closed-grn" :aria-busy="loading || state.busy" aria-label="Closed Work Order receipts">
-		<div class="sewing-closed-grn__toolbar"><div class="sewing-closed-grn__picker"><LinkField v-model="state.workOrder" doctype="YRP Work Order" label="Closed Work Order" placeholder="Select a closed Work Order" :show-open-button="false" show-clear :disabled="loading || state.busy || state.refreshRequired" :search-handler="searchOrders" /></div><Button label="Refresh" aria-label="Refresh closed Work Orders" icon="pi pi-refresh" severity="secondary" :disabled="loading || state.busy" @click="refreshOrders" /></div>
+		<div class="sewing-closed-grn__toolbar"><div class="sewing-closed-grn__picker"><LinkField v-model="state.workOrder" doctype="YRP Work Order" label="Closed Work Order" placeholder="Select a closed Work Order" show-clear :disabled="loading || state.busy || state.refreshRequired" :search-handler="searchOrders" /></div><Button label="Refresh" aria-label="Refresh closed Work Orders" icon="pi pi-refresh" severity="secondary" :disabled="loading || state.busy" @click="refreshOrders" /></div>
 		<Message v-if="state.result" severity="success" :closable="false" role="status">{{ state.result.name }} · {{ state.result.docstatus === 1 ? 'Submitted' : `Status ${state.result.docstatus}` }}</Message>
 		<Message v-if="state.refreshRequired" severity="warn" :closable="false">Receipt acknowledged. Refresh closed Work Orders before creating another receipt.</Message>
 		<Message v-if="state.loadError" severity="warn" :closable="false">Closed Work Order data could not be refreshed. Your draft is retained. <Button label="Retry" text :disabled="loading || state.busy" @click="refreshOrders" /></Message>
@@ -8,7 +8,7 @@
 		<p v-if="!state.workOrder" class="erp-empty-state">Select a closed Work Order to enter a receipt.</p>
 		<p v-else-if="loading && !state.data" role="status">Loading closed Work Order quantities</p>
 		<template v-else-if="state.data && state.namingField">
-			<div class="sewing-closed-grn__context"><strong>{{ state.data.work_order }}</strong><span>{{ state.data.supplier }}</span><span>{{ state.data.lot }}</span><span>{{ state.data.item }}</span><span>{{ state.data.process }}</span></div>
+			<div class="sewing-closed-grn__context"><strong><DocumentLink doctype="YRP Work Order" :name="state.data.work_order" new-tab /></strong><span><DocumentLink doctype="Supplier" :name="state.data.supplier" new-tab /></span><span><DocumentLink doctype="SD YRP Lot" :name="state.data.lot" new-tab /></span><span><DocumentLink doctype="Item" :name="state.data.item" new-tab /></span><span><DocumentLink doctype="YRP Process" :name="state.data.process" new-tab /></span></div>
 			<p v-if="!state.data.has_pending_items" class="erp-empty-state">No pending receivable quantities for this Work Order.</p>
 			<ClosedWorkOrderGrnEditor v-else :groups="state.data.item_details" :values="state.values" :naming-field="state.namingField" :disabled="loading || state.busy || state.refreshRequired || !canCreate" />
 			<div class="sewing-closed-grn__actions"><Button label="Create &amp; Submit GRN" icon="pi pi-check" :disabled="loading || state.busy || state.refreshRequired || !canCreate || !state.data.has_pending_items" @click="submit" /><small v-if="!canCreate">Create and Submit permission for Goods Received Note are required.</small></div>
@@ -22,6 +22,7 @@ import Button from "primevue/button"
 import Message from "primevue/message"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { getClosedGrnNamingField, getClosedSewingWorkOrders, getClosedWorkOrderGrnDetails } from "../../../api/sewing.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import ClosedWorkOrderGrnEditor from "../components/ClosedWorkOrderGrnEditor.vue"

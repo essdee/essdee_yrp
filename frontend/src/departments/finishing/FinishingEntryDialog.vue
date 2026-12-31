@@ -5,22 +5,22 @@
 		<form v-else-if="source" class="finishing-stack" @submit.prevent="submit">
 			<div v-if="definition.fields.length" class="finishing-entry-dialog__fields">
 				<template v-for="field in visibleFields" :key="field">
-					<LinkField v-if="field === 'from_location'" v-model="form.from_location" doctype="Supplier" label="From Location" required :show-open-button="false" :disabled="busy" />
-					<LinkField v-else-if="field === 'from_supplier'" :model-value="form.from_supplier" doctype="Supplier" label="From Supplier" required :show-open-button="false" :disabled="busy" @update:model-value="(value) => setSupplier('from', value)" />
-					<LinkField v-else-if="field === 'from_warehouse'" v-model="form.from_warehouse" doctype="Warehouse" label="From Warehouse" required :filters="warehouseFilters(form.from_supplier)" :show-open-button="false" :disabled="busy" />
-					<LinkField v-else-if="field === 'to_supplier'" :model-value="form.to_supplier" doctype="Supplier" label="To Supplier" required :show-open-button="false" :disabled="busy" @update:model-value="(value) => setSupplier('to', value)" />
-					<LinkField v-else-if="field === 'to_warehouse'" v-model="form.to_warehouse" doctype="Warehouse" label="To Warehouse" required :filters="warehouseFilters(form.to_supplier)" :show-open-button="false" :disabled="busy" />
-					<LinkField v-else-if="field === 'delivery_location'" v-model="form.delivery_location" doctype="Supplier" label="Delivery Location" required :show-open-button="false" :disabled="busy" />
+					<LinkField v-if="field === 'from_location'" v-model="form.from_location" doctype="Supplier" label="From Location" required :disabled="busy" />
+					<LinkField v-else-if="field === 'from_supplier'" :model-value="form.from_supplier" doctype="Supplier" label="From Supplier" required :disabled="busy" @update:model-value="(value) => setSupplier('from', value)" />
+					<LinkField v-else-if="field === 'from_warehouse'" v-model="form.from_warehouse" doctype="Warehouse" label="From Warehouse" required :filters="warehouseFilters(form.from_supplier)" :disabled="busy" />
+					<LinkField v-else-if="field === 'to_supplier'" :model-value="form.to_supplier" doctype="Supplier" label="To Supplier" required :disabled="busy" @update:model-value="(value) => setSupplier('to', value)" />
+					<LinkField v-else-if="field === 'to_warehouse'" v-model="form.to_warehouse" doctype="Warehouse" label="To Warehouse" required :filters="warehouseFilters(form.to_supplier)" :disabled="busy" />
+					<LinkField v-else-if="field === 'delivery_location'" v-model="form.delivery_location" doctype="Supplier" label="Delivery Location" required :disabled="busy" />
 					<DateField v-else-if="field === 'actual_date'" v-model="form.actual_date" label="Actual Date" required :disabled="busy" />
-					<LinkField v-else-if="field === 'received_type'" v-model="form.received_type" doctype="YRP Received Type" label="Received Type" required :show-open-button="false" :disabled="busy" />
+					<LinkField v-else-if="field === 'received_type'" v-model="form.received_type" doctype="YRP Received Type" label="Received Type" required :disabled="busy" />
 					<label v-else-if="field === 'goods_value'" class="common-field"><span class="finishing-entry-dialog__label">Goods Value</span><InputNumber v-model="form.goods_value" :min-fraction-digits="0" :max-fraction-digits="2" input-id="finishing-goods-value" aria-label="Goods Value" fluid :disabled="busy" /></label>
 					<label v-else-if="field === 'vehicle_no'" class="common-field"><span class="finishing-entry-dialog__label">Vehicle No</span><InputText id="finishing-vehicle-no" aria-label="Vehicle No" v-model="form.vehicle_no" fluid :disabled="busy" /></label>
 					<label v-else-if="field === 'lot_source'" class="common-field"><span class="finishing-entry-dialog__label">Lot Source</span><Select v-model="form.lot_source" :options="['New Lot', 'Existing Lot']" fluid :disabled="busy" /></label>
 					<label v-else-if="field === 'lot_name'" class="common-field"><span class="finishing-entry-dialog__label">Lot Name</span><InputText v-model="form.lot_name" fluid :disabled="busy" /></label>
-					<LinkField v-else-if="field === 'existing_lot'" v-model="form.existing_lot" doctype="SD YRP Lot" label="Existing Lot" required :search-handler="searchUnconfiguredLots" :show-open-button="false" :disabled="busy" />
-					<LinkField v-else-if="field === 'alternative_item'" :model-value="form.alternative_item" doctype="Item" label="Alternative Item" placeholder="Select item" required :filters="{ name: ['in', options.alternative_items || []] }" :allow-create="false" :show-open-button="false" :disabled="busy" @update:model-value="setAlternativeItem" />
-					<LinkField v-else-if="field === 'production_detail'" :key="form.alternative_item" v-model="form.production_detail" doctype="YRP Item Production Detail" label="Item Production Detail" required :filters="{ item: form.alternative_item }" :show-open-button="false" :disabled="busy || !form.alternative_item" />
-					<LinkField v-else-if="field === 'target_lot'" v-model="form.target_lot" doctype="SD YRP Lot" label="Target Lot" placeholder="Select lot" required :filters="{ name: ['in', options.alternate_lots || []] }" :allow-create="false" :show-open-button="false" :disabled="busy" />
+					<LinkField v-else-if="field === 'existing_lot'" v-model="form.existing_lot" doctype="SD YRP Lot" label="Existing Lot" required :search-handler="searchUnconfiguredLots" :disabled="busy" />
+					<LinkField v-else-if="field === 'alternative_item'" :model-value="form.alternative_item" doctype="Item" label="Alternative Item" placeholder="Select item" required :filters="{ name: ['in', options.alternative_items || []] }" :allow-create="false" :disabled="busy" @update:model-value="setAlternativeItem" />
+					<LinkField v-else-if="field === 'production_detail'" :key="form.alternative_item" v-model="form.production_detail" doctype="YRP Item Production Detail" label="Item Production Detail" required :filters="{ item: form.alternative_item }" :disabled="busy || !form.alternative_item" />
+					<LinkField v-else-if="field === 'target_lot'" v-model="form.target_lot" doctype="SD YRP Lot" label="Target Lot" placeholder="Select lot" required :filters="{ name: ['in', options.alternate_lots || []] }" :allow-create="false" :disabled="busy" />
 				</template>
 			</div>
 			<div v-if="definition.boxEntry" class="finishing-entry-dialog__fields">

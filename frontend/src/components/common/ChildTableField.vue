@@ -30,7 +30,7 @@
 			class="child-table-field__table"
 		>
 			<template v-for="column in columns" :key="column.fieldname" #[`cell-${column.fieldname}`]="{ data, index }">
-				<DocumentLink v-if="(isDisabled || column.read_only) && cellTarget(column, data)" v-bind="cellTarget(column, data)" :label="data[column.fieldname]" />
+				<DocumentLink v-if="(isDisabled || column.read_only) && cellTarget(column, data)" v-bind="cellTarget(column, data)" :new-tab="!isDisabled" :label="data[column.fieldname]" />
 				<FormField
 					v-else
 					:field="childTableColumnField(column, columnFilters, data)"
@@ -41,7 +41,6 @@
 					:invalid="Boolean(errors[`${index}.${column.fieldname}`])"
 					:error="errors[`${index}.${column.fieldname}`] || ''"
 					:show-label="false"
-					:show-open-button="false"
 					:input-id="`${field.fieldname}-${index + 1}-${column.fieldname}`"
 					:aria-label="`${column.label || column.fieldname}, row ${index + 1}`"
 					@update:model-value="setCell(index, column.fieldname, $event)"

@@ -79,7 +79,6 @@
 							label="Delivery location *"
 							doctype="Supplier"
 							:filters="deliveryLocationFilters"
-							:show-open-button="false"
 							:disabled="busy"
 							required
 							@update:model-value="values.delivery_location = $event"
@@ -93,7 +92,6 @@
 							placeholder="Search PPO ID or item…"
 							:search-handler="(query) => searchPurchaseOrderProductionOrders(query, dimensions?.lot)"
 							:allow-create="false"
-							:show-open-button="false"
 							show-clear
 							:disabled="busy"
 							@update:model-value="setItemProductionOrder(values, $event)"
@@ -109,7 +107,6 @@
 							:label="`${parameter.additional_parameter_key} *`"
 							doctype="YRP Additional Parameter Value"
 							:filters="{ key: parameter.additional_parameter_key }"
-							:show-open-button="false"
 							:search-handler="(query) => searchAdditionalParameterValues(schema, parameter, query)"
 							required
 							:disabled="busy"

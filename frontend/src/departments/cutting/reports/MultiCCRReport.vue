@@ -192,7 +192,7 @@ useReportQueryPrefill(filters, ["lots", "items"], () => { filters.category = "";
 .selection-summary p {
 	margin: 3px 0 0;
 	overflow: hidden;
-	color: #33483f;
+	color: var(--erp-text-secondary);
 	font-size: var(--erp-font-size-caption);
 	line-height: 1.35;
 	text-overflow: ellipsis;
@@ -287,7 +287,7 @@ useReportQueryPrefill(filters, ["lots", "items"], () => { filters.category = "";
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--erp-space-2);
-	color: #354b41;
+	color: var(--erp-text-secondary);
 	font-size: var(--erp-font-size-caption);
 	font-weight: 800;
 }

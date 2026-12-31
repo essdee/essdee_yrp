@@ -73,7 +73,7 @@ function averageFor(row, values) {
 	padding: 2px 6px;
 	border-radius: var(--erp-pill-radius);
 	background: var(--erp-accent-soft);
-	color: #315e4c;
+	color: var(--erp-accent-ink);
 	font-size: var(--erp-font-size-min);
 }
 

@@ -55,7 +55,7 @@
 					<Button icon="pi pi-times" :aria-label="`Dismiss ${process} notice`" size="small" text @click="dismissOrphan(process)" />
 				</p>
 				<div v-if="!editor.readonly || editor.approvedEdits" class="ipd-inline-add">
-					<LinkField v-model="newEmbellishment" doctype="YRP Process" placeholder="Embellishment process" aria-label="Embellishment process" input-id="ipd-edit-new-embellishment" :show-open-button="false" />
+					<LinkField v-model="newEmbellishment" doctype="YRP Process" placeholder="Embellishment process" aria-label="Embellishment process" input-id="ipd-edit-new-embellishment" />
 					<Button label="Add embellishment" icon="pi pi-plus" size="small" outlined :disabled="!newEmbellishment || newEmbellishment in (draft.emblishment_details_json || {})" @click="addEmbellishmentProcess" />
 				</div>
 				<p v-if="error" class="ipd-grid-notice ipd-grid-notice--error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" />{{ error }}</p>
@@ -64,7 +64,7 @@
 				<summary class="ipd-subhead">Migrated process rows <small>{{ migrated.length }}</small></summary>
 				<table class="ipd-simple-table">
 					<thead><tr><th scope="col">Process</th><th scope="col">Stage</th></tr></thead>
-					<tbody><tr v-for="(row, index) in migrated" :key="row.name || index"><td>{{ row.process_name || "—" }}</td><td>{{ row.stage || "—" }}</td></tr></tbody>
+					<tbody><tr v-for="(row, index) in migrated" :key="row.name || index"><td><DocumentLink doctype="YRP Process" :name="row.process_name" :label="row.process_name || '—'" new-tab /></td><td>{{ row.stage || "—" }}</td></tr></tbody>
 				</table>
 			</details>
 		</div>
@@ -76,6 +76,7 @@ import Button from "primevue/button"
 import { computed, inject, ref, watch } from "vue"
 
 import { ipdLinkColumns } from "../ipdLinks.js"
+import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import EntryGrid from "../../../../components/common/EntryGrid.vue"
 import LinkField from "../../../../components/common/LinkField.vue"
 import IpdSection from "../IpdSection.vue"

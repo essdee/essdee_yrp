@@ -65,6 +65,7 @@
 				<PurchaseInvoiceGroupedItems
 					:rows="items"
 					:editable="isRateEditable"
+					new-tab
 					:erp-sync-enabled="erpSyncEnabled"
 					@update:rows="emit('update:items', $event)"
 				/>

@@ -123,8 +123,8 @@
 								<td><DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot" /></td>
 								<td><DocumentLink doctype="SD YRP Finishing Plan" :name="row.source_fp" :label="row.source_fp" /></td>
 								<td>{{ row.warehouse_name }}</td>
-								<td>{{ row.item }}</td>
-								<td>{{ row.received_type }}</td>
+								<td><DocumentLink doctype="Item" :name="row.item" /></td>
+								<td><DocumentLink doctype="YRP Received Type" :name="row.received_type" /></td>
 								<td>{{ row.uom }}</td>
 								<td class="erp-number">{{ formatQuantity(row.available_qty) }}</td>
 								<td v-if="canTransfer" class="erp-number">

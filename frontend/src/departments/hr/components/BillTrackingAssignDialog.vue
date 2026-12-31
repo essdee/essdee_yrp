@@ -17,7 +17,6 @@
 				:search-handler="searchAssignableDepartments"
 				:invalid="attempted && !assignedTo"
 				:disabled="busy"
-				:show-open-button="false"
 				required
 				show-clear
 			/>

@@ -293,12 +293,12 @@ watch(activeFilters, restoreFilters, { flush: "sync" })
 .production-metric small {
 	display: block;
 	margin-top: 1px;
-	color: #718078;
+	color: var(--erp-text-muted);
 	font-size: var(--erp-font-size-min);
 }
 
 .production-metric--primary {
-	border-color: #cbe5d7 !important;
+	border-color: var(--erp-accent-border) !important;
 	background: var(--erp-mint) !important;
 }
 
@@ -367,7 +367,7 @@ watch(activeFilters, restoreFilters, { flush: "sync" })
 	height: 38px;
 	border-radius: var(--erp-control-radius);
 	background: var(--erp-accent);
-	color: white;
+	color: var(--erp-on-accent);
 	font-size: 15px;
 	font-weight: 850;
 	place-items: center;
@@ -399,7 +399,7 @@ watch(activeFilters, restoreFilters, { flush: "sync" })
 	border: 1px solid var(--erp-border);
 	border-radius: 7px;
 	background: var(--erp-surface);
-	color: #52675d;
+	color: var(--erp-text-secondary);
 }
 
 .summary-day__counts small {
@@ -410,12 +410,12 @@ watch(activeFilters, restoreFilters, { flush: "sync" })
 
 .summary-day__counts b {
 	margin-top: 1px;
-	color: #2d4339;
+	color: var(--erp-text);
 	font-size: var(--erp-font-size-caption);
 }
 
 .summary-day__counts .summary-day__output {
-	border-color: #cae6d7;
+	border-color: var(--erp-accent-border);
 	background: var(--erp-mint);
 }
 

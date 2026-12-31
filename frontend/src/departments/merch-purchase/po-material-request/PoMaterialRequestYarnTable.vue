@@ -4,8 +4,8 @@
 			<thead><tr><th>Lot</th><th>Yarn Item</th><th>Yarn Colour</th><th class="erp-number">Qty (Kg)</th></tr></thead>
 			<tbody>
 				<tr v-for="row in rows" :key="`${row.lot}-${row.yarn_item}-${row.yarn_colour}`">
-					<td>{{ row.lot }}</td>
-					<td>{{ row.yarn_item }}</td>
+					<td><DocumentLink doctype="SD YRP Lot" :name="row.lot" new-tab /></td>
+					<td><DocumentLink doctype="Item" :name="row.yarn_item" new-tab /></td>
 					<td>{{ row.yarn_colour }} <span class="pmr-yarn-table__hint">{{ yarnKind(row.yarn_colour) }}</span></td>
 					<td class="erp-number">{{ formatKg3(row.qty) }}</td>
 				</tr>
@@ -17,6 +17,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import { computed } from "vue"
 import { formatKg3, yarnKind } from "./poMaterialRequestViews.js"
 

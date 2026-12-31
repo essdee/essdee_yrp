@@ -29,9 +29,9 @@
 						<tr v-for="(row, index) in form.lot_details" :key="row._row_key" class="bulk-setup-row">
 							<td v-if="canEditRows" class="select-column"><input type="checkbox" class="row-checkbox" data-row-select tabindex="-1" :checked="selection.isSelected(index)" :disabled="busy || Boolean(row.cutting_laysheet)" :aria-label="`Select split lot row ${index + 1}`" @change="selection.toggle(index, $event.target.checked)"></td>
 							<td><span class="row-number">{{ index + 1 }}</span></td>
-							<td><LinkField v-model="row.lot" doctype="SD YRP Lot" :disabled="busy || Boolean(row.cutting_laysheet)" :show-open-button="false" show-clear @clear="clearRowLot(row)" @select="clearRowLot(row, false)" /></td>
-							<td><LinkField v-model="row.cutting_plan" doctype="SD YRP Cutting Plan" :filters="planFilters(row)" :disabled="busy || !row.lot || Boolean(row.cutting_laysheet)" :show-open-button="false" show-clear @clear="row.cutting_marker = ''" @select="row.cutting_marker = ''" /></td>
-							<td><LinkField v-model="row.cutting_marker" doctype="SD YRP Cutting Marker" :filters="markerFilters(row)" :disabled="busy || !row.cutting_plan || Boolean(row.cutting_laysheet)" :show-open-button="false" show-clear /></td>
+							<td><LinkField v-model="row.lot" doctype="SD YRP Lot" :disabled="busy || Boolean(row.cutting_laysheet)" show-clear @clear="clearRowLot(row)" @select="clearRowLot(row, false)" /></td>
+							<td><LinkField v-model="row.cutting_plan" doctype="SD YRP Cutting Plan" :filters="planFilters(row)" :disabled="busy || !row.lot || Boolean(row.cutting_laysheet)" show-clear @clear="row.cutting_marker = ''" @select="row.cutting_marker = ''" /></td>
+							<td><LinkField v-model="row.cutting_marker" doctype="SD YRP Cutting Marker" :filters="markerFilters(row)" :disabled="busy || !row.cutting_plan || Boolean(row.cutting_laysheet)" show-clear /></td>
 						</tr>
 					</tbody></table>
 				</div>

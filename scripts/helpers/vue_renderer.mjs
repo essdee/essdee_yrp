@@ -28,6 +28,11 @@ const sharedModules = {
 		LAYSHEET_JOB_RESULTS: (await import("../../frontend/src/composables/useTrackedJob.js")).LAYSHEET_JOB_RESULTS,
 		useTrackedJob: () => ({ isRunning: Vue.ref(false), run: (queue) => queue() }),
 	},
+	// DocumentLink dependencies; tests that follow links pass a router explicitly.
+	"vue-router": { useRouter: () => null },
+	"linkTarget.js": await import("../../frontend/src/utils/linkTarget.js"),
+	// Titles load over the network; documentLinkOpen.test.js covers them with the real composable.
+	"useLinkTitle.js": { useLinkTitle: () => Vue.computed(() => "") },
 	"useRelativeTime.js": { useRelativeTime: () => Vue.computed(() => "") },
 	"documentNameCopy.js": await import("../../frontend/src/components/common/documentNameCopy.js"),
 	// Copy feedback needs the PrimeVue toast service; DocumentNameCopy is covered by documentNameCopy.test.js.

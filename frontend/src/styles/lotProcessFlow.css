@@ -16,6 +16,8 @@
 	--pf-none-ink: #FECACA; --pf-none-fill: #5B1414;
 	--pf-d-ok-fill: #0F2A1A; --pf-d1-fill: #3B1212; --pf-d2-fill: #6B1A1A; --pf-d2-ink: #FECACA;
 }
+:root.erp-white,
+:root.erp-white.erp-dark { --pf-idle-soft: var(--erp-surface-muted); --pf-track: var(--erp-border-subtle); }
 
 .pf-root { display: grid; gap: 14px; padding: 14px 16px 18px; }
 .pf-part { display: grid; gap: 12px; }
@@ -211,7 +213,7 @@
 .pf-modal__heading p { margin: 0; color: var(--erp-text-secondary); font-size: 13px; }
 .pf-modal__heading p strong { color: var(--erp-text); font-weight: 650; }
 .pf-modal__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pf-modal__open { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 14px; color: #fff !important; font-size: 13px; font-weight: 650; text-decoration: none !important; border-radius: 9px; background: var(--erp-accent); }
+.pf-modal__open { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 14px; color: var(--erp-on-accent-strong) !important; font-size: 13px; font-weight: 650; text-decoration: none !important; border-radius: 9px; background: var(--erp-accent); }
 .pf-modal__open:hover { background: var(--erp-accent-hover); }
 .pf-modal__open i { font-size: 11px; }
 .pf-modal__h { display: flex; align-items: center; gap: 6px; margin: 20px 0 10px; color: var(--erp-text-muted); font-size: 11px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }

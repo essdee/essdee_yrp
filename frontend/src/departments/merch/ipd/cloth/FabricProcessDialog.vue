@@ -19,11 +19,11 @@
 						</div>
 						<div v-else class="ipd-cloth-dialog__field">
 							<label class="erp-field-label" for="ipd-fp-input-item">Input item (consumed)</label>
-							<LinkField v-model="draft.input_item" doctype="Item" input-id="ipd-fp-input-item" placeholder="Pick the consumed item…" :show-open-button="false" />
+							<LinkField v-model="draft.input_item" doctype="Item" input-id="ipd-fp-input-item" placeholder="Pick the consumed item…" />
 						</div>
 						<div class="ipd-cloth-dialog__field">
 							<label class="erp-field-label" for="ipd-fp-output-item">Output item (produced)</label>
-							<LinkField v-model="draft.output_item" doctype="Item" input-id="ipd-fp-output-item" placeholder="Pick the produced item…" :show-open-button="false" />
+							<LinkField v-model="draft.output_item" doctype="Item" input-id="ipd-fp-output-item" placeholder="Pick the produced item…" />
 						</div>
 						<div class="ipd-cloth-dialog__field ipd-fp-narrow">
 							<label class="erp-field-label" for="ipd-fp-ratio">Qty ratio (out / in)</label>

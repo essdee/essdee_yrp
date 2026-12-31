@@ -57,10 +57,10 @@
 		</section>
 		<Dialog v-model:visible="dispatchOpen" modal header="Dispatch Stock" class="erp-dialog--sm" :closable="!busy">
 			<form class="finishing-dispatch__form" @submit.prevent="dispatchStock">
-				<LinkField :model-value="stock.from_supplier" doctype="Supplier" label="From Supplier" required :show-open-button="false" :disabled="busy" @update:model-value="(value) => setSupplier('from', value)" />
-				<LinkField v-model="stock.from_warehouse" doctype="Warehouse" label="From Warehouse" required :filters="warehouseFilters(stock.from_supplier)" :show-open-button="false" :disabled="busy" />
-				<LinkField v-if="!record.customer" :model-value="stock.to_supplier" doctype="Supplier" label="To Supplier" required :show-open-button="false" :disabled="busy" @update:model-value="(value) => setSupplier('to', value)" />
-				<LinkField v-if="!record.customer" v-model="stock.to_warehouse" doctype="Warehouse" label="To Warehouse" required :filters="warehouseFilters(stock.to_supplier)" :show-open-button="false" :disabled="busy" />
+				<LinkField :model-value="stock.from_supplier" doctype="Supplier" label="From Supplier" required :disabled="busy" @update:model-value="(value) => setSupplier('from', value)" />
+				<LinkField v-model="stock.from_warehouse" doctype="Warehouse" label="From Warehouse" required :filters="warehouseFilters(stock.from_supplier)" :disabled="busy" />
+				<LinkField v-if="!record.customer" :model-value="stock.to_supplier" doctype="Supplier" label="To Supplier" required :disabled="busy" @update:model-value="(value) => setSupplier('to', value)" />
+				<LinkField v-if="!record.customer" v-model="stock.to_warehouse" doctype="Warehouse" label="To Warehouse" required :filters="warehouseFilters(stock.to_supplier)" :disabled="busy" />
 				<label class="common-field"><span class="finishing-field-label">Goods Value</span><InputNumber input-id="dispatch-goods-value" aria-label="Goods Value" v-model="stock.goods_value" :max-fraction-digits="2" fluid :disabled="busy" /></label>
 				<label class="common-field"><span class="finishing-field-label">Vehicle No</span><InputText id="dispatch-vehicle-no" aria-label="Vehicle No" v-model="stock.vehicle_no" fluid :disabled="busy" /></label>
 			</form>

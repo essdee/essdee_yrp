@@ -426,7 +426,7 @@ assert.match(itemEditorSource, /<p class="purchase-code-hint">[^\n]*<\/p>\s*<\/d
 assert.match(itemEditorSource, /\.purchase-code-hint \{[^}]*margin: 0;/)
 assert.match(attributeValuesSource, /repeat\(auto-fit, minmax\(280px, 1fr\)\)/)
 assert.ok(itemsListSource.indexOf('<Select v-model="mode"') > itemsListSource.indexOf("<template #toolbar-actions>"), "Item list modes belong in the ListView toolbar")
-assert.match(itemEditorSource, /<LinkField [^\n]*doctype="Item Attribute" :filters="otherAttributeFilter\(row\)" :show-open-button="false"/)
+assert.match(itemEditorSource, /<LinkField [^\n]*doctype="Item Attribute" :filters="otherAttributeFilter\(row\)" required/)
 assert.match(itemEditorSource, /<ItemAttributeValues [^>]*@edit="openValues"/)
 assert.match(itemEditorSource, /<ItemAttributeValuesDialog [^>]*@apply="applyValues"/)
 assert.match(itemEditorSource, /permissions\?\.can_write_item_attribute/)

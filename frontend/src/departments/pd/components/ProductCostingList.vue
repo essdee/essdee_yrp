@@ -64,7 +64,7 @@ function value(entry) {
 .pd-media-empty { display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .pd-media-empty i { font-size: 1.5rem; }
 .pd-media-empty--panel { min-height: 120px; border: 1px dashed var(--erp-border); border-radius: var(--erp-control-radius); background: var(--erp-bg); }
-.product-costing__new { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 13px; color: white; border-radius: var(--erp-control-radius); background: var(--erp-accent); font-size: var(--erp-font-size-caption); font-weight: 700; text-decoration: none; }
+.product-costing__new { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 13px; color: var(--erp-on-accent-strong); border-radius: var(--erp-control-radius); background: var(--erp-accent); font-size: var(--erp-font-size-caption); font-weight: 700; text-decoration: none; }
 .product-costing__new:hover { background: var(--erp-accent-hover); }
 .product-costing__table-wrap { overflow-x: auto; border: 1px solid var(--erp-border); border-radius: var(--erp-control-radius); }
 .product-costing__table-wrap table { width: 100%; border-collapse: collapse; color: var(--erp-text); font-size: var(--erp-font-size-caption); }

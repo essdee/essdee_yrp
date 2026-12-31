@@ -13,16 +13,16 @@
 					<tr v-for="(step, index) in steps" :key="step.key">
 						<td class="erp-number action-master-steps__index">{{ index + 1 }}</td>
 						<td class="action-master-steps__action">
-							<LinkField v-if="!disabled" :model-value="step.action" doctype="SD YRP Action" :aria-label="`Action ${index + 1}`" :show-open-button="false" @update:model-value="setAction(index, $event)" @select="fillAction(index, $event)" />
-							<span v-else>{{ step.action }}</span>
+							<LinkField v-if="!disabled" :model-value="step.action" doctype="SD YRP Action" :aria-label="`Action ${index + 1}`" @update:model-value="setAction(index, $event)" @select="fillAction(index, $event)" />
+							<DocumentLink v-else doctype="SD YRP Action" :name="step.action" />
 						</td>
 						<td class="erp-number action-master-steps__lead">
 							<InputNumber v-if="!disabled" :model-value="step.lead_time" :min="1" :use-grouping="false" :aria-label="`Lead Time ${index + 1}`" fluid @update:model-value="update(index, { lead_time: $event })" />
 							<span v-else>{{ step.lead_time }}</span>
 						</td>
 						<td>
-							<LinkField v-if="!disabled" :model-value="step.department" doctype="Department" :aria-label="`Department ${index + 1}`" :allow-create="false" :show-open-button="false" @update:model-value="update(index, { department: $event })" />
-							<span v-else>{{ step.department || "—" }}</span>
+							<LinkField v-if="!disabled" :model-value="step.department" doctype="Department" :aria-label="`Department ${index + 1}`" :allow-create="false" @update:model-value="update(index, { department: $event })" />
+							<DocumentLink v-else doctype="Department" :name="step.department" :label="step.department || '—'" />
 						</td>
 						<td class="action-master-steps__dependencies">
 							<MultiSelectField v-if="!disabled" :model-value="step.dependent_action" :options="dependencyOptions(steps, index).map((action) => ({ label: action, value: action }))" placeholder="None" :aria-label="`Dependent Actions ${index + 1}`" @update:model-value="update(index, { dependent_action: $event })" />
@@ -47,6 +47,7 @@ import Button from "primevue/button"
 import InputNumber from "primevue/inputnumber"
 
 import { getDoc } from "../../../api/frappe.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import MultiSelectField from "../../../components/common/MultiSelectField.vue"
 import { dependencyOptions, moveStep, newStep, pruneDependencies, removeStep } from "./actionMaster.js"

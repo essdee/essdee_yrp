@@ -4,7 +4,7 @@
 			<div class="simple-process-fields">
 				<div class="simple-field">
 					<span class="required">Process</span>
-					<LinkField v-model="values.process" doctype="YRP Process" :allow-create="false" :show-open-button="false" placeholder="Process" aria-label="Process" />
+					<LinkField v-model="values.process" doctype="YRP Process" :allow-create="false" placeholder="Process" aria-label="Process" />
 				</div>
 				<label class="simple-field">
 					<span class="required">Rate</span>
@@ -13,11 +13,11 @@
 				</label>
 				<div class="simple-field">
 					<span class="required">From Supplier</span>
-					<LinkField v-model="values.fromLocation" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="From Supplier" aria-label="From Supplier" />
+					<LinkField v-model="values.fromLocation" doctype="Supplier" :allow-create="false" placeholder="From Supplier" aria-label="From Supplier" />
 				</div>
 				<div class="simple-field">
 					<span class="required">To Supplier</span>
-					<LinkField v-model="values.supplier" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="To Supplier" aria-label="To Supplier" />
+					<LinkField v-model="values.supplier" doctype="Supplier" :allow-create="false" placeholder="To Supplier" aria-label="To Supplier" />
 				</div>
 				<DateField v-model="values.expectedDeliveryDate" label="Expected Delivery Date" required />
 				<label class="simple-make-dc"><ToggleSwitch v-model="values.makeDc" /><span>Make DC</span></label>

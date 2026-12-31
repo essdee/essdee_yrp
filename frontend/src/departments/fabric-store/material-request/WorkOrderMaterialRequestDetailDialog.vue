@@ -33,9 +33,9 @@
 			<div class="mr-detail-meta">
 				<div><span>Date</span><strong>{{ formatDisplayDate(workspace.record.posting_date) }}</strong></div>
 				<div v-if="workspace.record.against"><span>{{ againstLabel(workspace.record.against) }}</span><strong>{{ workspace.record.against_id }}</strong></div>
-				<div v-if="workspace.record.lot"><span>Lot</span><strong>{{ workspace.record.lot }}</strong></div>
-				<div v-if="workspace.record.process_name"><span>Process</span><strong>{{ workspace.record.process_name }}</strong></div>
-				<div v-if="workspace.record.supplier_name"><span>Supplier</span><strong>{{ workspace.record.supplier_name }}</strong></div>
+				<div v-if="workspace.record.lot"><span>Lot</span><strong><DocumentLink doctype="SD YRP Lot" :name="workspace.record.lot" new-tab /></strong></div>
+				<div v-if="workspace.record.process_name"><span>Process</span><strong><DocumentLink doctype="YRP Process" :name="workspace.record.process_name" new-tab /></strong></div>
+				<div v-if="workspace.record.supplier_name"><span>Supplier</span><strong><DocumentLink doctype="Supplier" :name="workspace.record.supplier" :label="workspace.record.supplier_name" new-tab /></strong></div>
 				<div><span>Total Requested</span><strong>{{ formatQty(totalRequested) }}</strong></div>
 				<div v-if="isSubmitted"><span>Total Delivered</span><strong>{{ formatQty(workspace.record.total_delivered_qty) }}</strong></div>
 				<div v-if="isSubmitted"><span>Remaining</span><strong>{{ formatQty(workspace.record.remaining_qty) }}</strong></div>
@@ -76,7 +76,7 @@
 									:disabled="isBusy"
 									@update:model-value="onRowItemChange(row)"
 								/>
-								<span v-else>{{ row.item_variant }}</span>
+								<span v-else><DocumentLink doctype="Item" :name="row.item_variant" new-tab /></span>
 							</td>
 							<td class="mr-lot-cell">
 								<LinkField
@@ -88,7 +88,7 @@
 									:allow-create="false"
 									:disabled="isBusy"
 								/>
-								<span v-else>{{ row.lot || "—" }}</span>
+								<span v-else><DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot || '—'" new-tab /></span>
 							</td>
 							<td>{{ row.uom || "—" }}</td>
 							<td class="mr-num">{{ formatQty(row.pending_qty) }}</td>
@@ -231,6 +231,7 @@ import {
 	saveMaterialRequest,
 	submitMaterialRequest,
 } from "../../../api/materialRequest.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
 import DocumentStatusBadge from "../../../components/documents/DocumentStatusBadge.vue"

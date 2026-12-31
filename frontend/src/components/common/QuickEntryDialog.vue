@@ -17,7 +17,6 @@
 				:form="values"
 				:required="Boolean(field.reqd)"
 				:disabled="busy || plan.locked.includes(field.fieldname)"
-				:show-open-button="false"
 				:input-id="`${formId}-${field.fieldname}`"
 				@update:model-value="values[field.fieldname] = $event"
 			>

@@ -238,7 +238,7 @@ function sectionTotal(section) {
 
 .completed-report__panel {
 	padding: 2px 7px;
-	color: #3e5549;
+	color: var(--erp-text-secondary);
 	background: #fff;
 	border: 1px solid color-mix(in srgb, var(--erp-accent) 18%, var(--erp-border));
 	border-radius: 999px;
@@ -268,8 +268,8 @@ function sectionTotal(section) {
 .completed-report__table td:last-child { border-right: 0; }
 
 .completed-report__table thead th {
-	color: #4d5d54;
-	background: #f6f9f7;
+	color: var(--erp-text-muted);
+	background: var(--erp-surface-muted);
 	font-size: var(--erp-font-size-min);
 	font-weight: 750;
 }
@@ -292,8 +292,8 @@ function sectionTotal(section) {
 
 .completed-report__total-row th,
 .completed-report__total-row td {
-	color: #30483b;
-	background: #edf6f1;
+	color: var(--erp-text);
+	background: var(--erp-surface-muted);
 	border-bottom: 0;
 	font-weight: 780;
 }

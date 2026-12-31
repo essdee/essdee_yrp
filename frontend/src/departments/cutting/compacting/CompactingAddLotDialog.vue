@@ -3,15 +3,15 @@
 		<div class="simple-dialog-form">
 			<div class="simple-field">
 				<span class="required">Lot</span>
-				<LinkField v-model="lot" doctype="SD YRP Lot" :search-handler="searchCompactingLots" :allow-create="false" :show-open-button="false" placeholder="Search lot or item" empty-message="No lot without a cutting Work Order matches." aria-label="Lot" />
+				<LinkField v-model="lot" doctype="SD YRP Lot" :search-handler="searchCompactingLots" :allow-create="false" placeholder="Search lot or item" empty-message="No lot without a cutting Work Order matches." aria-label="Lot" />
 			</div>
 			<div class="simple-field">
 				<span class="required">From Supplier</span>
-				<LinkField v-model="fromLocation" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="From Supplier" aria-label="From Supplier" />
+				<LinkField v-model="fromLocation" doctype="Supplier" :allow-create="false" placeholder="From Supplier" aria-label="From Supplier" />
 			</div>
 			<div class="simple-field">
 				<span class="required">To Supplier</span>
-				<LinkField v-model="supplier" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="To Supplier" aria-label="To Supplier" />
+				<LinkField v-model="supplier" doctype="Supplier" :allow-create="false" placeholder="To Supplier" aria-label="To Supplier" />
 			</div>
 			<p v-if="loadingRows" class="erp-help-text">Loading the lot's cloth…</p>
 			<CompactingDeliverablesMatrix v-else-if="rows.length" :rows="rows" />

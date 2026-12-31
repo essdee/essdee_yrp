@@ -112,7 +112,6 @@
 							v-model="selection[field.key]"
 							doctype="YRP Process"
 							:input-id="`${field.key}-${index}`"
-							:show-open-button="false"
 							:disabled="acting"
 						/>
 						<small

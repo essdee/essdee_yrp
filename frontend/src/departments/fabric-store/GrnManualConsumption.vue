@@ -15,9 +15,9 @@
 				</tr></thead>
 				<tbody>
 					<tr v-for="option in context.options || []" :key="option.work_order_deliverable">
-						<td><DocumentLink doctype="Item" :name="option.item_variant" :label="option.item_variant" /></td>
-						<td><DocumentLink v-if="option.lot" doctype="SD YRP Lot" :name="option.lot" :label="option.lot" /><span v-else>—</span></td>
-						<td>{{ option.received_type || "—" }}</td>
+						<td><DocumentLink doctype="Item" :name="option.item_variant" :label="option.item_variant" :new-tab="editable" /></td>
+						<td><DocumentLink v-if="option.lot" doctype="SD YRP Lot" :name="option.lot" :label="option.lot" :new-tab="editable" /><span v-else>—</span></td>
+						<td><DocumentLink doctype="YRP Received Type" :name="option.received_type" :label="option.received_type || '—'" :new-tab="editable" /></td>
 						<td class="erp-number">{{ formatQty(option.delivered_qty) }}</td>
 						<td class="erp-number">{{ formatQty(option.consumed_qty) }}</td>
 						<td v-if="hasSupplierStock" class="erp-number">{{ formatQty(option.supplier_stock) }}</td>

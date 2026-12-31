@@ -23,14 +23,12 @@
 					:filters="dimension.filters || {}"
 					:disabled="disabled || lockedDimensions.includes(dimension.fieldname)"
 					:show-clear="!lockedDimensions.includes(dimension.fieldname)"
-					:show-open-button="false"
 				/>
 				<LinkField
 					:model-value="itemName"
 					label="Item *"
 					doctype="Item"
 					:filters="editor.item_filters || { is_stock_item: 1, disabled: 0, variant_of: ['is', 'not set'] }"
-					:show-open-button="false"
 					:disabled="disabled"
 					@update:model-value="setItem"
 				/>

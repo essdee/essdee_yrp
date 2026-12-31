@@ -16,7 +16,7 @@
 			</div>
 
 			<section class="item-conversion-header" aria-label="Conversion details">
-				<FormField v-for="field in headerFields" :key="field.fieldname" :class="{ 'item-conversion-header__wide': field.fieldtype === 'Small Text' }" :field="field" :model-value="form[field.fieldname]" :required="Boolean(field.reqd) && !readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="form[field.fieldname] = $event" />
+				<FormField v-for="field in headerFields" :key="field.fieldname" :class="{ 'item-conversion-header__wide': field.fieldtype === 'Small Text' }" :field="field" :model-value="form[field.fieldname]" :required="Boolean(field.reqd) && !readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="form[field.fieldname] = $event" />
 			</section>
 
 			<section class="item-conversion-flow" aria-label="Item Conversion">

@@ -162,7 +162,6 @@
 								:form="form"
 								disabled
 								:required="isRequired(field)"
-								:show-open-button="false"
 							/>
 						</div>
 					</div>

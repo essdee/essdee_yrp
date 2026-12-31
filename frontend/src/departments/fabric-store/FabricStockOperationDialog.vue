@@ -11,7 +11,7 @@
 		<div v-if="loading" class="fabric-stock-loading"><Skeleton v-for="index in 6" :key="index" height="3rem" /></div>
 		<div v-else class="fabric-stock-stack">
 			<section class="fabric-operation-fields">
-				<FormField v-for="field in headerFields" :key="field.fieldname" :class="{ 'fabric-select-field': field.fieldtype === 'Select', 'fabric-wide-field': field.fieldtype === 'Small Text' }" :field="field" :form="form" :search-handler="stockEntryFields.linkSearchHandlers[field.fieldname]?.(form)" :model-value="form[field.fieldname]" :required="Boolean(field.reqd)" :invalid="Boolean(fieldErrors[field.fieldname])" :error="fieldErrors[field.fieldname] || ''" :show-open-button="false" :show-clear="!field.read_only" @update:model-value="updateField(field.fieldname, $event)" />
+				<FormField v-for="field in headerFields" :key="field.fieldname" :class="{ 'fabric-select-field': field.fieldtype === 'Select', 'fabric-wide-field': field.fieldtype === 'Small Text' }" :field="field" :form="form" :search-handler="stockEntryFields.linkSearchHandlers[field.fieldname]?.(form)" :model-value="form[field.fieldname]" :required="Boolean(field.reqd)" :invalid="Boolean(fieldErrors[field.fieldname])" :error="fieldErrors[field.fieldname] || ''" :show-clear="!field.read_only" @update:model-value="updateField(field.fieldname, $event)" />
 			</section>
 
 			<StockItemComposer
@@ -323,7 +323,7 @@ function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 .fabric-operation-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--erp-space-3); }
 .fabric-wide-field { grid-column: 1 / -1; }
 .fabric-select-field { display: grid; align-content: start; gap: 6px; }
-.fabric-select-field > span { color: #405047; font-size: var(--erp-font-size-caption); font-weight: 700; }
+.fabric-select-field > span { color: var(--erp-text-secondary); font-size: var(--erp-font-size-caption); font-weight: 700; }
 .fabric-stock-footer { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
 .fabric-stock-footer > div { display: flex; gap: 8px; }
 @media (max-width: 860px) { .fabric-operation-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -18,7 +18,6 @@
 				:label="`${againstLabel} *`"
 				:doctype="against"
 				:filters="sourceFilters"
-				:show-open-button="false"
 				show-clear
 				@update:model-value="changeSource"
 			/>
@@ -28,7 +27,6 @@
 				:label="requiresDeliveryChallan ? 'Delivery Challan *' : 'Delivery Challan'"
 				doctype="YRP Delivery Challan"
 				:filters="{ work_order: againstId, docstatus: 1 }"
-				:show-open-button="false"
 				show-clear
 			/>
 		</div>

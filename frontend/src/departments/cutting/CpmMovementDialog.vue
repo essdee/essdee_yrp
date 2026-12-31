@@ -15,10 +15,10 @@
 			<Message v-if="editor.create_blocker && !record" severity="warn" :closable="false">{{ editor.create_blocker }}</Message>
 			<Message v-if="success" severity="success" :closable="false">{{ success }}</Message>
 			<section class="erp-context-strip">
-				<div><span>Lot</span><strong>{{ editor.context?.lot || "—" }}</strong></div>
-				<div><span>Item</span><strong>{{ editor.context?.item || "—" }}</strong></div>
-				<div><span>From Location</span><strong>{{ editor.context?.source_supplier || "—" }}</strong></div>
-				<div><span>Warehouse</span><strong>{{ editor.context?.source_warehouse || "—" }}</strong></div>
+				<div><span>Lot</span><strong><DocumentLink doctype="SD YRP Lot" :name="editor.context?.lot" :label="editor.context?.lot || '—'" new-tab /></strong></div>
+				<div><span>Item</span><strong><DocumentLink doctype="Item" :name="editor.context?.item" :label="editor.context?.item || '—'" new-tab /></strong></div>
+				<div><span>From Location</span><strong><DocumentLink doctype="Supplier" :name="editor.context?.source_supplier" :label="editor.context?.source_supplier || '—'" new-tab /></strong></div>
+				<div><span>Warehouse</span><strong><DocumentLink doctype="Warehouse" :name="editor.context?.source_warehouse" :label="editor.context?.source_warehouse || '—'" new-tab /></strong></div>
 				<div><span>Status</span><strong><DocumentStatusBadge :docstatus="record?.docstatus" :label="status" /></strong></div>
 			</section>
 			<CutPanelMovementEditor
@@ -54,6 +54,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentActivity from "../../components/documents/DocumentActivity.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"
 import Button from "primevue/button"

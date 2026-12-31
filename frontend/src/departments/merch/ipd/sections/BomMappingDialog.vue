@@ -5,8 +5,8 @@
 			<p v-if="error" class="ipd-grid-notice ipd-grid-notice--error" role="alert">{{ error }}</p>
 			<template v-if="detail && !loading">
 				<dl class="bom-mapping-facts">
-					<div><dt>Item</dt><dd>{{ detail.item }}</dd></div>
-					<div><dt>BOM Item</dt><dd>{{ detail.bom_item }}</dd></div>
+					<div><dt>Item</dt><dd><DocumentLink doctype="Item" :name="detail.item" new-tab /></dd></div>
+					<div><dt>BOM Item</dt><dd><DocumentLink doctype="Item" :name="detail.bom_item" new-tab /></dd></div>
 					<div><dt>UOM</dt><dd>{{ detail.bom_uom || '—' }}</dd></div>
 				</dl>
 				<div class="bom-mapping-sides">
@@ -116,6 +116,7 @@ import { computed, inject, nextTick, ref, watch } from "vue"
 
 import { getIpdBomMapping } from "../../../../api/merch.js"
 import { IPD_EDITOR_KEY } from "../useIpdEditor.js"
+import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { vEntryTable } from "../../../../components/common/childGrid/entryTable.js"
 import { useRowSelection } from "../../../../components/common/childGrid/rowSelection.js"
 import { disableRows, enableRows, fillColumn, freshGrid, gridFromValues, mappingOutput, setRowIncluded } from "./bomMapping.js"

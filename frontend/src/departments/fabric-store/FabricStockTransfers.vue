@@ -182,12 +182,12 @@ function documentChanged() { listView.value?.refresh?.(true) }
 	transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
 
-.stock-operation-card i { color: #789087; }
-.stock-operation-card:hover { border-color: #a8c7ba; }
+.stock-operation-card i { color: var(--erp-text-muted); }
+.stock-operation-card:hover { border-color: var(--erp-accent-border); }
 .stock-operation-card--active {
 	color: var(--erp-accent);
 	background: var(--erp-accent-soft);
-	border-color: #92c9b2;
+	border-color: var(--erp-accent-border);
 	box-shadow: inset 3px 0 0 var(--erp-accent);
 }
 .stock-operation-card--active i { color: var(--erp-accent); }

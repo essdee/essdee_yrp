@@ -11,7 +11,6 @@
 				v-model="receivedType"
 				label="Received Type *"
 				doctype="YRP Received Type"
-				:show-open-button="false"
 				:disabled="Boolean(acting)"
 			/>
 			<label v-if="variants.whole_bundle" class="delivery-challan-return-panel__toggle">
@@ -24,7 +23,6 @@
 				label="Return Cut Panel Movement *"
 				doctype="SD YRP Cut Panel Movement"
 				:filters="variants.cut_panel_movement_filters || {}"
-				:show-open-button="false"
 				:disabled="Boolean(acting)"
 			/>
 		</div>
@@ -44,7 +42,7 @@
 				</thead>
 				<tbody>
 					<tr v-for="(row, index) in rows" :key="row.delivery_challan_item || `${row.item_variant}-${index}`">
-						<td><strong>{{ row.item_variant || row.item || "—" }}</strong></td>
+						<td><strong><DocumentLink doctype="Item" :name="row.item_variant || row.item" :label="row.item_variant || row.item || '—'" new-tab /></strong></td>
 						<td>{{ row.uom || "—" }}</td>
 						<td class="erp-number">{{ formatQty(row.delivered_quantity) }}</td>
 						<td class="erp-number">{{ formatQty(row.consumed_quantity) }}</td>
@@ -104,6 +102,7 @@ import ToggleSwitch from "primevue/toggleswitch"
 import { computed, ref, watch } from "vue"
 
 import { getDeliveryChallanReturnMovement } from "../../api/fabricStore.js"
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"

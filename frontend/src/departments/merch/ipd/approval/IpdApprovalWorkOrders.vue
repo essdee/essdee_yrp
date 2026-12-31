@@ -54,11 +54,11 @@
 		</div>
 		<Popover ref="popover" class="ipd-approval-wo__popover" :dismissable="false">
 			<div v-if="active" class="ipd-approval-wo__card" @mouseenter="cancelHide" @mouseleave="scheduleHide">
-				<strong>{{ active.name }}</strong>
+				<strong><DocumentLink doctype="YRP Work Order" :name="active.name" new-tab /></strong>
 				<dl>
-					<dt>Process</dt><dd>{{ active.process_name }}{{ active.is_rework ? " (rework)" : "" }}</dd>
-					<dt>Supplier</dt><dd>{{ active.supplier_name || active.supplier }}</dd>
-					<dt>Lot</dt><dd>{{ active.lot || "—" }}</dd>
+					<dt>Process</dt><dd><DocumentLink doctype="YRP Process" :name="active.process_name" new-tab />{{ active.is_rework ? " (rework)" : "" }}</dd>
+					<dt>Supplier</dt><dd><DocumentLink doctype="Supplier" :name="active.supplier" :label="active.supplier_name || active.supplier" new-tab /></dd>
+					<dt>Lot</dt><dd><DocumentLink doctype="SD YRP Lot" :name="active.lot" :label="active.lot || '—'" new-tab /></dd>
 					<dt>Date</dt><dd>{{ formatDisplayDate(active.wo_date) }}</dd>
 					<dt>Status</dt><dd>{{ active.open_status === "Close" ? "Closed" : "Open" }}</dd>
 					<dt>Planned</dt><dd>{{ quantity(active.planned_quantity) }}</dd>

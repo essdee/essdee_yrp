@@ -19,7 +19,7 @@
 						<div class="movement-document-grid">
 							<LinkField v-model="form.lot" doctype="SD YRP Lot" label="Lot" required :disabled="Boolean(record) || busy" @update:model-value="form.cutting_plan = ''; sourceChanged()" />
 							<LinkField v-model="form.from_warehouse" doctype="Supplier" label="From Warehouse" required :disabled="Boolean(record) || busy" @update:model-value="sourceChanged" />
-							<div class="movement-context-value"><span>Item</span><strong>{{ editor.context?.item || "Derived from Lot" }}</strong></div>
+							<div class="movement-context-value"><span>Item</span><strong><DocumentLink doctype="Item" :name="editor.context?.item" :label="editor.context?.item || 'Derived from Lot'" new-tab /></strong></div>
 							<DateField v-model="form.posting_date" label="Posting Date" required :disabled="!form.edit_posting_date_and_time || busy" />
 							<TimeField v-model="form.posting_time" label="Posting Time" required :disabled="!form.edit_posting_date_and_time || busy" />
 							<label class="movement-toggle"><span>Movement From Cutting</span><ToggleSwitch v-model="form.movement_from_cutting" :disabled="Boolean(record) || busy" @update:model-value="sourceChanged" /></label>
@@ -79,7 +79,7 @@
 	>
 		<div class="transaction-create-content">
 			<div class="transaction-create-source"><span>Cut Panel Movement</span><strong>{{ record?.name }}</strong><small>{{ editor.context?.lot }} · {{ editor.context?.item }}</small></div>
-			<LinkField v-if="createOperation === 'stock_entry'" v-model="transactionForm.to_warehouse" label="To Warehouse" doctype="Warehouse" required :show-open-button="false" />
+			<LinkField v-if="createOperation === 'stock_entry'" v-model="transactionForm.to_warehouse" label="To Warehouse" doctype="Warehouse" required />
 			<label v-if="createOperation === 'stock_entry'" class="movement-toggle"><span>Skip Transit</span><Checkbox v-model="transactionForm.skip_transit" binary :disabled="busy" /></label>
 			<template v-else>
 				<div class="transaction-work-order-heading"><span>Submitted Work Orders for this Lot</span><strong>{{ workOrders.length }}</strong></div>
@@ -115,6 +115,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentActivity from "../../components/documents/DocumentActivity.vue"
 import DocumentPrintButton from "../../components/documents/DocumentPrintButton.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"

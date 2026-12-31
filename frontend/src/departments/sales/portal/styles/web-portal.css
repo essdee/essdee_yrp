@@ -80,7 +80,7 @@
 	--outline-red-2: color-mix(in srgb, var(--erp-danger) 35%, transparent);
 	--outline-red-3: var(--erp-danger);
 
-	--overlay: rgba(20, 19, 16, 0.42);
+	--overlay: var(--erp-overlay);
 
 	--motion-fast: 120ms;
 	--motion-normal: 180ms;
@@ -139,6 +139,11 @@
 	--outline-gray-4: var(--erp-text-subtle);
 	--outline-red-2: color-mix(in srgb, var(--erp-danger) 45%, transparent);
 	--overlay: rgba(0, 0, 0, 0.6);
+}
+
+:root.erp-white.erp-dark .sales-portal {
+	--ink-gray-5: var(--erp-text-muted);
+	--ink-gray-6: var(--erp-text-muted);
 }
 
 @theme inline {

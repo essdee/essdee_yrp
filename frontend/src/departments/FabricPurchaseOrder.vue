@@ -81,10 +81,10 @@
 		<Dialog v-model:visible="lotEditorVisible" modal header="Manage Linked Lots" class="fabric-action-dialog erp-dialog--md">
 			<div class="purchase-order-lots">
 				<div class="purchase-order-lots__list">
-					<span v-for="lot in lotDraft" :key="lot" class="purchase-order-lots__chip"><DocumentLink doctype="SD YRP Lot" :name="lot" :label="lot" /><Button icon="pi pi-times" severity="secondary" text rounded :aria-label="`Remove ${lot}`" @click="removeLot(lot)" /></span>
+					<span v-for="lot in lotDraft" :key="lot" class="purchase-order-lots__chip"><DocumentLink doctype="SD YRP Lot" :name="lot" :label="lot" new-tab /><Button icon="pi pi-times" severity="secondary" text rounded :aria-label="`Remove ${lot}`" @click="removeLot(lot)" /></span>
 					<span v-if="!lotDraft.length" class="purchase-order-lots__empty">No Lots linked</span>
 				</div>
-				<div class="purchase-order-lots__add"><LinkField v-model="lotCandidate" label="Add Lot" doctype="SD YRP Lot" :show-open-button="false" /><Button label="Add" severity="secondary" outlined :disabled="!lotCandidate || lotDraft.includes(lotCandidate)" @click="addLot" /></div>
+				<div class="purchase-order-lots__add"><LinkField v-model="lotCandidate" label="Add Lot" doctype="SD YRP Lot" /><Button label="Add" severity="secondary" outlined :disabled="!lotCandidate || lotDraft.includes(lotCandidate)" @click="addLot" /></div>
 				<label class="purchase-order-lots__reason" for="purchase-order-lot-reason"><span>Reason *</span><Textarea id="purchase-order-lot-reason" v-model="lotReason" aria-label="Reason *" rows="3" auto-resize fluid /></label>
 			</div>
 			<template #footer><Button label="Cancel" severity="secondary" text @click="lotEditorVisible = false" /><Button label="Save Changes" icon="pi pi-save" :disabled="!lotChanged || !lotReason.trim()" :loading="acting === 'update_linked_lots'" @click="saveLinkedLots" /></template>
@@ -95,7 +95,7 @@
 		<PurchaseOrderProductionOrderDialog v-model:visible="productionOrderEditorVisible" :rows="workspace.production_orders || []" :busy="acting === 'update_production_orders'" :can-remove="Boolean(capabilities.update_production_orders?.can_remove)" :error="productionOrderEditorVisible ? actionError : ''" @save="saveProductionOrders" />
 
 		<Dialog v-model:visible="deliverySourceVisible" modal header="Create Delivery Challan" class="fabric-action-dialog erp-dialog--sm">
-			<div class="purchase-order-dc-source"><LinkField v-model="deliveryWorkOrder" label="Work Order *" doctype="YRP Work Order" :filters="{ docstatus: 1 }" :show-open-button="false" help-text="The Purchase Order remains the traceability source." /></div>
+			<div class="purchase-order-dc-source"><LinkField v-model="deliveryWorkOrder" label="Work Order *" doctype="YRP Work Order" :filters="{ docstatus: 1 }" help-text="The Purchase Order remains the traceability source." /></div>
 			<template #footer><Button label="Cancel" severity="secondary" text @click="deliverySourceVisible = false" /><Button label="Continue" icon="pi pi-arrow-right" :disabled="!deliveryWorkOrder" @click="openDeliveryChallan" /></template>
 		</Dialog>
 		<Dialog v-model:visible="rejectVisible" modal header="Reject Purchase Order" class="fabric-action-dialog erp-dialog--sm" :closable="acting !== 'reject'" :dismissable-mask="false">

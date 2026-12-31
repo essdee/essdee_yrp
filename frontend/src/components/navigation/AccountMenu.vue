@@ -15,7 +15,15 @@
 	>
 		<i class="pi pi-ellipsis-v" aria-hidden="true" />
 	</button>
-	<Menu ref="menu" :model="menuItems" popup class="app-account-menu" @show="menuOpen = true" @hide="menuOpen = false" />
+	<Menu ref="menu" :model="menuItems" popup class="app-account-menu" :pt="{ item: getItemState }" @show="menuOpen = true" @hide="menuOpen = false">
+		<template #item="{ item, label, props }">
+			<a v-bind="props.action">
+				<span v-bind="props.icon" />
+				<span v-bind="props.label">{{ label }}</span>
+				<ToggleSwitch v-if="'checked' in item" class="app-account-menu__switch" :model-value="item.checked" :tabindex="-1" aria-hidden="true" />
+			</a>
+		</template>
+	</Menu>
 
 	<DocumentConfirmationDialog
 		v-if="confirmationLoaded"
@@ -38,9 +46,11 @@
 
 <script setup>
 import Menu from "primevue/menu"
+import ToggleSwitch from "primevue/toggleswitch"
 import { computed, defineAsyncComponent, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
+import { useWhiteTheme } from "../../composables/useWhiteTheme.js"
 import { salesPortalDensity, setSalesPortalDensity } from "../../departments/sales/portalDensity.js"
 import { LAYOUT_BUILDER_PATH } from "../../departments/workspace/builderAccess.js"
 
@@ -54,6 +64,7 @@ const Message = defineAsyncComponent(() => import("primevue/message"))
 
 const route = useRoute()
 const router = useRouter()
+const { isWhiteThemeOn, setWhiteTheme } = useWhiteTheme()
 const menu = ref(null)
 const menuOpen = ref(false)
 const changingPassword = ref(false)
@@ -62,8 +73,14 @@ const confirmationLoaded = ref(false)
 const passwordDialogLoaded = ref(false)
 watch(() => confirmation.current.value, (current) => { if (current) confirmationLoaded.value = true })
 watch(changingPassword, (open) => { if (open) passwordDialogLoaded.value = true })
+function getItemState({ context }) {
+	return "checked" in context.item ? { role: "menuitemcheckbox", "aria-checked": context.item.checked } : {}
+}
+
 const menuItems = computed(() => getAccountMenuItems({
 	changePassword: () => { changingPassword.value = true },
+	isWhiteThemeOn: isWhiteThemeOn.value,
+	setWhiteTheme,
 	logOut: () => confirmation.open("logout"),
 	logOutAllDevices: () => confirmation.open("logout-all"),
 	openLayoutBuilder: () => router.push(LAYOUT_BUILDER_PATH),

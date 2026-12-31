@@ -55,14 +55,7 @@
 				:title="`Open ${modelValue}`"
 				@click.prevent="openHandler(doctype, modelValue)"
 			/>
-			<DocumentLink
-				v-else-if="canOpen"
-				:doctype="doctype"
-				:name="modelValue"
-				class="link-field__open"
-				:aria-label="`Open ${modelValue}`"
-				:title="`Open ${modelValue}`"
-			><i class="pi pi-arrow-up-right" aria-hidden="true" /></DocumentLink>
+			<OpenDocumentLink v-else-if="canOpen" :doctype="doctype" :name="modelValue" />
 		</span>
 		<QuickEntryDialog
 			v-if="createVisible"
@@ -83,10 +76,11 @@ import Button from "primevue/button"
 import { computed, nextTick, ref, useId, watch } from "vue"
 
 import { invalidatePendingReads, searchLink } from "../../api/frappe.js"
-import { canCreateDoctype, canReadDoctype } from "../../utils/linkTarget.js"
+import { canCreateDoctype, canReadDoctype, documentLinkTarget } from "../../utils/linkTarget.js"
+import { useLinkTitle } from "../../composables/useLinkTitle.js"
 import { linkCreateValues } from "../../utils/quickEntry.js"
 import QuickEntryDialog from "./asyncQuickEntryDialog.js"
-import DocumentLink from "./DocumentLink.vue"
+import OpenDocumentLink from "./OpenDocumentLink.vue"
 import { formatDatesInText } from "../../utils/dateFormat.js"
 import { applySupplierPreferenceFilters, filterSupplierPreferenceRows } from "../../utils/supplierPreference.js"
 import { handleAutocompleteKey, withAutocompleteCompositionGuard } from "./autocompleteKeys.js"
@@ -134,7 +128,7 @@ const labelParts = computed(() => {
 	const match = /^(.*?)\s*\*$/.exec(props.label || "")
 	return match ? { text: match[1], required: true } : { text: props.label, required: props.required }
 })
-const canOpen = computed(() => props.showOpenButton && props.modelValue && String(props.modelValue).trim() && canReadDoctype(props.doctype))
+const canOpen = computed(() => props.showOpenButton && canReadDoctype(props.doctype) && Boolean(documentLinkTarget(props.doctype, props.modelValue)))
 
 const createTarget = computed(() => props.createDoctype || props.doctype)
 const showCreate = computed(() => props.allowCreate && !props.cellEditor && !props.disabled && canCreateDoctype(createTarget.value))
@@ -156,9 +150,11 @@ let requestSequence = 0
 let suggestionSequence = null
 let blurredOption = null
 
-const modelLabel = computed(() => committedName.value === props.modelValue
+const isPicked = computed(() => committedName.value === props.modelValue)
+const savedTitle = useLinkTitle(() => isPicked.value || props.valueLabel || props.cellEditor ? "" : props.doctype, () => props.modelValue)
+const modelLabel = computed(() => isPicked.value
 	? committedLabel.value || String(props.modelValue || "")
-	: props.valueLabel || String(props.modelValue || ""))
+	: props.valueLabel || savedTitle.value || String(props.modelValue || ""))
 const optionLabel = computed(() => "label")
 // Item pickers hide variants server-side unless this field is an item-variant field.
 const searchesVariants = computed(() => props.allowVariants
@@ -207,6 +203,8 @@ watch(
 	},
 	{ immediate: true },
 )
+// A title that arrives late must not replace what the user is typing.
+watch(savedTitle, () => { if (typeof inputValue.value !== "string") syncModelValue() })
 
 async function complete(event) {
 	const sequence = ++requestSequence
@@ -431,19 +429,6 @@ defineExpose({ focus, open, finishEdit })
 	display: flex;
 	align-items: center;
 	gap: 4px;
-}
-
-.link-field__open {
-	display: inline-grid;
-	flex: 0 0 auto;
-	place-items: center;
-	width: var(--erp-control-height);
-	height: var(--erp-control-height);
-	border-radius: 50%;
-}
-
-.link-field__open:hover {
-	background: var(--erp-surface-soft);
 }
 
 .link-field__control :deep(.p-autocomplete) {

@@ -4,12 +4,12 @@
 			<label v-if="movements.length" class="erp-movement-field"><span>Cut Panel Movement *</span><Select v-model="selectedMovementName" :disabled="Boolean(currentName)" :options="movements" option-label="name" option-value="name" placeholder="Select a submitted movement" fluid /></label>
 			<div v-if="chosenMovement" class="erp-transaction-source"><i class="pi pi-box"></i><div><span>Cut Panel Movement</span><strong>{{ chosenMovement.name }}</strong><small>{{ chosenMovement.totals?.exact_bundles || 0 }} bundles · {{ chosenMovement.totals?.selected_panels || 0 }} panels · {{ chosenMovement.totals?.collapsed_rows || 0 }} collapsed rows · {{ chosenMovement.totals?.accessory_rows || 0 }} accessories</small></div></div>
 			<template v-if="operation === 'stock_entry'">
-				<LinkField v-model="form.to_warehouse" label="To Warehouse *" doctype="Warehouse" help-text="The source Warehouse and selected bundle quantities come from the movement." :show-open-button="false" />
+				<LinkField v-model="form.to_warehouse" label="To Warehouse *" doctype="Warehouse" help-text="The source Warehouse and selected bundle quantities come from the movement." />
 				<label class="erp-movement-toggle"><Checkbox v-model="form.skip_transit" binary input-id="cpm-transaction-skip-transit" /><span>Skip Transit</span></label>
 			</template>
 			<template v-else>
 				<div class="erp-same-location"><i class="pi pi-check-circle"></i><div><strong>Same-location Work Order delivery</strong><span>From and To use {{ context.source_supplier }} / {{ context.source_warehouse }}. The Delivery Challan keeps balanced audit legs.</span></div></div>
-				<div class="erp-derived-fields"><span><small>Work Order</small><strong>{{ context.work_order || "Derived from plan" }}</strong></span><span><small>Vehicle / Supplier document</small><strong>Recorded as NA</strong></span></div>
+				<div class="erp-derived-fields"><span><small>Work Order</small><strong><DocumentLink doctype="YRP Work Order" :name="context.work_order" :label="context.work_order || 'Derived from plan'" new-tab /></strong></span><span><small>Vehicle / Supplier document</small><strong>Recorded as NA</strong></span></div>
 			</template>
 		</div>
 		<template #footer>
@@ -27,6 +27,7 @@ import Dialog from "primevue/dialog"
 import Select from "primevue/select"
 import { computed, reactive, ref, watch } from "vue"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"

@@ -47,7 +47,6 @@
 						label="Sewing Line *"
 						placeholder="Search Sewing Line..."
 						:filters="{ process_name: 'Stitching', disabled: 0 }"
-						:show-open-button="false"
 						@update:model-value="onWsChange"
 					/>
 					<LinkField
@@ -56,7 +55,6 @@
 						label="Lot"
 						placeholder="Search Lot..."
 						:filters="{ item: ['is', 'set'] }"
-						:show-open-button="false"
 						show-clear
 						@update:model-value="onLotChange"
 					/>
@@ -66,7 +64,6 @@
 						label="NPT Issue *"
 						placeholder="Search NPT Issue..."
 						:filters="{ active: 1 }"
-						:show-open-button="false"
 						@update:model-value="onIssueChange"
 					/>
 					<div class="ie-field">
@@ -86,7 +83,6 @@
 						label="Machine No"
 						placeholder="Search Machine No..."
 						:filters="{ active: 1 }"
-						:show-open-button="false"
 						show-clear
 						@update:model-value="onMachineChange"
 					/>
@@ -96,7 +92,6 @@
 						label="Machine Type"
 						placeholder="Search Machine Type..."
 						:filters="{ active: 1 }"
-						:show-open-button="false"
 						show-clear
 					/>
 					<div class="ie-field">

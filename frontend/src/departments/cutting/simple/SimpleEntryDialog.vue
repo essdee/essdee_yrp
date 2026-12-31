@@ -4,13 +4,19 @@
 		<form class="simple-dialog-form" @submit.prevent="save">
 			<div class="simple-field-grid">
 				<label class="simple-field"><span class="required">Work Order</span>
-					<select v-model="workOrder" class="erp-native-select"><option v-for="row in openWorkOrders" :key="row.name" :value="row.name">{{ row.name }}</option></select>
+					<div class="simple-link-picker">
+						<select v-model="workOrder" class="erp-native-select"><option v-for="row in openWorkOrders" :key="row.name" :value="row.name">{{ row.name }}</option></select>
+						<OpenDocumentLink doctype="YRP Work Order" :name="workOrder" />
+					</div>
 				</label>
 				<label class="simple-field"><span class="required">Cutter</span>
-					<select v-model="cutter" class="erp-native-select">
-						<option value="" />
-						<option v-for="option in availableCutters" :key="option.name" :value="option.name">{{ option.label }}</option>
-					</select>
+					<div class="simple-link-picker">
+						<select v-model="cutter" class="erp-native-select">
+							<option value="" />
+							<option v-for="option in availableCutters" :key="option.name" :value="option.name">{{ option.label }}</option>
+						</select>
+						<OpenDocumentLink doctype="SD YRP Cutter" :name="cutter" />
+					</div>
 				</label>
 				<label class="simple-field"><span class="required">Colour</span>
 					<select v-model="colour" class="erp-native-select"><option v-for="name in lot.colours || []" :key="name" :value="name">{{ name }}</option></select>
@@ -80,6 +86,7 @@ import { computed, reactive, ref, watch } from "vue"
 
 import { createSimpleEntry, getEntryFields } from "../../../api/simpleCutting.js"
 import DateField from "../../../components/common/DateField.vue"
+import OpenDocumentLink from "../../../components/common/OpenDocumentLink.vue"
 import SecondaryQtyInputs from "../../../components/stock/SecondaryQtyInputs.vue"
 import { todayIso } from "../../../components/reports/reportUtils.js"
 import { hasRequiredSecondaryQuantity, setSecondaryEntries } from "../../../engine/stock/secondaryQuantities.js"

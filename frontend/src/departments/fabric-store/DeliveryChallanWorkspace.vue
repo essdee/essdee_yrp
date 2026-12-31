@@ -23,7 +23,7 @@
 					<div v-if="presentation !== 'embedded'" class="delivery-challan-header__title"><h1 :id="headingId">Delivery Challan</h1><DocumentNameCopy :name="record.name" :fallback="duplicateLabel || (loading && name ? 'Loading…' : error && name ? name : 'New document')" /></div>
 					<DocumentStatusBadge v-if="hasWorkspace && presentation !== 'embedded'" :docstatus="record.docstatus" :label="record.status || statusLabel(record.docstatus)" />
 					<div v-if="headerFacts.length" class="delivery-challan-header__facts fabric-document-workspace__header-facts" role="region" aria-label="Delivery Challan context" tabindex="0">
-						<div v-for="fact in headerFacts" :key="fact.label"><span>{{ fact.label }}</span><strong :title="String(fact.value)"><DocumentLink :doctype="fact.doctype" :name="fact.name" :label="fact.value" /></strong></div>
+						<div v-for="fact in headerFacts" :key="fact.label"><span>{{ fact.label }}</span><strong :title="String(fact.value)"><DocumentLink :doctype="fact.doctype" :name="fact.name" :label="fact.value" :new-tab="canEdit" /></strong></div>
 					</div>
 				</div>
 			</template>
@@ -119,7 +119,7 @@
 					<div class="delivery-challan-matrix__stack">
 						<article v-for="section in itemSections(block.groups)" :key="section.key" class="delivery-challan-matrix__group">
 							<header>
-								<div><strong><DocumentLink doctype="Item" :name="section.name" :label="section.name || 'Unspecified item'" /></strong></div>
+								<div><strong><DocumentLink doctype="Item" :name="section.name" :label="section.name || 'Unspecified item'" :new-tab="canEdit" /></strong></div>
 								<label v-if="canFillSection(block.kind, section)" class="delivery-challan-matrix__fill" :title="isSectionFilled(block.kind, section) ? 'Untick to remove quantity' : 'Tick to fill pending quantity'"><Checkbox :model-value="isSectionFilled(block.kind, section)" binary :aria-label="`Fill quantity for ${section.name || 'item'}`" @update:model-value="fillTable(section, $event, block.kind)" /><span>Fill quantity</span></label>
 							</header>
 							<div v-synced-horizontal-scroll class="erp-table-wrap erp-pinned-table delivery-challan-matrix__scroll" role="region" :aria-label="`Delivery quantities for ${section.name || 'item'}`">
@@ -148,7 +148,7 @@
 											</td>
 										</template>
 											<td class="delivery-challan-matrix__comments"><InputText :model-value="row.comments" aria-label="Row comments" :disabled="!canEditRowComment(block.kind, section.group, row)" @update:model-value="setDisplayComment(row, $event)" /></td><td class="erp-number delivery-challan-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
-											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" /></td>
+											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" :new-tab="canEdit" /></td>
 										</tr>
 									</tbody>
 									<tfoot>

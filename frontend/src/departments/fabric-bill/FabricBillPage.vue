@@ -18,9 +18,9 @@
 			<Message v-if="pageError" severity="error" :closable="false">{{ pageError }}</Message>
 			<section class="fabric-bill-card">
 				<dl class="fabric-bill-facts">
-					<div class="fabric-bill-facts__lots"><dt>Lots</dt><dd><span v-for="lot in bill.lots" :key="lot" class="fabric-bill-chip">{{ lot }}</span><span v-if="!bill.lots?.length">—</span></dd></div>
-					<div><dt>Process</dt><dd>{{ bill.process_name || "—" }}</dd></div>
-					<div><dt>Supplier</dt><dd :title="bill.supplier || ''">{{ supplierLabel(bill) }}</dd></div>
+					<div class="fabric-bill-facts__lots"><dt>Lots</dt><dd><span v-for="lot in bill.lots" :key="lot" class="fabric-bill-chip"><DocumentLink doctype="SD YRP Lot" :name="lot" /></span><span v-if="!bill.lots?.length">—</span></dd></div>
+					<div><dt>Process</dt><dd><DocumentLink doctype="YRP Process" :name="bill.process_name" :label="bill.process_name || '—'" /></dd></div>
+					<div><dt>Supplier</dt><dd :title="bill.supplier || ''"><DocumentLink doctype="Supplier" :name="bill.supplier" :label="supplierLabel(bill)" /></dd></div>
 					<div class="fabric-bill-facts__wide"><dt>Comments</dt><dd class="fabric-bill-comments">{{ bill.comments || "—" }}</dd></div>
 					<div><dt>Status</dt><dd>{{ bill.status || "Unclosed" }}</dd></div>
 					<div><dt>Work Order</dt><dd><RouterLink v-if="bill.work_order" :to="{ name: routes.workOrderView, params: { workOrderId: bill.work_order } }">{{ bill.work_order }}</RouterLink><span v-else>—</span><small v-if="bill.work_order && bill.work_order_status"> · {{ bill.work_order_status }}</small></dd></div>
@@ -57,6 +57,7 @@ import { computed, ref, watch } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router"
 
 import { closeFabricBill, getFabricBill, getFabricBillWorkOrderDefaults, linkFabricBillWorkOrder, searchFabricBillWorkOrders } from "../../api/fabricBill.js"
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"

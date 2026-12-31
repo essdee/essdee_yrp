@@ -54,7 +54,7 @@
 				<div v-if="contextChips.length" class="mr-context">
 					<div v-for="chip in contextChips" :key="chip.label" class="mr-context__item">
 						<span>{{ chip.label }}</span>
-						<DocumentLink v-if="chip.doctype && chip.value" :doctype="chip.doctype" :name="chip.value" :label="chip.display || chip.value" />
+						<DocumentLink v-if="chip.doctype && chip.value" :doctype="chip.doctype" :name="chip.value" :label="chip.display || chip.value" :new-tab="editable" />
 						<strong v-else>{{ chip.display || chip.value }}</strong>
 					</div>
 				</div>
@@ -113,7 +113,7 @@
 										:disabled="busy"
 										@update:model-value="onRowItemChange(row)"
 									/>
-									<span v-else>{{ row.item_variant }}</span>
+									<span v-else><DocumentLink doctype="Item" :name="row.item_variant" /></span>
 								</td>
 								<td class="mr-lot-cell">
 									<LinkField
@@ -125,7 +125,7 @@
 										:allow-create="false"
 										:disabled="busy"
 									/>
-									<span v-else>{{ row.lot || "—" }}</span>
+									<span v-else><DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot || '—'" /></span>
 								</td>
 								<td>{{ row.uom || "—" }}</td>
 								<td v-if="isWorkOrder" class="mr-num">{{ formatQty(row.pending_qty) }}</td>

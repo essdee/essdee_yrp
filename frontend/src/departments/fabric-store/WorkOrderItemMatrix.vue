@@ -285,7 +285,7 @@ function money(value) {
 .matrix-quantity { min-width: 76px; }
 .matrix-quantity strong { display: block; color: var(--erp-text); font-size: var(--erp-font-size-caption); font-weight: 750; }
 .matrix-pending-heading, .matrix-pending { background: #fffaf0; }
-.matrix-cost-heading, .matrix-cost { background: #f4faf7; }
+.matrix-cost-heading, .matrix-cost { background: var(--erp-surface-soft); }
 .matrix-cost, .matrix-process-cost { color: var(--erp-text); font-size: var(--erp-font-size-caption); font-weight: 700; }
 .matrix-comments { min-width: 160px; max-width: 320px; color: var(--erp-text); white-space: pre-wrap; vertical-align: top; }
 .matrix-pending { min-width: 76px; color: #765b20; font-size: var(--erp-font-size-caption); font-weight: 750; }

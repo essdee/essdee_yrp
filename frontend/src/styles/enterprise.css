@@ -131,6 +131,9 @@
 	--erp-workspace-max-width: 1140px;
 	--erp-shadow-button: 0 1px 2px rgba(16,32,28,.12);
 	--erp-on-accent: #FFFFFF;
+	--erp-on-accent-strong: #FFFFFF;
+	--erp-dialog-mask: rgb(31 30 27 / 40%);
+	--erp-overlay: rgba(20, 19, 16, 0.42);
 	--erp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	--erp-layer-content: 1;
 	--erp-layer-sticky: 20;
@@ -139,6 +142,47 @@
 	--erp-layer-dialog: 200;
 	--erp-layer-toast: 300;
 	--erp-report-head-bg: #DEDAD0;
+}
+
+/* White theme: the SD YRP Partner palette. The light block stays before `.erp-dark`, so shared dark values still apply. */
+:root.erp-white {
+	--erp-bg: #F4F7FA;
+	--erp-canvas: #F4F7FA;
+	--erp-surface-soft: #F4F7FA;
+	--erp-surface-muted: #EEF2F6;
+	--erp-surface-hover: #EEF2F6;
+	--erp-border-subtle: #E7EBF1;
+	--erp-border: #E7EBF1;
+	--erp-border-strong: #D4DDE8;
+	--erp-text: #1A1D20;
+	--erp-text-secondary: #3B4650;
+	--erp-text-muted: #5B6573;
+	--erp-text-subtle: #5B6573;
+	--erp-neutral-400: #8F99A4;
+	--erp-neutral-600: #43515D;
+	--erp-neutral-800: #1A1D20;
+	--erp-neutral-950: #0D0F11;
+	--erp-accent-50: #F4EDF2;
+	--erp-accent-100: #E5D7E0;
+	--erp-accent-200: #CEB5C5;
+	--erp-accent-300: #A77E97;
+	--erp-accent-400: #74345B;
+	--erp-accent-500: #330223;
+	--erp-accent-600: #4D1038;
+	--erp-accent-700: #330223;
+	--erp-accent-800: #4D1038;
+	--erp-accent-900: #330223;
+	--erp-accent-950: #330223;
+	--erp-focus-ring: 0 0 0 3px rgb(51 2 35 / 30%);
+	--erp-shadow-xs: 0 1px 2px rgba(23,23,23,.035);
+	--erp-shadow-card: 0 8px 22px -20px rgba(20,30,50,.45);
+	--erp-shadow-lg: 0 16px 40px rgba(23,23,23,.14);
+	--erp-shadow-dialog: 0 24px 56px rgba(23,23,23,.16), 0 4px 16px rgba(23,23,23,.08);
+	--erp-shadow-pop: 0 8px 32px rgba(0,0,0,.12), 0 2px 8px rgba(0,0,0,.06);
+	--erp-shadow-button: 0 1px 2px rgba(23,23,23,.035);
+	--erp-report-head-bg: #D4DDE8;
+	--erp-dialog-mask: rgb(23 23 23 / 42%);
+	--erp-overlay: rgb(23 23 23 / 42%);
 }
 
 :root.erp-dark {
@@ -213,6 +257,42 @@
 	--erp-report-head-bg: #2B2E29;
 }
 
+:root.erp-white.erp-dark {
+	--erp-bg: #0D0F11;
+	--erp-canvas: #0D0F11;
+	--erp-surface: #14171A;
+	--erp-surface-raised: #14171A;
+	--erp-surface-soft: #1A1D20;
+	--erp-surface-muted: #20262B;
+	--erp-surface-hover: #20262B;
+	--erp-border-subtle: #2E3A40;
+	--erp-border: #2E3A40;
+	--erp-border-strong: #43515D;
+	--erp-text: #EEF2F6;
+	--erp-text-secondary: #D5DDE6;
+	--erp-text-muted: #B9C3CF;
+	--erp-text-subtle: #8F99A4;
+	--erp-neutral-400: #7F8A96;
+	--erp-neutral-600: #B9C3CF;
+	--erp-neutral-800: #D5DDE6;
+	--erp-neutral-950: #EEF2F6;
+	--erp-accent-50: #330223;
+	--erp-accent-100: #4D1038;
+	--erp-accent-200: #74345B;
+	--erp-accent-300: #854E70;
+	--erp-accent-400: #976784;
+	--erp-accent-500: #AC859D;
+	--erp-accent-600: #BA9AAD;
+	--erp-accent-700: #C7AEBD;
+	--erp-accent-800: #DCCCD6;
+	--erp-accent-900: #E9DFE6;
+	--erp-accent-950: #F1EBEF;
+	--erp-focus-ring: 0 0 0 3px rgb(116 52 91 / 55%);
+	--erp-on-accent: #0D0F11;
+	--erp-report-head-bg: #2E3A40;
+	--erp-on-accent-strong: #0D0F11;
+}
+
 :root.erp-dark .workspace-load-error {
 	background: color-mix(in srgb, var(--erp-danger-soft) 64%, var(--erp-surface));
 }
@@ -235,7 +315,6 @@
 	color: var(--erp-attention-text);
 }
 
-:root.erp-dark :is(.matrix-cost-heading, .matrix-cost),
 :root.erp-dark :is(.cloth-total, .multi-ccr-total, .completion-matrix__total) td,
 :root.erp-dark .completion-total td,
 :root.erp-dark .daily-cut-sheet__total {
@@ -301,15 +380,6 @@
 	color: var(--erp-on-accent);
 }
 
-:root.erp-dark .cutter-chip {
-	color: var(--erp-success-text);
-	background: var(--erp-success-soft);
-}
-
-:root.erp-dark :is(.panel-strip span, .panel-chip) {
-	color: var(--erp-success-text);
-}
-
 :root.erp-dark :is(.old-lot__bucket--lp, .old-lot__bucket--lps) {
 	color: var(--erp-attention-text);
 	background: var(--erp-attention-soft);
@@ -332,54 +402,6 @@
 :root.erp-dark .completed-report__table thead th {
 	color: var(--erp-text-muted);
 	background: var(--erp-surface-muted);
-}
-
-:root.erp-dark .completed-report__total-row > * {
-	color: var(--erp-success-text);
-	background: var(--erp-success-soft);
-}
-
-:root.erp-dark .ppo-report__matrix-wrap::-webkit-scrollbar-track {
-	background: var(--erp-surface-muted);
-}
-
-:root.erp-dark .ppo-report__matrix-wrap::-webkit-scrollbar-thumb {
-	background: var(--erp-border-strong);
-	border-color: var(--erp-surface-muted);
-}
-
-:root.erp-dark .ppo-report__ppo a,
-:root.erp-dark :is(.ppo-report__total, .ppo-report__summary-total) {
-	color: var(--erp-success-text);
-}
-
-:root.erp-dark .ppo-report__group-label {
-	color: var(--erp-text-secondary);
-}
-
-:root.erp-dark .ppo-report__sort i {
-	color: var(--erp-text-muted);
-}
-
-:root.erp-dark .ppo-report__matrix thead th,
-:root.erp-dark .ppo-report__size-group-row th,
-:root.erp-dark .ppo-report__summary-row > td,
-:root.erp-dark .ppo-report__summary-status > td {
-	background: var(--erp-surface-muted);
-}
-
-:root.erp-dark .ppo-report__matrix tbody tr:hover > :is(td, th) {
-	background: var(--erp-surface-hover);
-}
-
-:root.erp-dark :is(.ppo-report__size-group-row .ppo-report__size-group, .ppo-report__size-group-row .ppo-report__size-column, .ppo-report__quantity, .ppo-report__summary-quantity, .ppo-report__matrix tfoot th, .ppo-report__matrix tfoot td) {
-	color: var(--erp-success-text);
-	background: var(--erp-success-soft) !important;
-}
-
-:root.erp-dark .ppo-report__summary-footer > :is(th, td) {
-	color: var(--erp-success-text);
-	background: color-mix(in srgb, var(--erp-success-soft) 78%, var(--erp-surface));
 }
 
 :root.erp-dark :is(.erp-master-check, .erp-bundle-table, .erp-table, .erp-cell-value, .erp-bundle-number) {
@@ -1646,8 +1668,8 @@ table td.erp-number {
 }
 
 :root .p-dialog-mask {
-	--px-mask-background: rgb(31 30 27 / 40%);
-	background: rgb(31 30 27 / 40%);
+	--px-mask-background: var(--erp-dialog-mask);
+	background: var(--erp-dialog-mask);
 	backdrop-filter: none;
 }
 
@@ -1858,6 +1880,17 @@ table td.erp-number {
 .erp-date-time-panel :where(button, [tabindex]):focus-visible {
 	outline: 2px solid var(--erp-accent);
 	outline-offset: 2px;
+}
+
+/* The White theme's near-black accent sits close to body text, so inline record links carry a quiet underline. */
+:root.erp-white :is(.app-shell, .p-dialog, .p-popover) :is(.document-link, .pd-link, td a:not(.p-button)):not(:is(h1, .sales-portal, .report-capture-print) *) {
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+	text-underline-offset: 3px;
+}
+
+:root.erp-white :is(.app-shell, .p-dialog, .p-popover) :is(.document-link, .pd-link, td a:not(.p-button)):not(:is(h1, .sales-portal, .report-capture-print) *):hover {
+	text-decoration-color: currentColor;
 }
 
 ::selection {
@@ -2139,6 +2172,13 @@ table td.erp-number {
 	--erp-heat-zero-inward: #C8E0EA;
 	background: #FFFFFF;
 	color: #000000;
+}
+
+:root.erp-white .report-capture-print,
+:root.erp-white .report-capture-print table {
+	--erp-accent: #330223;
+	--erp-accent-dark: #330223;
+	--erp-accent-ink: #330223;
 }
 
 .report-capture-print,

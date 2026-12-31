@@ -20,7 +20,7 @@
 				<DateField v-model="values.assignment_date" label="Assignment Date" :disabled="busy" />
 			</section>
 			<div v-else class="woa-facts">
-				<span>Process <b>{{ record.process_name }}</b></span><span>Supplier <b>{{ record.supplier }}</b></span><span>Date <b>{{ formatDisplayDate(record.assignment_date) }}</b></span>
+				<span>Process <b><DocumentLink doctype="YRP Process" :name="record.process_name" /></b></span><span>Supplier <b><DocumentLink doctype="Supplier" :name="record.supplier" /></b></span><span>Date <b>{{ formatDisplayDate(record.assignment_date) }}</b></span>
 				<span>Total <b>{{ formatQuantity(total, uom) }}</b></span><span>By <b>{{ record.owner_name }}</b></span>
 			</div>
 
@@ -31,10 +31,10 @@
 				</div>
 				<div v-if="!lots.length" class="woa-empty">No lots added</div>
 				<article v-for="lot in lotNames" :key="lot" class="woa-lot">
-					<div class="woa-lot__head"><strong>{{ lot }}</strong><span class="woa-muted">{{ linesOf(lot)[0].lot_item }}</span><span class="woa-lot__qty">{{ formatQuantity(sum(linesOf(lot)), uom) }}</span></div>
+					<div class="woa-lot__head"><strong><DocumentLink doctype="SD YRP Lot" :name="lot" :new-tab="editable" /></strong><span class="woa-muted">{{ linesOf(lot)[0].lot_item }}</span><span class="woa-lot__qty">{{ formatQuantity(sum(linesOf(lot)), uom) }}</span></div>
 					<div v-for="line in linesOf(lot)" :key="line.item" class="woa-fabric">
 						<div class="woa-fabric__head">
-							<span>{{ line.item }}</span>
+							<span><DocumentLink doctype="Item" :name="line.item" :new-tab="editable" /></span>
 							<DocumentStatusBadge v-if="isSubmitted" :label="line.line_status" :tone="STATUS_TONES[line.line_status]" />
 							<span class="woa-muted woa-fabric__qty">{{ formatQuantity(line.quantity, uom) }}</span>
 						</div>
@@ -74,6 +74,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
 import { cancelWoAssignment, closeWoAssignmentLines, createAssignmentBulkWorkOrder, createAssignmentWorkOrder, deleteWoAssignment, getWoAssignmentDefaults, getWoAssignmentWorkspace, saveWoAssignment } from "../../../api/woAssignment.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"

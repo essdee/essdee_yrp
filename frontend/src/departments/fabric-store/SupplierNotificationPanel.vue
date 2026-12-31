@@ -148,7 +148,7 @@ function send() {
 .supplier-notification-panel__preview { display: grid; gap: 6px; }
 .supplier-notification-panel__preview > div { max-width: 680px; padding: 11px 13px; color: var(--erp-text); border: 1px solid color-mix(in srgb, var(--erp-accent) 18%, var(--erp-border)); border-radius: var(--erp-control-radius); background: color-mix(in srgb, var(--erp-accent-soft) 76%, var(--erp-surface)); }
 .supplier-notification-panel__preview p { margin: 0; white-space: pre-wrap; }
-.supplier-notification-panel__preview small { display: block; margin-top: 6px; color: #52665a; }
+.supplier-notification-panel__preview small { display: block; margin-top: 6px; color: var(--erp-text-muted); }
 .supplier-notification-panel > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 0 var(--erp-space-3) var(--erp-space-3); }
 @media (max-width: 800px) { .supplier-notification-panel__recipient, .supplier-notification-panel__variable { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .supplier-notification-panel > header, .supplier-notification-panel__variables > header { flex-wrap: wrap; gap: 6px 10px; } }

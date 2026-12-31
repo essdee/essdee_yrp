@@ -23,9 +23,9 @@
 				<div class="action-master__fields">
 					<template v-for="field in headerFields" :key="field.fieldname">
 						<LinkField v-if="field.fieldname === 'action_master_template'" :model-value="header.action_master_template" :doctype="field.options" :label="field.label"
-							:disabled="!editable" :allow-create="false" :show-open-button="false" @update:model-value="setHeader(field.fieldname, $event)" />
+							:disabled="!editable" :allow-create="false" @update:model-value="setHeader(field.fieldname, $event)" />
 						<FormField v-else :field="field" :model-value="header[field.fieldname]" :form="header"
-							:disabled="!editable" :show-open-button="false" @update:model-value="setHeader(field.fieldname, $event)" />
+							:disabled="!editable" @update:model-value="setHeader(field.fieldname, $event)" />
 					</template>
 				</div>
 				<ActionMasterSteps v-model:steps="steps" :disabled="!editable" @update:steps="dirty = true" />

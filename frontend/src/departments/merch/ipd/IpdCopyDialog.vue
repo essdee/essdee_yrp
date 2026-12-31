@@ -16,7 +16,6 @@
 					input-id="ipd-copy-source"
 					label="Copy from *"
 					doctype="YRP Item Production Detail"
-					:show-open-button="false"
 					:disabled="copying"
 					:help-text="sourceHelp"
 				/>
@@ -26,7 +25,6 @@
 					label="For item *"
 					doctype="Item"
 					:filters="itemFilters"
-					:show-open-button="false"
 					:disabled="copying || !options"
 					:help-text="item && options && item !== options.source.item ? 'The copy will be the first version for this item.' : ''"
 				/>

@@ -37,7 +37,6 @@
 					label="Sewing Unit"
 					placeholder="Search Sewing Unit..."
 					:filters="{ is_company_location: 1 }"
-					:show-open-button="false"
 					@update:model-value="onSupplierChange"
 				/>
 			</div>

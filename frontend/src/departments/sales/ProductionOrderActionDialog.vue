@@ -22,14 +22,14 @@
 				<div class="ppo-action-matrix ppo-action-field--wide"><table v-entry-table="{ fixed: false }"><thead><tr><th>Size</th><th>Quantity</th><th>Ratio</th></tr></thead><tbody><tr v-for="row in editableRows" :key="row.size"><th>{{ row.size }}</th><td><InputNumber v-model="row.quantity" :min="0" :max-fraction-digits="0" :use-grouping="false" /></td><td><InputNumber v-model="row.ratio" :min="0" :max-fraction-digits="3" :use-grouping="false" /></td></tr></tbody></table></div>
 			</template>
 			<template v-else-if="mode === 'transfer_quantity'">
-				<LinkField v-model="form.target_production_order" label="Target Production Order *" doctype="YRP Production Order" :show-open-button="false" />
+				<LinkField v-model="form.target_production_order" label="Target Production Order *" doctype="YRP Production Order" />
 				<label class="ppo-action-field"><span>Reason *</span><Textarea v-model="form.reason" rows="3" fluid /></label>
 			</template>
 			<template v-else-if="mode === 'create_lot'">
 				<label class="ppo-action-field"><span>New Lot name *</span><InputText v-model="form.lot_name" autofocus fluid /></label>
 			</template>
 			<template v-else-if="mode === 'link_lot'">
-				<LinkField v-model="form.lot_name" label="Existing Lot *" doctype="SD YRP Lot" :search-handler="searchUnlinkedLots" :allow-create="false" :show-open-button="false" />
+				<LinkField v-model="form.lot_name" label="Existing Lot *" doctype="SD YRP Lot" :search-handler="searchUnlinkedLots" :allow-create="false" />
 			</template>
 		</div>
 		<template #footer><Button label="Cancel" severity="secondary" text :disabled="busy" @click="emit('update:visible', false)" /><Button :label="submitLabel" icon="pi pi-check" :loading="busy" :disabled="!valid" @click="submit" /></template>

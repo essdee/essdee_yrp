@@ -455,7 +455,6 @@
 					v-if="bulkEditField"
 					v-model="bulkEditValue"
 					:field="bulkEditField"
-					:show-open-button="false"
 				/>
 				<small v-if="bulkEditField && isEmptyBulkValue" class="bulk-edit-help">
 					Leaving the value empty clears this field where validation allows.

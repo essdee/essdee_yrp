@@ -41,6 +41,10 @@
 					<i :class="isDarkTheme ? 'pi pi-sun' : 'pi pi-moon'" aria-hidden="true" />
 					<span>{{ isDarkTheme ? "Light" : "Dark" }}</span>
 				</button>
+				<label class="app-theme-toggle app-white-theme" for="app-white-theme">
+					<span>White theme</span>
+					<ToggleSwitch input-id="app-white-theme" :model-value="isWhiteThemeOn" @update:model-value="setWhiteTheme" />
+				</label>
 				<AccountMenu />
 				<RouterLink v-if="!lockedDepartment" class="app-topbar__home" to="/" aria-label="Workspaces">
 					<i class="pi pi-th-large" aria-hidden="true" />
@@ -68,6 +72,7 @@
 <script setup>
 import ConfirmDialog from "primevue/confirmdialog"
 import Toast from "primevue/toast"
+import ToggleSwitch from "primevue/toggleswitch"
 import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from "vue"
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router"
 
@@ -75,6 +80,7 @@ import ServerMessageDialog from "./components/common/ServerMessageDialog.vue"
 import AccountMenu from "./components/navigation/AccountMenu.vue"
 import ConnectionIndicator from "./components/navigation/ConnectionIndicator.vue"
 import ModuleSidebar from "./components/navigation/ModuleSidebar.vue"
+import { useWhiteTheme } from "./composables/useWhiteTheme.js"
 import { reportedPageTitle } from "./composables/usePageTitle.js"
 import { departments } from "./departments/registry.js"
 import { getHomePath, isOutsideLayout, lockedDepartment } from "./router/departmentLock.js"
@@ -87,6 +93,7 @@ const appLogo = getAppLogo()
 const isLogoBroken = ref(false)
 const router = useRouter()
 const isNavigating = ref(false)
+const { isWhiteThemeOn, setWhiteTheme } = useWhiteTheme()
 const isDarkTheme = ref(currentTheme() === "dark")
 const hasModuleNavigation = ref(false)
 const isModuleNavigationOpen = ref(false)
