@@ -169,6 +169,18 @@ def _check_rate_perm(ptype: str = "read", doc=None) -> None:
 	frappe.has_permission(RATE_DOCTYPE, ptype=ptype, doc=doc, throw=True)
 
 
+def _is_system_manager() -> bool:
+	return frappe.session.user == "Administrator" or "System Manager" in set(frappe.get_roles())
+
+
+def _check_system_manager(action: str) -> None:
+	if not _is_system_manager():
+		frappe.throw(
+			_("Only a System Manager can {0}.").format(action),
+			frappe.PermissionError,
+		)
+
+
 def _can_approve_rates() -> bool:
 	return _has_rate_perm("write") and (_is_manager() or _has_rate_perm("delete"))
 
@@ -718,6 +730,7 @@ def get_work_entry_context(department_scope="") -> dict:
 		"role_profile": profile["role_profile"],
 		"role_label": profile["role_label"],
 		"is_manager": is_mgr,
+		"is_system_manager": _is_system_manager(),
 		"can_create_entries": _has_work_entry_perm("create"),
 		"can_write_entries": _has_work_entry_perm("write"),
 		"can_submit_entries": _has_work_entry_perm("submit"),
@@ -822,7 +835,10 @@ def get_grn_options(operation="", lot="", exclude_entry="", entry_type="Manual",
 	profile = _resolve_role_profile(scope)
 	allowed_ops = list(profile["allowed_operations"])
 	normalized_type = str(entry_type or "Manual").strip()
-	if normalized_type == "Manual":
+	is_cutting = normalized_type == "Cutting" or scope == "cutting"
+	if is_cutting:
+		allowed_ops = [op for op in allowed_ops if op in CUTTING_SCOPE_OPERATIONS]
+	elif normalized_type == "Manual":
 		allowed_ops = [op for op in allowed_ops if op in FINISHING_OPERATIONS]
 
 	op_filter = str(operation or "").strip()
@@ -838,13 +854,22 @@ def get_grn_options(operation="", lot="", exclude_entry="", entry_type="Manual",
 	if not target_ops:
 		return {"lots": [], "items": [], "combinations": []}
 
-	wo_filters = {
-		"docstatus": 1,
-		"open_status": "Open",
-		"includes_packing": 1,
-		"lot": ["is", "set"],
-		"item": ["is", "set"],
-	}
+	if is_cutting:
+		wo_filters = {
+			"docstatus": 1,
+			"open_status": "Open",
+			"process_name": "Cutting",
+			"lot": ["is", "set"],
+			"item": ["is", "set"],
+		}
+	else:
+		wo_filters = {
+			"docstatus": 1,
+			"open_status": "Open",
+			"includes_packing": 1,
+			"lot": ["is", "set"],
+			"item": ["is", "set"],
+		}
 	if lot_filter:
 		wo_filters["lot"] = lot_filter
 
@@ -861,7 +886,7 @@ def get_grn_options(operation="", lot="", exclude_entry="", entry_type="Manual",
 	open_folding_lots: list[dict] = []
 	sample_item_code = FOLDING_LOT_SAMPLE_ITEM
 	sample_item_name = FOLDING_LOT_SAMPLE_ITEM
-	if normalized_type == "Manual" and frappe.db.exists("DocType", "SD YRP Lot"):
+	if frappe.db.exists("DocType", "SD YRP Lot"):
 		folding_filters: dict = {"is_folding_lot": 1}
 		if lot_filter:
 			folding_filters["name"] = lot_filter
@@ -983,11 +1008,12 @@ def get_grn_options(operation="", lot="", exclude_entry="", entry_type="Manual",
 		if wo_lot not in item_entry["lots"]:
 			item_entry["lots"].append(wo_lot)
 
+		target_uoms = CUTTING_UOMS if is_cutting else UOMS
 		for op in target_ops:
 			rate_rec = rate_by_key.get(f"{wo_item}||{op}||{DEFAULT_UOM}")
 			rates_by_uom = {
 				u: rate_by_key.get(f"{wo_item}||{op}||{u}")
-				for u in UOMS
+				for u in target_uoms
 				if rate_by_key.get(f"{wo_item}||{op}||{u}")
 			}
 			combinations.append(
@@ -1345,6 +1371,8 @@ def submit_cutting_batch(values, name=None) -> dict:
 		item = str(raw_row.get("item") or "").strip()
 		if not item:
 			frappe.throw(_("Row {0}: Item is required.").format(idx), frappe.ValidationError)
+		if item.lower() == FOLDING_LOT_SAMPLE_ITEM.lower() and not frappe.db.exists("Item", item):
+			item = ensure_folding_sample_item()
 		qty = flt(raw_row.get("qty"))
 		if qty <= 0:
 			frappe.throw(_("Row {0}: Qty must be greater than 0.").format(idx), frappe.ValidationError)
@@ -1359,10 +1387,10 @@ def submit_cutting_batch(values, name=None) -> dict:
 				if req_uom
 				else get_best_cutting_rate_for(item)
 			)
-			if not best or best.get("status") != "Approved" or flt(best.get("rate")) <= 0:
-				err_uom = req_uom or (best.get("uom") if best else None) or DEFAULT_UOM
-				frappe.throw(format_unapproved_rate_error(item, "Cutting", best, err_uom), frappe.ValidationError)
-			rate_cache[cache_key] = best
+			if best and best.get("status") == "Approved" and flt(best.get("rate")) > 0:
+				rate_cache[cache_key] = best
+			else:
+				rate_cache[cache_key] = None
 
 		resolved_emp_name = _resolve_employee_name(emp, raw_row.get("employee_name") or "")
 		emp_bucket = grouped_by_emp.setdefault(
@@ -1383,6 +1411,7 @@ def submit_cutting_batch(values, name=None) -> dict:
 			cutter_mappings.append((cutter, emp, emp_bucket["employee_name"]))
 
 		approved = rate_cache[cache_key]
+		row_uom = (approved.get("uom") if approved else None) or req_uom or DEFAULT_UOM
 		emp_bucket["rows"].append(
 			{
 				"lot": str(raw_row.get("lot") or "").strip(),
@@ -1391,11 +1420,11 @@ def submit_cutting_batch(values, name=None) -> dict:
 				"cutter": cutter,
 				"employee": emp,
 				"employee_name": emp_bucket["employee_name"],
-				"uom": approved.get("uom") or DEFAULT_UOM,
+				"uom": row_uom,
 				"qty": qty,
 				"excess_qty": 0,
-				"rate": flt(approved["rate"]),
-				"rate_source": approved["name"],
+				"rate": flt(approved["rate"]) if approved else 0.0,
+				"rate_source": approved["name"] if approved else "",
 			}
 		)
 
@@ -1492,6 +1521,49 @@ def list_operations(department_scope="") -> list[dict]:
 		order_by="operation_name asc",
 		limit_page_length=0,
 	)
+
+
+@frappe.whitelist()
+def list_piece_rate_cutters() -> list[dict]:
+	"""Return active piece-rate SD YRP Cutter records with linked employee details for manual row addition."""
+	_check_scope_access("cutting", WORK_ENTRY_DOCTYPE, "read")
+	if not frappe.db.exists("DocType", "SD YRP Cutter"):
+		return []
+	cutter_meta = frappe.get_meta("SD YRP Cutter")
+	fields = ["name", "cutter"]
+	filters = {}
+	if cutter_meta.has_field("piece_rate"):
+		fields.append("piece_rate")
+		filters["piece_rate"] = 1
+	if cutter_meta.has_field("employee"):
+		fields.extend(["employee", "employee_name"])
+	rows = frappe.get_all(
+		"SD YRP Cutter",
+		filters=filters,
+		fields=fields,
+		order_by="cutter asc, name asc",
+		limit_page_length=0,
+	)
+	has_emp_dt = bool(frappe.db.exists("DocType", "Employee"))
+	result = []
+	for row in rows:
+		emp_id = str(row.get("employee") or "").strip()
+		if not emp_id:
+			continue
+		raw_name = str(row.get("employee_name") or "").strip()
+		if (not raw_name or raw_name == emp_id) and has_emp_dt:
+			raw_name = str(frappe.db.get_value("Employee", emp_id, "employee_name") or "").strip()
+		emp_name = _resolve_employee_name(emp_id, raw_name) or emp_id
+		cutter_label = str(row.get("cutter") or row.get("name") or emp_name).strip()
+		result.append(
+			{
+				"name": row["name"],
+				"cutter": cutter_label,
+				"employee": emp_id,
+				"employee_name": emp_name,
+			}
+		)
+	return result
 
 
 @frappe.whitelist()
@@ -1674,6 +1746,19 @@ def save_rate(values, name=None, department_scope="") -> dict:
 		doc.insert()
 	else:
 		doc.save()
+	if doc.status == "Approved" and flt(doc.rate) > 0:
+		_sync_submitted_work_entries_for_rates(
+			[
+				{
+					"item": doc.item,
+					"operation": doc.operation,
+					"uom": doc.uom or DEFAULT_UOM,
+					"rate": flt(doc.rate),
+					"rate_source": doc.name,
+				}
+			],
+			only_zero_rate=True,
+		)
 	return _serialize_rate(doc)
 
 
@@ -1699,7 +1784,467 @@ def approve_rate(name, rate=None) -> dict:
 	doc.decided_on = now_datetime()
 	doc.rejection_reason = ""
 	doc.save()
+	if flt(doc.rate) > 0:
+		_sync_submitted_work_entries_for_rates(
+			[
+				{
+					"item": doc.item,
+					"operation": doc.operation,
+					"uom": doc.uom or DEFAULT_UOM,
+					"rate": flt(doc.rate),
+					"rate_source": doc.name,
+				}
+			],
+			only_zero_rate=True,
+		)
 	return _serialize_rate(doc)
+
+
+def _cutting_location_filter_values(location: str = "") -> list[str]:
+	raw = str(location or "").strip()
+	if raw in ("", "All", "All locations"):
+		return []
+	low = raw.lower()
+	if low in ("manual", "manual cutting"):
+		return ["Manual", "Manual Cutting"]
+	if low in ("machine", "machine cutting"):
+		return ["Machine", "Machine Cutting"]
+	return [raw]
+
+
+def _sync_submitted_work_entries_for_rates(
+	rate_updates: list[dict],
+	*,
+	from_date: str = "",
+	to_date: str = "",
+	location: str = "",
+	entry_type: str = "",
+	only_zero_rate: bool = False,
+) -> dict:
+	"""Apply updated approved rates to submitted SD YRP Work Entry docs via Frappe allow_on_submit save()."""
+	if not rate_updates:
+		return {"updated_entries": 0, "updated_rows": 0, "entry_names": []}
+
+	by_exact: dict[tuple[str, str, str], dict] = {}
+	by_detail_name: dict[str, dict] = {}
+	items_set: set[str] = set()
+	ops_set: set[str] = set()
+	for upd in rate_updates:
+		item = str(upd.get("item") or "").strip()
+		operation = str(upd.get("operation") or "").strip()
+		uom = str(upd.get("uom") or DEFAULT_UOM).strip() or DEFAULT_UOM
+		rate = flt(upd.get("rate"))
+		rate_source = str(upd.get("rate_source") or "").strip()
+		if not item or not operation or rate <= 0:
+			continue
+		info = {"item": item, "operation": operation, "uom": uom, "rate": rate, "rate_source": rate_source}
+		by_exact[(item, operation, uom)] = info
+		items_set.add(item)
+		ops_set.add(operation)
+		for dn in upd.get("detail_names") or []:
+			clean_dn = str(dn or "").strip()
+			if clean_dn:
+				by_detail_name[clean_dn] = info
+
+	if not by_exact and not by_detail_name:
+		return {"updated_entries": 0, "updated_rows": 0, "entry_names": []}
+
+	parent_filters: list = [["docstatus", "=", 1]]
+	if entry_type:
+		parent_filters.append(["entry_type", "=", entry_type])
+	if from_date:
+		parent_filters.append(["date", ">=", str(from_date).strip()])
+	if to_date:
+		parent_filters.append(["date", "<=", str(to_date).strip()])
+	loc_vals = _cutting_location_filter_values(location)
+	if loc_vals:
+		parent_filters.append(["cutting_location", "in", loc_vals])
+
+	candidate_parents = frappe.get_all(
+		WORK_ENTRY_DOCTYPE,
+		filters=parent_filters,
+		pluck="name",
+		limit_page_length=0,
+	)
+	if not candidate_parents:
+		return {"updated_entries": 0, "updated_rows": 0, "entry_names": []}
+
+	detail_filters: dict = {
+		"parenttype": WORK_ENTRY_DOCTYPE,
+		"parent": ["in", candidate_parents],
+	}
+	if items_set and ops_set and not by_detail_name:
+		detail_filters["item"] = ["in", sorted(items_set)]
+		detail_filters["operation"] = ["in", sorted(ops_set)]
+
+	matching_parents = sorted(
+		{
+			row["parent"]
+			for row in frappe.get_all(
+				WORK_ENTRY_DETAIL_DOCTYPE,
+				filters=detail_filters,
+				fields=["parent", "name", "item", "operation", "uom", "rate"],
+				limit_page_length=0,
+			)
+			if row.get("parent")
+			and (
+				row.get("name") in by_detail_name
+				or (row.get("item"), row.get("operation"), (row.get("uom") or DEFAULT_UOM).strip()) in by_exact
+			)
+			and (not only_zero_rate or flt(row.get("rate")) <= 0)
+		}
+	)
+
+	updated_entries = 0
+	updated_rows = 0
+	entry_names: list[str] = []
+	for parent_name in matching_parents:
+		doc = frappe.get_doc(WORK_ENTRY_DOCTYPE, parent_name)
+		if cint(doc.docstatus) != 1:
+			continue
+		changed = False
+		for row in doc.details or []:
+			row_uom = (row.uom or DEFAULT_UOM).strip() or DEFAULT_UOM
+			info = by_detail_name.get(row.name) or by_exact.get((row.item, row.operation, row_uom))
+			if not info:
+				continue
+			if only_zero_rate and flt(row.rate) > 0:
+				continue
+			new_rate = flt(info["rate"])
+			new_source = info["rate_source"]
+			new_uom = info["uom"]
+			allow_uom_change = bool(row.name in by_detail_name and flt(row.rate) <= 0)
+			if not allow_uom_change and row_uom != new_uom:
+				continue
+			if (
+				flt(row.rate, 4) != flt(new_rate, 4)
+				or (row.rate_source or "") != new_source
+				or (allow_uom_change and row_uom != new_uom)
+			):
+				if allow_uom_change:
+					row.uom = new_uom
+				row.rate = new_rate
+				row.rate_source = new_source
+				changed = True
+				updated_rows += 1
+		if changed:
+			doc.save(ignore_permissions=True)
+			updated_entries += 1
+			entry_names.append(parent_name)
+
+	return {
+		"updated_entries": updated_entries,
+		"updated_rows": updated_rows,
+		"entry_names": entry_names,
+	}
+
+
+@frappe.whitelist()
+def fetch_work_entry_rate_rows(from_date="", to_date="", location="", department_scope="cutting") -> dict:
+	"""Fetch submitted Work Entry detail rows split into Without Item Rate and With Item Rate (System Manager only)."""
+	_check_system_manager(_("generate work entry rates"))
+	scope = _check_scope_access(department_scope, RATE_DOCTYPE, "read")
+	from_str = str(from_date or "").strip()
+	to_str = str(to_date or "").strip()
+	if not from_str or not to_str:
+		frappe.throw(_("From Date and To Date are required."), frappe.ValidationError)
+	if getdate(from_str) > getdate(to_str):
+		frappe.throw(_("From Date cannot be after To Date."), frappe.ValidationError)
+
+	entry_type = "Cutting" if scope == "cutting" else "Manual"
+	parent_filters: list = [
+		["docstatus", "=", 1],
+		["entry_type", "=", entry_type],
+		["date", ">=", from_str],
+		["date", "<=", to_str],
+	]
+	if scope == "cutting":
+		loc_vals = _cutting_location_filter_values(location)
+		if loc_vals:
+			parent_filters.append(["cutting_location", "in", loc_vals])
+
+	parents = frappe.get_all(
+		WORK_ENTRY_DOCTYPE,
+		filters=parent_filters,
+		fields=["name", "date", "employee", "employee_name", "cutting_location", "entry_type"],
+		order_by="date asc, employee_name asc, name asc",
+		limit_page_length=0,
+	)
+	if not parents:
+		return {
+			"without_rate": [],
+			"with_rate": [],
+			"items": [],
+			"operations": list(CUTTING_SCOPE_OPERATIONS if scope == "cutting" else FINISHING_SCOPE_OPERATIONS),
+			"counts": {"without_rate": 0, "with_rate": 0, "total": 0},
+		}
+
+	parent_map = {p["name"]: p for p in parents}
+	parent_names = [p["name"] for p in parents]
+	children = frappe.get_all(
+		WORK_ENTRY_DETAIL_DOCTYPE,
+		filters={"parent": ["in", parent_names], "parenttype": WORK_ENTRY_DOCTYPE},
+		fields=["name", "parent", "idx", "lot", "item", "operation", "uom", "qty", "rate", "rate_source", "amount"],
+		order_by="parent asc, idx asc",
+		limit_page_length=0,
+	)
+
+	item_codes = list({c["item"] for c in children if c.get("item")})
+	item_name_map = {}
+	if item_codes:
+		for irow in frappe.get_all(
+			"Item",
+			filters={"name": ["in", item_codes]},
+			fields=["name", "item_name"],
+			limit_page_length=0,
+		):
+			item_name_map[irow["name"]] = irow.get("item_name") or irow["name"]
+
+	lot_set_map = get_lot_set_parts_map([c["lot"] for c in children if c.get("lot")])
+	allowed_ops = list(CUTTING_SCOPE_OPERATIONS if scope == "cutting" else FINISHING_SCOPE_OPERATIONS)
+	_rate_rows, rate_by_key = _build_rate_map_data(allowed_operations=allowed_ops, items=item_codes)
+
+	without_rate: list[dict] = []
+	with_rate: list[dict] = []
+	items_meta: dict[str, dict] = {}
+	ops_found: set[str] = set()
+
+	for child in children:
+		parent = parent_map.get(child["parent"])
+		if not parent:
+			continue
+		item = (child.get("item") or "").strip()
+		op = (child.get("operation") or ("Cutting" if scope == "cutting" else "")).strip()
+		uom = (child.get("uom") or DEFAULT_UOM).strip() or DEFAULT_UOM
+		qty = flt(child.get("qty"))
+		rate = flt(child.get("rate"))
+		amount = flt(child.get("amount"), 2)
+		is_cutting_row = entry_type == "Cutting" or op == "Cutting"
+		uom_factor = (
+			get_cutting_uom_factor(uom)
+			if is_cutting_row
+			else get_uom_factor(uom, child.get("lot") or "", lot_set_map)
+		)
+		approved_rec = rate_by_key.get(f"{item}||{op}||{uom}")
+		approved_rate = (
+			flt(approved_rec["rate"])
+			if (approved_rec and approved_rec.get("status") == "Approved" and flt(approved_rec.get("rate")) > 0)
+			else None
+		)
+		emp_id = (parent.get("employee") or "").strip()
+		emp_name = _resolve_employee_name(emp_id, parent.get("employee_name") or "") or emp_id
+		row_payload = {
+			"detail_name": child["name"],
+			"entry": child["parent"],
+			"date": str(parent.get("date") or ""),
+			"cutting_location": parent.get("cutting_location") or "",
+			"employee": emp_id,
+			"employee_name": emp_name,
+			"lot": child.get("lot") or "",
+			"item": item,
+			"item_name": item_name_map.get(item, item),
+			"operation": op,
+			"uom": uom,
+			"uom_factor": uom_factor,
+			"set_part_count": cint((lot_set_map.get(child.get("lot") or "") or {}).get("set_part_count")) or 1,
+			"qty": qty,
+			"rate": rate,
+			"rate_source": child.get("rate_source") or "",
+			"amount": amount,
+			"approved_rate": approved_rate,
+		}
+		if rate > 0:
+			with_rate.append(row_payload)
+		else:
+			without_rate.append(row_payload)
+
+		if item:
+			meta = items_meta.setdefault(
+				item,
+				{"item": item, "item_name": item_name_map.get(item, item), "operations": set(), "uoms": set()},
+			)
+			if op:
+				meta["operations"].add(op)
+				ops_found.add(op)
+			meta["uoms"].add(uom)
+
+	items_list = [
+		{
+			"item": meta["item"],
+			"item_name": meta["item_name"],
+			"operations": sorted(meta["operations"]),
+			"uoms": sorted(meta["uoms"]),
+		}
+		for meta in sorted(items_meta.values(), key=lambda m: (m["item_name"] or m["item"]).lower())
+	]
+	return {
+		"without_rate": without_rate,
+		"with_rate": with_rate,
+		"items": items_list,
+		"operations": sorted(ops_found) if ops_found else allowed_ops,
+		"counts": {
+			"without_rate": len(without_rate),
+			"with_rate": len(with_rate),
+			"total": len(without_rate) + len(with_rate),
+		},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def apply_generated_rates(
+	updates,
+	from_date="",
+	to_date="",
+	location="",
+	department_scope="cutting",
+) -> dict:
+	"""Create/update approved Item Rates (expiring any prior active rate) and sync submitted Work Entries via allow_on_submit."""
+	_check_system_manager(_("apply generated work entry rates"))
+	scope = _check_scope_access(department_scope, RATE_DOCTYPE, "write")
+	parsed = frappe.parse_json(updates) if isinstance(updates, str) else updates
+	if not isinstance(parsed, (list, tuple)) or not parsed:
+		frappe.throw(_("Enter at least one item rate to update."), frappe.ValidationError)
+
+	allowed_ops = set(CUTTING_SCOPE_OPERATIONS if scope == "cutting" else FINISHING_SCOPE_OPERATIONS)
+	entry_type = "Cutting" if scope == "cutting" else "Manual"
+	now_dt = now_datetime()
+	user = frappe.session.user
+
+	# Deduplicate and validate by (item, operation, uom)
+	grouped_updates: dict[tuple[str, str, str], dict] = {}
+	for idx, raw in enumerate(parsed, start=1):
+		if not isinstance(raw, dict):
+			frappe.throw(_("Row {0}: Invalid rate update payload.").format(idx), frappe.ValidationError)
+		item = str(raw.get("item") or "").strip()
+		op = str(raw.get("operation") or ("Cutting" if scope == "cutting" else "")).strip()
+		uom = str(raw.get("uom") or DEFAULT_UOM).strip() or DEFAULT_UOM
+		rate = flt(raw.get("rate"))
+		if not item or not op:
+			frappe.throw(_("Row {0}: Item and Operation are required.").format(idx), frappe.ValidationError)
+		if op not in allowed_ops:
+			frappe.throw(_("Operation {0} is not allowed in this scope.").format(op), frappe.ValidationError)
+		if op == "Cutting" and uom not in CUTTING_ALLOWED_UOMS:
+			frappe.throw(_("For Cutting, UOM must be Pcs or Dozen."), frappe.ValidationError)
+		if op != "Cutting" and uom not in UOMS:
+			frappe.throw(_("UOM must be one of: Pcs, Set, Dozen."), frappe.ValidationError)
+		if rate <= 0:
+			frappe.throw(_("Rate for {0} ({1}) must be greater than 0.").format(item, uom), frappe.ValidationError)
+
+		key = (item, op, uom)
+		existing_entry = grouped_updates.get(key)
+		if existing_entry and flt(existing_entry["rate"], 4) != flt(rate, 4):
+			frappe.throw(
+				_("Conflicting rates ({0} vs {1}) entered for {2} · {3} ({4}).").format(
+					existing_entry["rate"], rate, item, op, uom
+				),
+				frappe.ValidationError,
+			)
+		detail_names = list(existing_entry["detail_names"]) if existing_entry else []
+		for dn in raw.get("detail_names") or []:
+			clean_dn = str(dn or "").strip()
+			if clean_dn and clean_dn not in detail_names:
+				detail_names.append(clean_dn)
+		grouped_updates[key] = {
+			"item": item,
+			"operation": op,
+			"uom": uom,
+			"rate": rate,
+			"detail_names": detail_names,
+		}
+
+	created_rates: list[str] = []
+	expired_rates: list[str] = []
+	approved_rates: list[str] = []
+	sync_payload: list[dict] = []
+
+	for (item, op, uom), upd in grouped_updates.items():
+		new_rate = flt(upd["rate"])
+		if item.lower() == FOLDING_LOT_SAMPLE_ITEM.lower() and not frappe.db.exists("Item", item):
+			item = ensure_folding_sample_item()
+
+		active_rows = frappe.get_all(
+			RATE_DOCTYPE,
+			filters={
+				"item": item,
+				"operation": op,
+				"uom": uom,
+				"status": ["in", ["Approved", "Pending"]],
+			},
+			fields=["name", "status", "rate"],
+			order_by="modified desc",
+			limit_page_length=0,
+		)
+		same_approved = next(
+			(r for r in active_rows if r.get("status") == "Approved" and flt(r.get("rate"), 4) == flt(new_rate, 4)),
+			None,
+		)
+		if same_approved:
+			rate_doc_name = same_approved["name"]
+		else:
+			# Expire any prior Approved rate for this (item, operation, uom)
+			for r in active_rows:
+				if r.get("status") == "Approved":
+					old_doc = frappe.get_doc(RATE_DOCTYPE, r["name"])
+					old_doc.status = "Expired"
+					old_doc.decided_by = user
+					old_doc.decided_on = now_dt
+					old_doc.save(ignore_permissions=True)
+					expired_rates.append(old_doc.name)
+
+			pending_row = next((r for r in active_rows if r.get("status") == "Pending"), None)
+			if pending_row:
+				pend_doc = frappe.get_doc(RATE_DOCTYPE, pending_row["name"])
+				pend_doc.rate = new_rate
+				pend_doc.status = "Approved"
+				pend_doc.decided_by = user
+				pend_doc.decided_on = now_dt
+				pend_doc.rejection_reason = ""
+				pend_doc.save(ignore_permissions=True)
+				rate_doc_name = pend_doc.name
+				approved_rates.append(pend_doc.name)
+			else:
+				new_doc = frappe.new_doc(RATE_DOCTYPE)
+				new_doc.item = item
+				new_doc.operation = op
+				new_doc.uom = uom
+				new_doc.rate = new_rate
+				new_doc.status = "Approved"
+				new_doc.requested_by = user
+				new_doc.requested_on = now_dt
+				new_doc.decided_by = user
+				new_doc.decided_on = now_dt
+				new_doc.insert(ignore_permissions=True)
+				rate_doc_name = new_doc.name
+				created_rates.append(new_doc.name)
+
+		sync_payload.append(
+			{
+				"item": item,
+				"operation": op,
+				"uom": uom,
+				"rate": new_rate,
+				"rate_source": rate_doc_name,
+				"detail_names": upd["detail_names"],
+			}
+		)
+
+	sync_result = _sync_submitted_work_entries_for_rates(
+		sync_payload,
+		from_date=str(from_date or "").strip(),
+		to_date=str(to_date or "").strip(),
+		location=str(location or "").strip() if scope == "cutting" else "",
+		entry_type=entry_type,
+		only_zero_rate=False,
+	)
+
+	return {
+		"created_rates": created_rates,
+		"expired_rates": expired_rates,
+		"approved_rates": approved_rates,
+		"updated_entries": sync_result["updated_entries"],
+		"updated_rows": sync_result["updated_rows"],
+		"entry_names": sync_result["entry_names"],
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -2058,6 +2603,122 @@ def list_work_entries(
 			"total_amount": kpi_total_amount,
 		},
 	}
+
+
+@frappe.whitelist()
+def search_work_entry_names(txt="", department_scope="") -> list[str]:
+	"""Return matching SD YRP Work Entry names for list search across ID, employee, unit, lot, item, operation, and remarks."""
+	scope = _check_scope_access(department_scope, WORK_ENTRY_DOCTYPE, "read")
+	query = str(txt or "").strip()
+	if not query:
+		return []
+	like = f"%{query}%"
+	entry_type_filter = "Cutting" if scope == "cutting" else ("Manual" if scope == "finishing" else "")
+	params: dict = {"like": like}
+	type_clause = ""
+	if entry_type_filter:
+		type_clause = "AND we.entry_type = %(entry_type)s"
+		params["entry_type"] = entry_type_filter
+
+	rows = frappe.db.sql(
+		f"""
+		SELECT DISTINCT we.name
+		FROM `tabSD YRP Work Entry` we
+		LEFT JOIN `tabSD YRP Work Entry Detail` d
+			ON d.parent = we.name AND d.parenttype = 'SD YRP Work Entry'
+		LEFT JOIN `tabItem` it
+			ON it.name = d.item
+		WHERE 1=1
+			{type_clause}
+			AND (
+				we.name LIKE %(like)s
+				OR we.employee LIKE %(like)s
+				OR we.employee_name LIKE %(like)s
+				OR we.unit LIKE %(like)s
+				OR we.remarks LIKE %(like)s
+				OR d.lot LIKE %(like)s
+				OR d.item LIKE %(like)s
+				OR it.item_name LIKE %(like)s
+				OR d.operation LIKE %(like)s
+				OR d.cutter LIKE %(like)s
+				OR d.employee LIKE %(like)s
+				OR d.employee_name LIKE %(like)s
+			)
+		ORDER BY we.date DESC, we.modified DESC
+		LIMIT 500
+		""",
+		params,
+		pluck="name",
+	)
+	return list(rows or [])
+
+
+@frappe.whitelist()
+def get_work_entry_list_summaries(names, department_scope="") -> dict:
+	"""Return child-table lot, item, operation, and UOM-qty summaries for loaded Work Entry list rows."""
+	_check_scope_access(department_scope, WORK_ENTRY_DOCTYPE, "read")
+	parsed = frappe.parse_json(names) if isinstance(names, str) else names
+	if not isinstance(parsed, (list, tuple)):
+		return {}
+	entry_names = list(dict.fromkeys(str(n).strip() for n in parsed if n is not None and str(n).strip()))
+	if not entry_names:
+		return {}
+
+	parent_rows = frappe.get_all(
+		WORK_ENTRY_DOCTYPE,
+		filters={"name": ["in", entry_names]},
+		fields=["name", "entry_type"],
+		limit_page_length=0,
+	)
+	entry_types = {row["name"]: row.get("entry_type") or "Manual" for row in parent_rows if row.get("name")}
+	allowed_names = list(entry_types.keys())
+	if not allowed_names:
+		return {}
+
+	child_rows = frappe.get_all(
+		WORK_ENTRY_DETAIL_DOCTYPE,
+		filters={"parent": ["in", allowed_names], "parenttype": WORK_ENTRY_DOCTYPE},
+		fields=["parent", "operation", "item", "lot", "uom", "qty", "total_qty", "cutter"],
+		order_by="idx asc",
+		limit_page_length=0,
+	)
+	item_codes = list({c["item"] for c in child_rows if c.get("item")})
+	item_names = {}
+	if item_codes:
+		for item_row in frappe.get_all(
+			"Item",
+			filters={"name": ["in", item_codes]},
+			fields=["name", "item_name"],
+			limit_page_length=0,
+		):
+			item_names[item_row["name"]] = item_row.get("item_name") or item_row["name"]
+
+	details_by_parent: dict[str, list[dict]] = {}
+	for child in child_rows:
+		details_by_parent.setdefault(child["parent"], []).append(child)
+
+	summaries: dict[str, dict] = {}
+	for entry_name in allowed_names:
+		children = details_by_parent.get(entry_name, [])
+		ops = list(dict.fromkeys(c["operation"] for c in children if c.get("operation")))
+		lots = list(dict.fromkeys(c["lot"] for c in children if c.get("lot")))
+		unique_item_codes = list(dict.fromkeys(c["item"] for c in children if c.get("item")))
+		items = [
+			{"item": code, "item_name": item_names.get(code, code)}
+			for code in unique_item_codes
+		]
+		qty_label, _ = _format_qty_by_uom(
+			children,
+			is_cutting=(entry_types.get(entry_name) == "Cutting"),
+		)
+		summaries[entry_name] = {
+			"lots": lots,
+			"items": items,
+			"operations": ops,
+			"qty_by_uom": qty_label,
+			"row_count": len(children),
+		}
+	return summaries
 
 
 @frappe.whitelist()

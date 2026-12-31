@@ -360,9 +360,10 @@ const STEP_COLUMNS = {
 	pf: [
 		column("shift_rate", "Shift rate", { short: "Rate", blankZero: true }),
 		column("sd_minimum_wages", "Min wages", { short: "Min", blankZero: true, fromProfile: true, title: "Minimum wages per day, from the Employee; PF is worked out on this" }),
+		column("hra_rate", "HRA rate", { short: "HRA rate", blankZero: true, title: "HRA per day for Shift employees (Shift rate − Min wages, minimum 0); 0 for Piece Rate" }),
 		column("shift_count", "Shifts", { kind: "number", blankZero: true }),
 		column("payable_days", "PF shifts", { short: "PF sh.", kind: "number", blankZero: true, title: "General shifts; PF is worked out on these" }),
-		column("ot_shifts", "OT shifts", { short: "OT sh.", kind: "number", blankZero: true, title: "Shifts above the PF shifts" }),
+		column("ot_shifts", "OT shifts", { short: "OT sh.", kind: "number", blankZero: true, title: "Statutory OT shifts (capped at 0.5/day; overflow and Sunday work go to excess)" }),
 		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }),
 		column("pf_salary", "PF salary", { short: "PF sal.", blankZero: true, title: "PF wage base (PF shifts × Min wages)" }),
 		column("hra", "HRA", { short: "HRA", blankZero: true, title: "Statutory HRA on PF + OT shifts ((Shift rate − Min wages) × (PF shifts + OT shifts))" }),
@@ -393,7 +394,7 @@ const VIEW_COLUMNS = {
 	hostel: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	migrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	nonmigrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
-	pf: { keys: ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "net_amount"] },
+	pf: { keys: ["sd_minimum_wages", "hra_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "net_amount"] },
 	nopf: { keys: ["salary_amount", "sd_uan", "sd_esic", "net_amount"] },
 	advanceBalance: { keys: ["salary_amount", "advance_balance", "yrp_advance", "advance", "net_amount"], mode: true },
 	viaCash: { keys: ["salary_amount", "via_cash", "net_amount"], mode: true },
@@ -421,10 +422,13 @@ export function columnValue(row, item, profiles) {
 	}
 	if (item.fromProfile) return profiles?.get?.(row.employee)?.[item.key] ?? 0
 	if (item.deducted && !Number(row.canteen)) return 0
+	if (item.key === "hra_rate") return hraRate(row, profiles?.get?.(row.employee))
 	if (item.key === "ot_shifts") return otShifts(row)
+	if (item.key === "excess_shifts") return excessShifts(row)
 	if (item.key === "pf_salary") return pfSalaryAmount(row, profiles?.get?.(row.employee))
 	if (item.key === "hra") return hraAmount(row, profiles?.get?.(row.employee))
 	if (item.key === "ot_amount") return otAmount(row, profiles?.get?.(row.employee))
+	if (item.key === "excess_amount") return excessAmount(row)
 	if (item.key === "pf_gross") return pfGrossAmount(row, profiles?.get?.(row.employee))
 	return row[item.key]
 }
@@ -446,17 +450,22 @@ export function pfSalaryAmount(row, profile) {
 	return roundHalfUp(toNumber(row?.gross_salary))
 }
 
-/** Statutory HRA ((Shift rate − Min wages) × (PF shifts + OT shifts)) for Shift employees, 0 for Piece Rate / Staff or without PF/ESI. */
-export function hraAmount(row, profile) {
-	if (!hasStatutoryPfEsi(row)) return 0
+/** Statutory HRA rate per day (Shift rate − Min wages, clamped at 0) for Shift employees; 0 for Piece Rate / Staff. */
+export function hraRate(row, profile) {
 	if (row?.employment_type === "Piece Rate" || row?.employment_type === "Staff") return 0
 	const shiftRate = toNumber(row?.shift_rate)
 	const minWages = toNumber(profile?.sd_minimum_wages)
 	if (shiftRate <= 0 || minWages <= 0) return 0
-	const hraRate = Math.max(roundHalfUp(shiftRate - minWages), 0)
-	if (hraRate <= 0) return 0
+	return Math.max(roundHalfUp(shiftRate - minWages), 0)
+}
+
+/** Statutory HRA ((Shift rate − Min wages) × (PF shifts + OT shifts)) for Shift employees, 0 for Piece Rate / Staff or without PF/ESI. */
+export function hraAmount(row, profile) {
+	if (!hasStatutoryPfEsi(row)) return 0
+	const rate = hraRate(row, profile)
+	if (rate <= 0) return 0
 	const ot = Math.max(otShifts(row), 0)
-	return roundHalfUp((toNumber(row?.payable_days) + ot) * hraRate)
+	return roundHalfUp((toNumber(row?.payable_days) + ot) * rate)
 }
 
 /** Statutory PF gross (PF salary + HRA + OT amount), 0 without PF/ESI. */
@@ -474,6 +483,15 @@ export function otAmount(row, profile) {
 	return baseRate > 0 ? roundHalfUp((baseRate / 8) * 2 * ot) : 0
 }
 
+/** Excess wages (Excess shifts × Shift rate), 0 without PF/ESI or for Piece Rate. */
+export function excessAmount(row) {
+	if (!hasStatutoryPfEsi(row)) return 0
+	const excess = excessShifts(row)
+	if (excess <= 0) return 0
+	const shiftRate = toNumber(row?.shift_rate)
+	return shiftRate > 0 ? roundHalfUp(excess * shiftRate) : 0
+}
+
 /** PF and ESI need both UAN and ESIC on the Employee; a profile loaded without those fields is not locked. */
 export function pfLockReason(profile) {
 	if (!profile || !("sd_uan" in profile) || !("sd_esic" in profile) || (profile.sd_uan && profile.sd_esic)) return ""
@@ -481,10 +499,22 @@ export function pfLockReason(profile) {
 	return `${missing} not set on the Employee, so no PF or ESI`
 }
 
-/** OT shifts: every shift above the general (PF) shifts; clamped at 0 for older Piece Rate rows without shift_count. */
+function hasSavedShiftSplit(row) {
+	return toNumber(row?.ot_shifts) > 0 || toNumber(row?.excess_shifts) > 0
+}
+
+/** Real OT shifts (excluding excess/Sunday). Falls back to shift_count − payable_days for legacy rows saved before ot_shifts/excess_shifts existed. */
 export function otShifts(row) {
+	if (hasSavedShiftSplit(row)) {
+		return Number(Math.max(toNumber(row?.ot_shifts), 0).toFixed(2))
+	}
 	const diff = Number((toNumber(row?.shift_count) - toNumber(row?.payable_days)).toFixed(2))
 	return row?.employment_type === "Piece Rate" ? Math.max(diff, 0) : diff
+}
+
+/** Excess shifts (weekly-off / Sunday work and shifts above 1.5/day). */
+export function excessShifts(row) {
+	return Number(Math.max(toNumber(row?.excess_shifts), 0).toFixed(2))
 }
 
 /** Server issue wording, what it means and which fields fix it; issues with no `fields` are shown only. */
@@ -576,6 +606,7 @@ export const PAYROLL_EXPORT_COLUMNS = [
 	{ label: "OT Shifts", sum: true, read: (row) => otShifts(row) },
 	{ label: "Shift Rate", read: (row) => toPaise(row.shift_rate) },
 	{ label: "Min Wages", read: (_row, { profile }) => toPaise(profile?.sd_minimum_wages) },
+	{ label: "HRA Rate", read: (row, { profile }) => hraRate(row, profile) },
 	{ label: "Shift Pay", sum: true, read: (row) => toPaise(row.shift_amount) },
 	{ label: "Piece Pay", sum: true, read: (row) => toPaise(row.piece_amount) },
 	{ label: "PF Salary", sum: true, read: (row, { profile }) => pfSalaryAmount(row, profile) },

@@ -9,11 +9,19 @@ export function getWorkEntryContext(departmentScope = "") {
 	return callRead(`${WORK_ENTRY}.get_work_entry_context`, params)
 }
 
-export function getGrnOptions({ operation = null, lot = null, excludeEntry = null } = {}) {
+export function getGrnOptions({
+	operation = null,
+	lot = null,
+	excludeEntry = null,
+	entryType = null,
+	departmentScope = "",
+} = {}) {
 	const params = {}
 	if (operation) params.operation = operation
 	if (lot) params.lot = lot
 	if (excludeEntry) params.exclude_entry = excludeEntry
+	if (entryType) params.entry_type = entryType
+	if (departmentScope) params.department_scope = departmentScope
 	return callRead(`${WORK_ENTRY}.get_grn_options`, params)
 }
 
@@ -44,6 +52,11 @@ export function getPrintEntries(names, departmentScope = "") {
 
 export async function listOperations() {
 	const rows = await callRead(`${WORK_ENTRY}.list_operations`)
+	return Array.isArray(rows) ? rows : []
+}
+
+export async function listPieceRateCutters() {
+	const rows = await callRead(`${WORK_ENTRY}.list_piece_rate_cutters`)
 	return Array.isArray(rows) ? rows : []
 }
 
@@ -87,6 +100,27 @@ export function bulkDeleteRates(names) {
 	return callMethod(`${WORK_ENTRY}.bulk_delete_rates`, { names })
 }
 
+export function fetchWorkEntryRateRows({ fromDate, toDate, location = "", departmentScope = "cutting" } = {}) {
+	const payload = {
+		from_date: fromDate,
+		to_date: toDate,
+		department_scope: departmentScope,
+	}
+	if (location) payload.location = location
+	return callRead(`${WORK_ENTRY}.fetch_work_entry_rate_rows`, payload)
+}
+
+export function applyGeneratedRates({ updates, fromDate = "", toDate = "", location = "", departmentScope = "cutting" } = {}) {
+	const payload = {
+		updates,
+		department_scope: departmentScope,
+	}
+	if (fromDate) payload.from_date = fromDate
+	if (toDate) payload.to_date = toDate
+	if (location) payload.location = location
+	return callMethod(`${WORK_ENTRY}.apply_generated_rates`, payload)
+}
+
 export function getActiveRate(item, operation, uom = undefined) {
 	const payload = { item, operation }
 	if (uom) payload.uom = uom
@@ -98,6 +132,19 @@ export function listWorkEntries(params = {}) {
 	if (params.department_scope) payload.department_scope = params.department_scope
 	else delete payload.department_scope
 	return callRead(`${WORK_ENTRY}.list_work_entries`, payload)
+}
+
+export function getWorkEntryListSummaries(names, departmentScope = "") {
+	const payload = { names }
+	if (departmentScope) payload.department_scope = departmentScope
+	return callRead(`${WORK_ENTRY}.get_work_entry_list_summaries`, payload)
+}
+
+export async function searchWorkEntryNames(txt = "", departmentScope = "") {
+	const payload = { txt }
+	if (departmentScope) payload.department_scope = departmentScope
+	const rows = await callRead(`${WORK_ENTRY}.search_work_entry_names`, payload)
+	return Array.isArray(rows) ? rows : []
 }
 
 export function getWorkEntry(name, departmentScope = "") {

@@ -993,7 +993,7 @@ class TestWorkEntryDocTypes(FrappeTestCase):
 			manual.save(ignore_permissions=True)
 
 	def test_approved_rate_enforcement_on_submit(self):
-		# Missing rate: allowed in Draft with rate=0, blocked on submit
+		# Missing rate: allowed on both Draft and Submit with rate=0, amount=0
 		doc = frappe.get_doc(
 			{
 				"doctype": "SD YRP Work Entry",
@@ -1005,36 +1005,27 @@ class TestWorkEntryDocTypes(FrappeTestCase):
 		).insert(ignore_permissions=True)
 		self.assertEqual(doc.status, "Draft")
 		self.assertEqual(doc.details[0].rate, 0)
-
-		with self.assertRaisesRegex(frappe.ValidationError, "is not approved yet"):
-			doc.submit()
-
-		# Pending rate -> blocked on submit
-		r_pending = _create_rate(self.item, "Ironing", 1.25, status="Pending")
-		doc.reload()
-		with self.assertRaisesRegex(frappe.ValidationError, "waiting for approval"):
-			doc.submit()
-
-		# Rejected rate -> blocked on submit
-		frappe.db.set_value("SD YRP Work Entry Item Rate", r_pending, {"status": "Rejected", "rejection_reason": "Too high"})
-		doc.reload()
-		with self.assertRaisesRegex(frappe.ValidationError, "was rejected"):
-			doc.submit()
-
-		# Expired rate -> blocked on submit
-		frappe.db.set_value("SD YRP Work Entry Item Rate", r_pending, "status", "Expired")
-		doc.reload()
-		with self.assertRaisesRegex(frappe.ValidationError, "has expired"):
-			doc.submit()
-
-		# Approved rate -> auto-syncs rate and submits cleanly!
-		r_approved = _create_rate(self.item, "Ironing", 2.50, status="Approved")
-		doc.reload()
 		doc.submit()
 		self.assertEqual(doc.status, "Submitted")
-		self.assertEqual(doc.details[0].rate, 2.50)
-		self.assertEqual(doc.details[0].rate_source, r_approved)
-		self.assertEqual(doc.total_amount, 25.0)
+		self.assertEqual(doc.details[0].rate, 0)
+		self.assertEqual(doc.total_amount, 0)
+
+		# Approved rate -> auto-syncs rate and submits cleanly on a new entry!
+		r_approved = _create_rate(self.item, "Ironing", 2.50, status="Approved")
+		doc2 = frappe.get_doc(
+			{
+				"doctype": "SD YRP Work Entry",
+				"entry_type": "Manual",
+				"date": "2031-08-05",
+				"employee": TEST_EMP_2,
+				"details": [{"item": self.item, "operation": "Ironing", "qty": 10, "rate": 0}],
+			}
+		).insert(ignore_permissions=True)
+		doc2.submit()
+		self.assertEqual(doc2.status, "Submitted")
+		self.assertEqual(doc2.details[0].rate, 2.50)
+		self.assertEqual(doc2.details[0].rate_source, r_approved)
+		self.assertEqual(doc2.total_amount, 25.0)
 
 	def test_manual_entry_allows_qty_without_grn_limit(self):
 		# Negative or zero qty are rejected, while excess_qty is ignored/zeroed
@@ -1062,7 +1053,8 @@ class TestWorkEntryDocTypes(FrappeTestCase):
 				}
 			).insert(ignore_permissions=True)
 
-		# User-entered positive qty allowed without any GRN (excess_qty forced to 0), while submit still requires approved rate
+		# User-entered positive qty allowed without any GRN (excess_qty forced to 0), auto-syncs approved rate on submit
+		_create_rate(self.item, "Ironing", 1.5, status="Approved")
 		e1 = frappe.get_doc(
 			{
 				"doctype": "SD YRP Work Entry",
@@ -1078,12 +1070,6 @@ class TestWorkEntryDocTypes(FrappeTestCase):
 		self.assertEqual(e1.details[0].excess_qty, 0)
 		self.assertEqual(e1.total_excess_qty, 0)
 		self.assertEqual(e1.total_qty, 500)
-
-		with self.assertRaisesRegex(frappe.ValidationError, "is not approved yet"):
-			e1.submit()
-
-		_create_rate(self.item, "Ironing", 1.5, status="Approved")
-		e1.reload()
 		e1.submit()
 		self.assertEqual(e1.status, "Submitted")
 		self.assertEqual(e1.total_qty, 500)
@@ -1740,6 +1726,58 @@ class TestWorkEntryAPI(WorkEntryRoleMixin, FrappeTestCase):
 				{"lots": [], "items": [], "combinations": []},
 			)
 
+	def test_get_grn_options_cutting_work_orders(self):
+		lot_cut_open = _ensure_test_lot("_TEST-WE-LOT-CUT-OPEN", self.item)
+		lot_cut_open2 = _ensure_test_lot("_TEST-WE-LOT-CUT-OPEN2", self.item2)
+		lot_cut_closed = _ensure_test_lot("_TEST-WE-LOT-CUT-CLOSED", self.item)
+		lot_cut_draft = _ensure_test_lot("_TEST-WE-LOT-CUT-DRAFT", self.item)
+		lot_other_proc = _ensure_test_lot("_TEST-WE-LOT-CUT-OTHER", self.item)
+
+		# Qualifying Cutting Work Orders: docstatus=1, open_status="Open", process_name="Cutting"
+		wo_cut_1 = _create_test_work_order(
+			lot_cut_open, self.item, "Cutting", open_status="Open", includes_packing=0, docstatus=1
+		)
+		wo_cut_2 = _create_test_work_order(
+			lot_cut_open2, self.item2, "Cutting", open_status="Open", includes_packing=0, docstatus=1
+		)
+
+		# Excluded: closed, draft, or non-Cutting process
+		_create_test_work_order(
+			lot_cut_closed, self.item, "Cutting", open_status="Close", includes_packing=0, docstatus=1
+		)
+		_create_test_work_order(
+			lot_cut_draft, self.item, "Cutting", open_status="Open", includes_packing=0, docstatus=0
+		)
+		_create_test_work_order(
+			lot_other_proc, self.item, "Ironing and Packing", open_status="Open", includes_packing=1, docstatus=1
+		)
+
+		with self.with_roles(["Cutting User"], user=TEST_CUTTING_USER):
+			opts = work_entry.get_grn_options(entry_type="Cutting", department_scope="cutting")
+			lots_by_name = {row["name"]: row for row in opts["lots"]}
+			items_by_name = {row["name"]: row for row in opts["items"]}
+
+			self.assertIn(lot_cut_open, lots_by_name)
+			self.assertIn(lot_cut_open2, lots_by_name)
+			self.assertNotIn(lot_cut_closed, lots_by_name)
+			self.assertNotIn(lot_cut_draft, lots_by_name)
+			self.assertNotIn(lot_other_proc, lots_by_name)
+
+			self.assertEqual(lots_by_name[lot_cut_open]["item"], self.item)
+			self.assertEqual(lots_by_name[lot_cut_open]["work_orders"], [wo_cut_1])
+			self.assertEqual(lots_by_name[lot_cut_open2]["item"], self.item2)
+			self.assertEqual(lots_by_name[lot_cut_open2]["work_orders"], [wo_cut_2])
+
+			self.assertIn(lot_cut_open, items_by_name[self.item]["lots"])
+			self.assertIn(lot_cut_open2, items_by_name[self.item2]["lots"])
+
+			cut_combos = [c for c in opts["combinations"] if c["lot"] == lot_cut_open]
+			self.assertEqual([c["operation"] for c in cut_combos], ["Cutting"])
+
+		with self.with_roles(["Finishing User"], user=TEST_FINISHING_USER):
+			with self.assertRaises(frappe.PermissionError):
+				work_entry.get_grn_options(entry_type="Cutting", department_scope="cutting")
+
 	def test_fetch_cutting_production_and_submit_cutting_batch(self):
 		cut_date = "2031-10-15"
 		_create_test_laysheet(cut_date, "_TEST-CUTTER-A", self.lot1, self.item, 120)
@@ -1767,24 +1805,27 @@ class TestWorkEntryAPI(WorkEntryRoleMixin, FrappeTestCase):
 					}
 				)
 
-			# Unapproved rate blocked
-			with self.assertRaisesRegex(frappe.ValidationError, "is not approved yet"):
-				work_entry.submit_cutting_batch(
-					{
-						"date": cut_date,
-						"unit": "Unit - 2",
-						"rows": [
-							{
-								"cutter": "_TEST-CUTTER-A",
-								"employee": TEST_EMP_1,
-								"employee_name": "Cutter One",
-								"lot": self.lot1,
-								"item": self.item,
-								"qty": 200,
-							}
-						],
-					}
-				)
+			# Unapproved rate: now allowed to submit with rate=0 (rate applied later via Rate List)
+			unrated_res = work_entry.submit_cutting_batch(
+				{
+					"date": "2031-09-21",
+					"unit": "Unit - 2",
+					"cutting_location": "Manual Cutting",
+					"rows": [
+						{
+							"cutter": "_TEST-CUTTER-A",
+							"employee": TEST_EMP_1,
+							"employee_name": "Cutter One",
+							"lot": self.lot1,
+							"item": self.item,
+							"qty": 200,
+						}
+					],
+				}
+			)
+			self.assertEqual(unrated_res["count"], 1)
+			self.assertEqual(unrated_res["created"][0]["status"], "Submitted")
+			self.assertEqual(unrated_res["created"][0]["total_amount"], 0.0)
 
 			# Save a Cutting Draft first (no top-level employee)
 			draft = work_entry.save_work_entry(
@@ -2857,6 +2898,18 @@ class TestWorkEntryAPI(WorkEntryRoleMixin, FrappeTestCase):
 		self.assertEqual([r["name"] for r in closed_opts["lots"]], [closed_folding_lot])
 		self.assertEqual(closed_opts["lots"][0]["item"], "Sample Item")
 
+		# Cutting scope also includes open Folding Lots with Sample Item (and excludes closed ones)
+		cut_opts = work_entry.get_grn_options(entry_type="Cutting", department_scope="cutting")
+		cut_lots_by_name = {row["name"]: row for row in cut_opts["lots"]}
+		self.assertIn(open_folding_lot, cut_lots_by_name)
+		self.assertIn(wo_folding_lot, cut_lots_by_name)
+		self.assertNotIn(closed_folding_lot, cut_lots_by_name)
+		self.assertEqual(cut_lots_by_name[open_folding_lot]["item"], "Sample Item")
+		self.assertTrue(cut_lots_by_name[open_folding_lot]["is_folding_lot"])
+		cut_folding_combos = [c for c in cut_opts["combinations"] if c["lot"] == open_folding_lot]
+		self.assertEqual([c["operation"] for c in cut_folding_combos], ["Cutting"])
+		self.assertTrue(all(c["item"] == "Sample Item" and c["is_folding_lot"] for c in cut_folding_combos))
+
 		# search_local_link exposes Sample Item for Rate List & maps Folding Lot item to Sample Item
 		item_hits = work_entry.search_local_link("Item", txt="Sample Item")
 		self.assertTrue(any(hit["name"] == "Sample Item" for hit in item_hits))
@@ -3024,25 +3077,27 @@ class TestWorkEntryAPI(WorkEntryRoleMixin, FrappeTestCase):
 		)
 		self.assertEqual(listed_doz["rows"][0]["qty_by_uom"], "10 Dozen")
 
-		# 4. Explicitly selecting UOM='Dozen' when no Dozen rate exists raises ValidationError instead of falling back to Pcs
-		with self.assertRaisesRegex(frappe.ValidationError, r"Cutting \(Dozen\)"):
-			work_entry.submit_cutting_batch(
-				{
-					"date": "2031-10-03",
-					"unit": "Unit - 2",
-					"rows": [
-						{
-							"cutter": "_TEST-CUTTER-DUAL-UOM",
-							"employee": TEST_EMP_1,
-							"employee_name": "Dual Cutter",
-							"lot": pcs_only_lot,
-							"item": pcs_only_item,
-							"uom": "Dozen",
-							"qty": 120,
-						}
-					],
-				}
-			)
+		# 4. Explicitly selecting UOM='Dozen' when no Dozen rate exists keeps UOM='Dozen' with rate=0 instead of falling back to Pcs
+		sub_missing_doz = work_entry.submit_cutting_batch(
+			{
+				"date": "2031-10-03",
+				"unit": "Unit - 2",
+				"rows": [
+					{
+						"cutter": "_TEST-CUTTER-DUAL-UOM",
+						"employee": TEST_EMP_1,
+						"employee_name": "Dual Cutter",
+						"lot": pcs_only_lot,
+						"item": pcs_only_item,
+						"uom": "Dozen",
+						"qty": 120,
+					}
+				],
+			}
+		)
+		self.assertEqual(sub_missing_doz["created"][0]["details"][0]["uom"], "Dozen")
+		self.assertEqual(sub_missing_doz["created"][0]["details"][0]["rate"], 0.0)
+		self.assertEqual(sub_missing_doz["created"][0]["total_amount"], 0.0)
 
 	def test_role_permissions_manager_controls_work_entry_and_rate_access(self):
 		from frappe.permissions import add_permission, reset_perms, update_permission_property
@@ -3140,3 +3195,292 @@ class TestWorkEntryAPI(WorkEntryRoleMixin, FrappeTestCase):
 		finally:
 			reset_perms("SD YRP Work Entry")
 			frappe.clear_cache(doctype="SD YRP Work Entry")
+
+	def test_get_work_entry_list_summaries_returns_lots_items_operations_and_qty(self):
+		saved = work_entry.save_work_entry(
+			{
+				"entry_type": "Manual",
+				"date": "2026-12-29",
+				"unit": "Unit - 2",
+				"employee": "EMP-SUMMARY-1",
+				"employee_name": "Summary Worker",
+				"details": [
+					{
+						"lot": self.lot1,
+						"item": self.item,
+						"operation": "Ironing",
+						"uom": "Pcs",
+						"qty": 25,
+						"rate": 2.0,
+					},
+					{
+						"lot": self.lot2,
+						"item": self.item2,
+						"operation": "Packing",
+						"uom": "Pcs",
+						"qty": 15,
+						"rate": 3.0,
+					},
+				],
+			},
+			submit=0,
+			department_scope="finishing",
+		)
+		summaries = work_entry.get_work_entry_list_summaries([saved["name"]], department_scope="finishing")
+		self.assertIn(saved["name"], summaries)
+		entry_summary = summaries[saved["name"]]
+		self.assertEqual(entry_summary["lots"], [self.lot1, self.lot2])
+		self.assertEqual([i["item"] for i in entry_summary["items"]], [self.item, self.item2])
+		self.assertEqual(entry_summary["operations"], ["Ironing", "Packing"])
+		self.assertEqual(entry_summary["qty_by_uom"], "40 Pcs")
+		self.assertEqual(entry_summary["row_count"], 2)
+
+	def test_search_work_entry_names_matches_parent_and_detail_fields_by_scope(self):
+		fin_doc = work_entry.save_work_entry(
+			{
+				"entry_type": "Manual",
+				"date": "2026-12-29",
+				"unit": "Unit - 1",
+				"employee": "EMP-SEARCH-FIN-1",
+				"employee_name": "KAVITHA FINISHING",
+				"details": [
+					{
+						"lot": self.lot1,
+						"item": self.item,
+						"operation": "Ironing",
+						"uom": "Pcs",
+						"qty": 10,
+						"rate": 2.0,
+					}
+				],
+			},
+			submit=0,
+			department_scope="finishing",
+		)
+		cut_doc = work_entry.save_work_entry(
+			{
+				"entry_type": "Cutting",
+				"date": "2026-12-29",
+				"unit": "Unit - 2",
+				"employee": "EMP-SEARCH-CUT-1",
+				"employee_name": "SELVAM CUTTING",
+				"details": [
+					{
+						"lot": self.lot2,
+						"item": self.item2,
+						"operation": "Cutting",
+						"cutter": "SELVAM",
+						"employee": "EMP-SEARCH-CUT-1",
+						"employee_name": "SELVAM CUTTING",
+						"uom": "Pcs",
+						"qty": 12,
+						"rate": 1.5,
+					}
+				],
+			},
+			submit=0,
+			department_scope="cutting",
+		)
+
+		# Finishing scope matches entry ID, employee name, employee ID, unit, lot, item — never leaks Cutting
+		for query in (fin_doc["name"], "KAVITHA", "EMP-SEARCH-FIN-1", "Unit - 1", self.lot1, self.item):
+			hits = work_entry.search_work_entry_names(query, department_scope="finishing")
+			self.assertIn(fin_doc["name"], hits, f"Expected finishing match for query={query!r}")
+			self.assertNotIn(cut_doc["name"], hits)
+
+		# Cutting scope matches cutting entry and never leaks Finishing
+		for query in (cut_doc["name"], "SELVAM", "EMP-SEARCH-CUT-1", self.lot2, self.item2):
+			hits = work_entry.search_work_entry_names(query, department_scope="cutting")
+			self.assertIn(cut_doc["name"], hits, f"Expected cutting match for query={query!r}")
+			self.assertNotIn(fin_doc["name"], hits)
+
+		self.assertEqual(work_entry.search_work_entry_names("NO_SUCH_XYZ_999", department_scope="finishing"), [])
+
+	def test_generate_rates_fetch_apply_expire_and_allow_on_submit_update(self):
+		cut_date = "2031-10-10"
+		fin_date = "2031-10-11"
+
+		# Non-System Manager (even Factory Manager) is blocked from rate generator APIs
+		with self.with_roles(["Factory Manager"], user=TEST_FACTORY_MGR):
+			ctx = work_entry.get_work_entry_context("cutting")
+			self.assertFalse(ctx["is_system_manager"])
+			with self.assertRaises(frappe.PermissionError):
+				work_entry.fetch_work_entry_rate_rows(cut_date, cut_date, "", "cutting")
+			with self.assertRaises(frappe.PermissionError):
+				work_entry.apply_generated_rates(
+					[{"item": self.item, "operation": "Cutting", "uom": "Pcs", "rate": 2.0}],
+					cut_date,
+					cut_date,
+					"",
+					"cutting",
+				)
+
+		# Submit Cutting entries: one without item rate (self.item) and one with an existing approved rate (self.item2)
+		old_rate_name = _create_rate(self.item2, "Cutting", 3.0, status="Approved")
+		cut_unrated = work_entry.submit_cutting_batch(
+			{
+				"date": cut_date,
+				"unit": "Unit - 2",
+				"cutting_location": "Manual Cutting",
+				"rows": [
+					{
+						"cutter": "_TEST-CUT-GEN",
+						"employee": TEST_EMP_1,
+						"employee_name": "Gen Cutter 1",
+						"lot": self.lot1,
+						"item": self.item,
+						"uom": "Dozen",
+						"qty": 120,
+					},
+					{
+						"cutter": "_TEST-CUT-GEN",
+						"employee": TEST_EMP_1,
+						"employee_name": "Gen Cutter 1",
+						"lot": self.lot2,
+						"item": self.item2,
+						"uom": "Pcs",
+						"qty": 50,
+					},
+				],
+			}
+		)["created"][0]
+		self.assertEqual(cut_unrated["total_amount"], 150.0)  # 120*0 + 50*3
+
+		# System Manager fetches rows split into without_rate (top) and with_rate (bottom)
+		ctx_sm = work_entry.get_work_entry_context("cutting")
+		self.assertTrue(ctx_sm["is_system_manager"])
+		fetched = work_entry.fetch_work_entry_rate_rows(
+			from_date=cut_date,
+			to_date=cut_date,
+			location="Manual Cutting",
+			department_scope="cutting",
+		)
+		self.assertEqual(len(fetched["without_rate"]), 1)
+		self.assertEqual(fetched["without_rate"][0]["item"], self.item)
+		self.assertEqual(len(fetched["with_rate"]), 1)
+		self.assertEqual(fetched["with_rate"][0]["item"], self.item2)
+		self.assertEqual(fetched["with_rate"][0]["rate"], 3.0)
+
+		# Machine Cutting location returns empty
+		machine_fetched = work_entry.fetch_work_entry_rate_rows(
+			from_date=cut_date,
+			to_date=cut_date,
+			location="Machine Cutting",
+			department_scope="cutting",
+		)
+		self.assertEqual(machine_fetched["counts"]["total"], 0)
+
+		# Apply new Dozen rate (24/dozen -> 2/pc * 120 = 240) to unrated row AND update existing item2 rate (3 -> 4)
+		res = work_entry.apply_generated_rates(
+			updates=[
+				{
+					"item": self.item,
+					"operation": "Cutting",
+					"uom": "Dozen",
+					"rate": 24.0,
+					"detail_names": [fetched["without_rate"][0]["detail_name"]],
+				},
+				{
+					"item": self.item2,
+					"operation": "Cutting",
+					"uom": "Pcs",
+					"rate": 4.0,
+					"detail_names": [fetched["with_rate"][0]["detail_name"]],
+				},
+			],
+			from_date=cut_date,
+			to_date=cut_date,
+			location="Manual Cutting",
+			department_scope="cutting",
+		)
+		self.assertEqual(res["updated_entries"], 1)
+		self.assertEqual(res["updated_rows"], 2)
+		self.assertIn(old_rate_name, res["expired_rates"])
+		self.assertEqual(frappe.db.get_value("SD YRP Work Entry Item Rate", old_rate_name, "status"), "Expired")
+
+		# Verify submitted Cutting Work Entry was updated via allow_on_submit with recalculated amounts
+		updated_cut = frappe.get_doc("SD YRP Work Entry", cut_unrated["name"])
+		self.assertEqual(updated_cut.docstatus, 1)
+		by_item = {d.item: d for d in updated_cut.details}
+		self.assertEqual(by_item[self.item].uom, "Dozen")
+		self.assertEqual(by_item[self.item].rate, 24.0)
+		self.assertEqual(by_item[self.item].amount, 240.0)
+		self.assertEqual(by_item[self.item2].rate, 4.0)
+		self.assertEqual(by_item[self.item2].amount, 200.0)
+		self.assertEqual(updated_cut.total_amount, 440.0)
+		self.assertEqual(updated_cut.net_amount, 440.0)
+
+		# Finishing (Ironing): submit without rate, then saving Approved rate in Rate List updates submitted record via allow_on_submit
+		fin_doc = work_entry.save_work_entry(
+			{
+				"entry_type": "Manual",
+				"date": fin_date,
+				"unit": "Unit - 2",
+				"employee": TEST_EMP_2,
+				"employee_name": "Ironing Worker",
+				"advance": 20,
+				"details": [
+					{
+						"lot": self.lot1,
+						"item": self.item,
+						"operation": "Ironing",
+						"uom": "Pcs",
+						"qty": 30,
+						"rate": 0,
+					}
+				],
+			},
+			submit=1,
+			department_scope="finishing",
+		)
+		self.assertEqual(fin_doc["status"], "Submitted")
+		self.assertEqual(fin_doc["total_amount"], 0.0)
+
+		fin_fetched = work_entry.fetch_work_entry_rate_rows(
+			from_date=fin_date, to_date=fin_date, department_scope="finishing"
+		)
+		self.assertEqual(len(fin_fetched["without_rate"]), 1)
+		self.assertEqual(fin_fetched["without_rate"][0]["operation"], "Ironing")
+
+		# Direct save_rate (Approved) syncs submitted zero-rate Work Entry via allow_on_submit
+		work_entry.save_rate(
+			{"item": self.item, "operation": "Ironing", "uom": "Pcs", "rate": 2.5},
+			department_scope="finishing",
+		)
+		reloaded_fin = frappe.get_doc("SD YRP Work Entry", fin_doc["name"])
+		self.assertEqual(reloaded_fin.details[0].rate, 2.5)
+		self.assertEqual(reloaded_fin.details[0].amount, 75.0)
+		self.assertEqual(reloaded_fin.total_amount, 75.0)
+		self.assertEqual(reloaded_fin.net_amount, 55.0)
+
+		# Submitted Cutting entry outside the Generate Rate date range is NOT modified
+		earlier_date = "2031-10-01"
+		earlier_cut = work_entry.submit_cutting_batch(
+			{
+				"date": earlier_date,
+				"unit": "Unit - 2",
+				"cutting_location": "All locations",
+				"rows": [
+					{
+						"cutter": "GEN-CUTTER-1",
+						"employee": TEST_EMP_1,
+						"employee_name": "Gen Cutter",
+						"lot": self.lot2,
+						"item": self.item2,
+						"uom": "Dozen",
+						"qty": 180,
+					}
+				],
+			}
+		)["created"][0]
+		self.assertEqual(earlier_cut["total_amount"], 0.0)
+		work_entry.apply_generated_rates(
+			updates=[{"item": self.item2, "operation": "Cutting", "uom": "Dozen", "rate": 12.0}],
+			from_date="2031-10-10",
+			to_date="2031-10-17",
+			location="Manual Cutting",
+			department_scope="cutting",
+		)
+		untouched = frappe.get_doc("SD YRP Work Entry", earlier_cut["name"])
+		self.assertEqual(untouched.details[0].rate, 0.0)
+		self.assertEqual(untouched.total_amount, 0.0)

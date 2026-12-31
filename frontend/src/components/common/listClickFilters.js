@@ -13,11 +13,18 @@ export function clickFilterValue(column, value) {
 
 /** `filters` with any equality filter on the parent field replaced by `fieldname = value`. */
 export function replaceEqualityFilter(filters, doctype, fieldname, value) {
-	const kept = (filters || []).filter((filter) => !isEqualityFilterOn(filter, doctype, fieldname))
-	return [...kept.map((filter) => [...filter]), [fieldname, "=", value]]
+	return replaceFieldFilter(filters, doctype, fieldname, value, { doctype, operator: "=" })
 }
 
-function isEqualityFilterOn(filter, doctype, fieldname) {
-	const [filterDoctype, field, operator] = filter.length >= 4 ? filter : [doctype, ...filter]
-	return filterDoctype === doctype && field === fieldname && operator === "="
+/** `filters` with any matching filter on `(targetDoctype, fieldname, operator)` replaced. */
+export function replaceFieldFilter(filters, listDoctype, fieldname, value, { doctype = listDoctype, operator = "=" } = {}) {
+	const targetDoctype = doctype || listDoctype
+	const kept = (filters || []).filter((filter) => !isFilterOn(filter, listDoctype, targetDoctype, fieldname, operator))
+	const tuple = targetDoctype === listDoctype ? [fieldname, operator, value] : [targetDoctype, fieldname, operator, value]
+	return [...kept.map((filter) => [...filter]), tuple]
+}
+
+function isFilterOn(filter, listDoctype, targetDoctype, fieldname, operator) {
+	const [filterDoctype, field, op] = filter.length >= 4 ? filter : [listDoctype, ...filter]
+	return filterDoctype === targetDoctype && field === fieldname && op === operator
 }

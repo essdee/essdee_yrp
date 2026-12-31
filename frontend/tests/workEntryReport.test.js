@@ -4,6 +4,7 @@ import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 
+import { buildWorkEntryReportPrintHtml } from "../src/departments/work-entry/workEntryReportPrint.js"
 import {
 	REPORT_KEYS,
 	buildWorkEntryReportRequest,
@@ -259,4 +260,83 @@ test("WorkEntryReport.vue removes Total Qty from Finishing header & table, displ
 	assert.match(vueSource, /<th v-if="!isFinishing" scope="col" class="erp-number report-align-right">Total Qty<\/th>/)
 	assert.match(vueSource, /v-for="section in displaySections"/)
 	assert.doesNotMatch(vueSource, /<tfoot/)
+	assert.match(vueSource, /printWorkEntryReport/)
+	assert.match(vueSource, /:print-handler="printFormattedReport"/)
+})
+
+test("buildWorkEntryReportPrintHtml formats Essdee Work Entry printouts with Finishing (6 cols) and Cutting (5 cols) and bold larger numbers", () => {
+	const finishingHtml = buildWorkEntryReportPrintHtml({
+		scope: "finishing",
+		title: "Finishing Work Entry Report",
+		subtitle: "Date: 29-12-2026 · All employees",
+		printedOn: "29-12-2026",
+		metrics: { salaryAmount: 1200, totalAdvance: 150, totalSalary: 1050 },
+		sections: [
+			{
+				heading: "29-12-2026",
+				rows: [
+					{
+						employee: "SD0201845",
+						employee_name: "RUPAN DAS",
+						operation: "Ironing",
+						advance: 50,
+						salary_amount: 700,
+						total_value: 650,
+					},
+					{
+						employee: "SD0201891",
+						employee_name: "UMAVATHI",
+						operation: "Packing",
+						advance: 100,
+						salary_amount: 500,
+						total_value: 400,
+					},
+				],
+			},
+		],
+	})
+	assert.match(finishingHtml, /Essdee Work Entry/)
+	assert.match(finishingHtml, /Finishing Work Entry Report/)
+	assert.match(finishingHtml, /<th>Emp ID<\/th><th>Name<\/th><th>Operation<\/th><th class="we-p-num">Advance<\/th><th class="we-p-num">Salary Amount<\/th><th class="we-p-num">Total Salary<\/th>/)
+	assert.doesNotMatch(finishingHtml, /<th>Total Qty<\/th>/)
+	assert.match(finishingHtml, /₹50\.00/)
+	assert.match(finishingHtml, /₹700\.00/)
+	assert.match(finishingHtml, /₹650\.00/)
+	assert.match(finishingHtml, /₹1,050\.00/)
+	assert.doesNotMatch(finishingHtml, /<tfoot/)
+	assert.doesNotMatch(finishingHtml, /Total \(2\)/)
+	assert.match(finishingHtml, /\.we-p-amt\s*\{[\s\S]*font-size:\s*14\.5px;[\s\S]*font-weight:\s*700;/)
+	assert.match(finishingHtml, /\.we-p-amt--total\s*\{[\s\S]*font-size:\s*15\.5px;[\s\S]*font-weight:\s*800;/)
+
+	const cuttingHtml = buildWorkEntryReportPrintHtml({
+		scope: "cutting",
+		title: "Cutting Work Entry Report",
+		subtitle: "Summary: 18-12-2026 to 24-12-2026 · All employees",
+		printedOn: "29-12-2026",
+		metrics: { qtyByUom: "180 Pcs · 15 Dozen", totalSalary: 900 },
+		sections: [
+			{
+				heading: "18-12-2026 to 24-12-2026",
+				rows: [
+					{
+						employee: "SD0200112",
+						employee_name: "PANDIYAN",
+						operation: "Cutting",
+						pcs_qty: 180,
+						dozen_qty: 15,
+						qty_by_uom: "180 Pcs · 15 Dozen",
+						total_value: 900,
+					},
+				],
+			},
+		],
+	})
+	assert.match(cuttingHtml, /Essdee Work Entry/)
+	assert.match(cuttingHtml, /Cutting Work Entry Report/)
+	assert.match(cuttingHtml, /<th>Emp ID<\/th><th>Name<\/th><th>Operation<\/th><th class="we-p-num">Total Qty<\/th><th class="we-p-num">Total Salary<\/th>/)
+	assert.doesNotMatch(cuttingHtml, /Advance/)
+	assert.doesNotMatch(cuttingHtml, /Salary Amount/)
+	assert.match(cuttingHtml, /180 Pcs · 15 Dozen/)
+	assert.match(cuttingHtml, /₹900\.00/)
+	assert.doesNotMatch(cuttingHtml, /<tfoot/)
 })

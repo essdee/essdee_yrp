@@ -201,7 +201,7 @@ test("columns follow the step and the chip", () => {
 	assert.deepEqual(keys(wages), ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "canteen", "canteen_amount", "pf", "esi", "via_cash", "net_amount"])
 	assert.ok(wages.mode && wages.issueColumn && !wages.focused)
 	assert.ok(keys(rules.columnsFor("wages", "all", { rows: [baseRow({ welfare_fund: 20 })] })).includes("welfare_fund"))
-	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "hra_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "net_amount"])
 	const deductions = keys(rules.columnsFor("deductions", "all"))
 	assert.ok(deductions.includes("pf") && deductions.includes("esi"))
 	assert.equal(deductions.at(-1), "net_amount")
@@ -212,7 +212,7 @@ test("columns follow the step and the chip", () => {
 	const canteen = rules.columnsFor("pf", "all").columns.find((item) => item.key === "canteen_amount")
 	assert.equal(rules.columnValue(baseRow({ canteen: 0, canteen_amount: 500 }), canteen), 0)
 	assert.equal(rules.columnValue(baseRow({ canteen: 1, canteen_amount: 500 }), canteen), 500)
-	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["sd_minimum_wages", "hra_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "net_amount"])
 	const pfColumns = rules.columnsFor("pf", "all").columns
 	const pfShifts = pfColumns.find((item) => item.key === "payable_days")
 	const otColumn = pfColumns.find((item) => item.key === "ot_shifts")
@@ -882,4 +882,111 @@ test("PayrollProcessPage wires DocumentActivity with remote HR activity loader",
 	assert.match(pageSrc, /<DocumentActivity[\s\S]*:loader="loadPayrollActivity"/)
 	assert.match(activitySrc, /loader:\s*\{\s*type:\s*Function,\s*default:\s*null\s*\}/)
 	assert.match(activitySrc, /if \(props\.loader\) return props\.loader\(\{ start, pageLength: props\.pageLength \}\)/)
+})
+
+test("saved ot_shifts and excess_shifts exclude Sunday/excess shifts from OT, HRA, and Gross while keeping excess hidden from UI and Excel export", () => {
+	const profiles = new Map([
+		["SUN-1", { sd_minimum_wages: 444, sd_uan: "1001", sd_esic: "2001" }],
+		["SUN-ONLY", { sd_minimum_wages: 444, sd_uan: "1002", sd_esic: "2002" }],
+		["SUN-NOPF", { sd_minimum_wages: 444, sd_uan: "", sd_esic: "" }],
+	])
+	const pfColumns = rules.columnsFor("pf", "all").columns
+	const colByKey = (key) => pfColumns.find((col) => col.key === key)
+	assert.equal(colByKey("excess_shifts"), undefined)
+	assert.equal(colByKey("excess_amount"), undefined)
+
+	// Shift worker: 6 general + 0.5 OT + 1.0 Sunday excess = 7.5 total shifts, rate 500, min wages 444
+	const mixed = baseRow({
+		employee: "SUN-1",
+		employment_type: "Shift",
+		shift_count: 7.5,
+		payable_days: 6,
+		ot_shifts: 0.5,
+		excess_shifts: 1.0,
+		shift_rate: 500,
+		shift_amount: 3750,
+		salary_amount: 3750,
+		pf: 320,
+		esi: 20,
+	})
+	assert.equal(rules.otShifts(mixed), 0.5)
+	assert.equal(rules.excessShifts(mixed), 1)
+	assert.equal(rules.pfSalaryAmount(mixed, profiles.get("SUN-1")), 2664)
+	assert.equal(rules.hraAmount(mixed, profiles.get("SUN-1")), 364)
+	assert.equal(rules.otAmount(mixed, profiles.get("SUN-1")), 63)
+	assert.equal(rules.pfGrossAmount(mixed, profiles.get("SUN-1")), 3091)
+	assert.equal(rules.columnValue(mixed, colByKey("ot_shifts"), profiles), 0.5)
+	assert.equal(rules.columnValue(mixed, colByKey("ot_amount"), profiles), 63)
+
+	// Shift worker with ONLY Sunday excess (0 weekday OT): ot_shifts and ot_amount stay 0
+	const sundayOnly = baseRow({
+		employee: "SUN-ONLY",
+		employment_type: "Shift",
+		shift_count: 7.0,
+		payable_days: 6,
+		ot_shifts: 0,
+		excess_shifts: 1.0,
+		shift_rate: 500,
+		pf: 320,
+		esi: 20,
+	})
+	assert.equal(rules.otShifts(sundayOnly), 0)
+	assert.equal(rules.excessShifts(sundayOnly), 1)
+	assert.equal(rules.hraAmount(sundayOnly, profiles.get("SUN-ONLY")), 336)
+	assert.equal(rules.otAmount(sundayOnly, profiles.get("SUN-ONLY")), 0)
+	assert.equal(rules.pfGrossAmount(sundayOnly, profiles.get("SUN-ONLY")), 3000)
+
+	// Excel export omits Excess Shifts and Excess Amount while exporting real OT Shifts and OT Amount only
+	const exportRows = rules.buildPayrollExportRows(
+		[withIssues(rules.calculateRow(mixed)), withIssues(rules.calculateRow(sundayOnly))],
+		{ profiles },
+	)
+	const header = exportRows[0]
+	assert.equal(header.includes("Excess Shifts"), false)
+	assert.equal(header.includes("Excess Amount"), false)
+	assert.equal(exportRows[1][header.indexOf("OT Shifts")], 0.5)
+	assert.equal(exportRows[1][header.indexOf("OT Amount")], 63)
+	assert.equal(exportRows[2][header.indexOf("OT Shifts")], 0)
+	assert.equal(exportRows[2][header.indexOf("OT Amount")], 0)
+})
+
+test("PF Approval shows HRA rate right after Min wages (Shift: max(shift_rate - min_wages, 0); Piece Rate: 0)", () => {
+	const pfColumns = rules.columnsFor("pf", "all").columns
+	const keys = pfColumns.map((col) => col.key)
+	const minIdx = keys.indexOf("sd_minimum_wages")
+	assert.equal(keys[minIdx + 1], "hra_rate")
+
+	const withPfKeys = rules.columnsFor("pf", "pf").columns.map((col) => col.key)
+	assert.equal(withPfKeys[withPfKeys.indexOf("sd_minimum_wages") + 1], "hra_rate")
+
+	const hraRateCol = pfColumns.find((col) => col.key === "hra_rate")
+	assert.equal(hraRateCol.label, "HRA rate")
+	assert.equal(hraRateCol.blankZero, true)
+
+	const profiles = new Map([
+		["SH-POS", { sd_minimum_wages: 444 }],
+		["SH-NEG", { sd_minimum_wages: 500 }],
+		["PR-1", { sd_minimum_wages: 444 }],
+	])
+	const shiftPos = baseRow({ employee: "SH-POS", employment_type: "Shift", shift_rate: 600 })
+	const shiftNeg = baseRow({ employee: "SH-NEG", employment_type: "Shift", shift_rate: 420 })
+	const pieceRow = baseRow({ employee: "PR-1", employment_type: "Piece Rate", shift_rate: 600 })
+
+	assert.equal(rules.hraRate(shiftPos, profiles.get("SH-POS")), 156)
+	assert.equal(rules.columnValue(shiftPos, hraRateCol, profiles), 156)
+	assert.equal(rules.hraRate(shiftNeg, profiles.get("SH-NEG")), 0)
+	assert.equal(rules.columnValue(shiftNeg, hraRateCol, profiles), 0)
+	assert.equal(rules.hraRate(pieceRow, profiles.get("PR-1")), 0)
+	assert.equal(rules.columnValue(pieceRow, hraRateCol, profiles), 0)
+
+	const exportRows = rules.buildPayrollExportRows(
+		[withIssues(rules.calculateRow(shiftPos)), withIssues(rules.calculateRow(shiftNeg)), withIssues(rules.calculateRow(pieceRow))],
+		{ profiles },
+	)
+	const header = exportRows[0]
+	const expMinIdx = header.indexOf("Min Wages")
+	assert.equal(header[expMinIdx + 1], "HRA Rate")
+	assert.equal(exportRows[1][expMinIdx + 1], 156)
+	assert.equal(exportRows[2][expMinIdx + 1], 0)
+	assert.equal(exportRows[3][expMinIdx + 1], 0)
 })

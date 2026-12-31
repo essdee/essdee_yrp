@@ -166,17 +166,34 @@
 				<!-- Grouped Cutting Wage Table Card -->
 				<section class="erp-card we-rows-card">
 					<header class="erp-section-header we-rows-card__header">
-						<h2>Cutting Rows</h2>
-						<span v-if="appliedDate" class="we-src-note">
-							YRP Daily Production · {{ formatDdmmyyyy(appliedDate) }} · Creates one entry per employee on submit
-						</span>
+						<div class="we-rows-card__title-group">
+							<h2>Cutting Rows</h2>
+							<span v-if="appliedDate" class="we-src-note">
+								YRP Daily Production · {{ formatDdmmyyyy(appliedDate) }} · Creates one entry per employee on submit
+							</span>
+						</div>
+						<Button
+							label="Add Row"
+							icon="pi pi-plus"
+							size="small"
+							outlined
+							:disabled="busy || fetching"
+							@click="openAddRowDialog"
+						/>
 					</header>
 
-					<div v-if="!appliedDate" class="we-empty-wrap">
+					<Message v-if="deletedRowNotice" severity="info" :closable="false" class="we-undo-banner">
+						<div class="we-undo-row">
+							<span>{{ deletedRowNotice }}</span>
+							<Button label="Undo" size="small" text @click="undoRemoveRow" />
+						</div>
+					</Message>
+
+					<div v-if="!appliedDate && !rows.length" class="we-empty-wrap">
 						<div class="erp-empty-state">
 							<span class="erp-empty-state__icon"><i class="pi pi-download" aria-hidden="true" /></span>
 							<strong>No data fetched yet</strong>
-							<span>Select a date and click <strong>Fetch from YRP</strong>. Submitting creates one submitted entry per employee.</span>
+							<span>Select a date and click <strong>Fetch from YRP</strong> or click <strong>Add Row</strong>. Submitting creates one submitted entry per employee.</span>
 						</div>
 					</div>
 
@@ -184,7 +201,7 @@
 						<div class="erp-empty-state">
 							<span class="erp-empty-state__icon"><i class="pi pi-inbox" aria-hidden="true" /></span>
 							<strong>No piece-rate cutting production on {{ formatDdmmyyyy(appliedDate) }}</strong>
-							<span>Select another date or change Cutting Location above.</span>
+							<span>Select another date, change Cutting Location above, or click <strong>Add Row</strong>.</span>
 						</div>
 					</div>
 
@@ -200,11 +217,12 @@
 									<th class="we-r">Qty</th>
 									<th class="we-r">Rate (₹)</th>
 									<th class="we-r">Amount (₹)</th>
+									<th class="we-col-act" aria-label="Actions" />
 								</tr>
 							</thead>
 							<tbody>
 								<template v-for="group in grouped.groups" :key="group.cutter">
-									<tr v-for="(item, idx) in group.items" :key="`${group.cutter}-${item.lot}-${item.item}-${idx}`">
+									<tr v-for="(item, idx) in group.items" :key="`${group.cutter}-${item.lot}-${item.item}-${item._idx}`">
 										<td>
 											<template v-if="idx === 0">
 												<strong v-if="group.linked" class="we-emp-id">{{ group.employee }}</strong>
@@ -258,24 +276,29 @@
 												<Tag severity="warn" value="Pending approval" />
 											</template>
 											<template v-else-if="item.rateRecord?.status === 'Expired'">
-												<span class="we-rate-inline">
-													<Tag severity="secondary" value="Expired" />
-													<Button label="Request rate" size="small" outlined @click="openRequestRate(item)" />
-												</span>
+												<Tag severity="secondary" value="Expired" />
 											</template>
 											<template v-else-if="item.rateRecord?.status === 'Rejected'">
-												<span class="we-rate-inline">
-													<Tag severity="danger" value="Rejected" />
-													<Button label="Request again" size="small" outlined @click="openRequestRate(item)" />
-												</span>
+												<Tag severity="danger" value="Rejected" />
 											</template>
-											<template v-else>
-												<Button label="Request rate" size="small" outlined @click="openRequestRate(item)" />
-											</template>
+											<span v-else class="we-dash">—</span>
 										</td>
 										<td class="we-r we-num">
 											<strong v-if="item.amount !== null">{{ formatCurrency(item.amount) }}</strong>
 											<span v-else class="we-dash">—</span>
+										</td>
+										<td class="we-col-act">
+											<Button
+												icon="pi pi-trash"
+												severity="danger"
+												text
+												rounded
+												size="small"
+												title="Remove row"
+												:aria-label="`Remove ${item.item || 'row'}`"
+												:disabled="busy"
+												@click="requestRemoveRow(item._idx)"
+											/>
 										</td>
 									</tr>
 									<tr class="we-subtotal-row">
@@ -285,6 +308,7 @@
 										<td class="we-r we-num">{{ group.qtyByUom }}</td>
 										<td />
 										<td class="we-r we-num">{{ formatCurrency(group.amountSum) }}</td>
+										<td />
 									</tr>
 								</template>
 							</tbody>
@@ -298,6 +322,7 @@
 									<td class="we-r we-num">{{ grouped.grandQtyByUom }}</td>
 									<td />
 									<td class="we-r we-num">{{ formatCurrency(grouped.grandAmount) }}</td>
+									<td />
 								</tr>
 							</tfoot>
 						</table>
@@ -314,17 +339,107 @@
 			</div>
 		</section>
 
-		<!-- Inline Request Rate Modal (Locked Item + Operation='Cutting') -->
-		<WorkEntryRateDialog
-			v-model:visible="rateDialogVisible"
-			mode="request"
-			:record="rateDialogRecord"
-			:prefill="rateDialogPrefill"
-			:locked="true"
-			:context="context"
-			department-scope="cutting"
-			@saved="onRateSaved"
-		/>
+		<!-- Add Cutting Row Modal -->
+		<Dialog
+			v-model:visible="addRowVisible"
+			header="Add Cutting Row"
+			modal
+			class="erp-dialog--md"
+		>
+			<div class="we-add-row-form">
+				<Message v-if="addRowError" severity="error" :closable="false">{{ addRowError }}</Message>
+				<div class="we-form-field">
+					<label class="erp-field-label" for="we-cut-add-cutter">
+						Cutter / Employee <span class="erp-required-mark" aria-hidden="true">*</span>
+					</label>
+					<Select
+						input-id="we-cut-add-cutter"
+						v-model="addRowForm.cutter"
+						:options="cutterSelectOptions"
+						option-label="label"
+						option-value="value"
+						filter
+						placeholder="Select piece-rate cutter"
+						fluid
+					/>
+				</div>
+				<div class="we-add-row-grid">
+					<div class="we-form-field">
+						<label class="erp-field-label" for="we-cut-add-lot">Lot</label>
+						<LinkField
+							input-id="we-cut-add-lot"
+							:model-value="addRowForm.lot"
+							:reset-version="addRowLotResetVersion"
+							doctype="SD YRP Lot"
+							:search-handler="searchLots"
+							:disabled="!cuttingLotChoices.length"
+							:show-open-button="false"
+							:allow-create="false"
+							:show-validation-message="false"
+							:delay="0"
+							:placeholder="addRowForm.item ? (cuttingLotChoices.length ? 'Search lot for item…' : 'No lots for item') : (cuttingLotChoices.length ? 'Search lot…' : 'No lots available')"
+							show-clear
+							@update:model-value="onAddLotModelUpdate"
+							@select="onAddLotSelect"
+							@clear="onAddLotClear"
+						/>
+						<span v-if="selectedAddLotMeta?.production_detail" class="we-field-note">{{ selectedAddLotMeta.production_detail }}</span>
+						<span v-else-if="selectedAddLotMeta?.is_folding_lot" class="we-field-note">Folding Lot</span>
+					</div>
+					<div class="we-form-field">
+						<label class="erp-field-label" for="we-cut-add-item">
+							Item <span class="erp-required-mark" aria-hidden="true">*</span>
+						</label>
+						<LinkField
+							input-id="we-cut-add-item"
+							:model-value="addRowForm.item"
+							:reset-version="addRowItemResetVersion"
+							doctype="Item"
+							:search-handler="searchItems"
+							:disabled="Boolean(addRowForm.lot) || !cuttingItemChoices.length"
+							:show-open-button="false"
+							:allow-create="false"
+							:show-validation-message="false"
+							:delay="0"
+							:show-clear="!addRowForm.lot && Boolean(addRowForm.item)"
+							:placeholder="cuttingItemChoices.length ? 'Search item…' : 'No items available'"
+							@update:model-value="onAddItemModelUpdate"
+							@select="onAddItemSelect"
+							@clear="onAddItemClear"
+						/>
+						<span v-if="addRowForm.lot" class="we-field-note">Auto-set from lot (clear lot to change)</span>
+					</div>
+				</div>
+				<div class="we-add-row-grid">
+					<div class="we-form-field">
+						<label class="erp-field-label" for="we-cut-add-uom">UOM</label>
+						<Select
+							input-id="we-cut-add-uom"
+							v-model="addRowForm.uom"
+							:options="cuttingUomList"
+							fluid
+						/>
+					</div>
+					<div class="we-form-field">
+						<label class="erp-field-label" for="we-cut-add-qty">
+							Qty (Pcs) <span class="erp-required-mark" aria-hidden="true">*</span>
+						</label>
+						<InputText
+							id="we-cut-add-qty"
+							v-model="addRowForm.qty"
+							inputmode="decimal"
+							placeholder="0"
+							fluid
+							@keyup.enter="confirmAddRow"
+						/>
+					</div>
+				</div>
+			</div>
+			<template #footer>
+				<Button label="Cancel" severity="secondary" text @click="addRowVisible = false" />
+				<Button label="Add Row" icon="pi pi-plus" @click="confirmAddRow" />
+			</template>
+		</Dialog>
 
 		<!-- Simple Confirm Modal -->
 		<WorkEntryConfirmDialog
@@ -343,6 +458,8 @@
 import "./workEntry.css"
 
 import Button from "primevue/button"
+import Dialog from "primevue/dialog"
+import InputText from "primevue/inputtext"
 import Message from "primevue/message"
 import Select from "primevue/select"
 import Tag from "primevue/tag"
@@ -352,6 +469,7 @@ import { useRoute, useRouter } from "vue-router"
 
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import DateField from "../../components/common/DateField.vue"
+import LinkField from "../../components/common/LinkField.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"
 import ListPageSkeleton from "../../components/common/ListPageSkeleton.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
@@ -360,13 +478,14 @@ import DocumentStatusBadge from "../../components/documents/DocumentStatusBadge.
 import DocumentStepButtons from "../../components/navigation/DocumentStepButtons.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import WorkEntryConfirmDialog from "./WorkEntryConfirmDialog.vue"
-import WorkEntryRateDialog from "./WorkEntryRateDialog.vue"
 import {
 	bulkDeleteWorkEntries,
 	fetchCuttingProduction,
+	getGrnOptions,
 	getRateMap,
 	getWorkEntry,
 	getWorkEntryContext,
+	listPieceRateCutters,
 	listWorkEntries,
 	saveWorkEntry,
 	submitCuttingBatch,
@@ -442,9 +561,49 @@ const showErrors = ref(false)
 const triedAction = ref("save")
 const serverErrors = ref([])
 
-const rateDialogVisible = ref(false)
-const rateDialogRecord = ref(null)
-const rateDialogPrefill = ref(null)
+const pieceRateCutters = ref([])
+const cuttingGrnOptions = ref({ lots: [], items: [], combinations: [] })
+const addRowVisible = ref(false)
+const addRowError = ref("")
+const addRowForm = ref({ cutter: "", lot: "", item: "", uom: "Pcs", qty: "" })
+const addRowItemAutoSetFromLot = ref(false)
+const addRowLotResetVersion = ref(0)
+const addRowItemResetVersion = ref(0)
+const deletedRowNotice = ref("")
+const undoDeletedRow = ref(null)
+let deleteNoticeTimer = null
+
+function clearDeleteNoticeTimer() {
+	if (deleteNoticeTimer) {
+		clearTimeout(deleteNoticeTimer)
+		deleteNoticeTimer = null
+	}
+}
+
+const cutterSelectOptions = computed(() => {
+	const map = new Map()
+	for (const c of pieceRateCutters.value || []) {
+		if (!c?.cutter) continue
+		map.set(c.cutter, {
+			value: c.cutter,
+			cutter: c.cutter,
+			employee: c.employee || "",
+			employee_name: c.employee_name || c.cutter,
+			label: c.employee ? `${c.employee_name || c.cutter} (${c.employee}) · ${c.cutter}` : c.cutter,
+		})
+	}
+	for (const r of rows.value || []) {
+		if (!r?.cutter || map.has(r.cutter)) continue
+		map.set(r.cutter, {
+			value: r.cutter,
+			cutter: r.cutter,
+			employee: r.employee || "",
+			employee_name: r.employee_name || r.cutter,
+			label: r.employee ? `${r.employee_name || r.cutter} (${r.employee}) · ${r.cutter}` : r.cutter,
+		})
+	}
+	return [...map.values()]
+})
 
 const confirmVisible = ref(false)
 const confirmState = ref({
@@ -536,7 +695,6 @@ const checkIssues = computed(() => {
 		base.push("No piece-rate cutting production on this date.")
 	}
 	const submitOnly = [
-		...grouped.value.missingRates.map((m) => `${m}.`),
 		...grouped.value.unlinkedCutters.map((c) => `Map cutter ${c} to an employee in SD YRP Cutter.`),
 	]
 	return { base, submitOnly }
@@ -645,28 +803,283 @@ function onRowUomChange(rowIndex, nextUom) {
 	}
 }
 
-function openRequestRate(item) {
-	const selectedUom = String(item.uom || "Pcs").trim() || "Pcs"
-	const rec = lookupRate(rateMap.value, item.item, "Cutting", selectedUom)
-	rateDialogRecord.value = rec
-	rateDialogPrefill.value = {
-		item: item.item,
-		operation: "Cutting",
-		uom: selectedUom,
+const FOLDING_LOT_SAMPLE_ITEM = "Sample Item"
+
+const cuttingNormalizedLots = computed(() => {
+	const map = new Map()
+	const rawLots = Array.isArray(cuttingGrnOptions.value?.lots) ? cuttingGrnOptions.value.lots : []
+	for (const l of rawLots) {
+		if (!l?.name) continue
+		const isFolding = Boolean(l.is_folding_lot)
+		const resolvedItem = l.item || (isFolding ? FOLDING_LOT_SAMPLE_ITEM : "")
+		map.set(l.name, {
+			name: l.name,
+			item: resolvedItem,
+			item_name: l.item_name || resolvedItem,
+			production_detail: l.production_detail || "",
+			work_orders: Array.isArray(l.work_orders) ? l.work_orders : [],
+			is_folding_lot: isFolding,
+		})
 	}
-	rateDialogVisible.value = true
+	const rawCombos = Array.isArray(cuttingGrnOptions.value?.combinations) ? cuttingGrnOptions.value.combinations : []
+	for (const c of rawCombos) {
+		if (!c?.lot) continue
+		const existing = map.get(c.lot)
+		if (existing) {
+			if (!existing.is_folding_lot && c.is_folding_lot) existing.is_folding_lot = Boolean(c.is_folding_lot)
+			const fallbackItem = c.item || (existing.is_folding_lot ? FOLDING_LOT_SAMPLE_ITEM : "")
+			if (!existing.item && fallbackItem) existing.item = fallbackItem
+			if (!existing.item_name && (c.item_name || fallbackItem)) existing.item_name = c.item_name || fallbackItem
+			if (!existing.production_detail && c.production_detail) existing.production_detail = c.production_detail
+			continue
+		}
+		const isFolding = Boolean(c.is_folding_lot)
+		const resolvedItem = c.item || (isFolding ? FOLDING_LOT_SAMPLE_ITEM : "")
+		map.set(c.lot, {
+			name: c.lot,
+			item: resolvedItem,
+			item_name: c.item_name || resolvedItem,
+			production_detail: c.production_detail || "",
+			work_orders: Array.isArray(c.work_orders) ? c.work_orders : [],
+			is_folding_lot: isFolding,
+		})
+	}
+	return [...map.values()]
+})
+
+const cuttingItemChoices = computed(() => {
+	const map = new Map()
+	const rawItems = Array.isArray(cuttingGrnOptions.value?.items) ? cuttingGrnOptions.value.items : []
+	for (const it of rawItems) {
+		if (!it?.name) continue
+		map.set(it.name, {
+			name: it.name,
+			item_name: it.item_name || it.name,
+			lots: new Set(Array.isArray(it.lots) ? it.lots.filter(Boolean) : []),
+		})
+	}
+	for (const l of cuttingNormalizedLots.value) {
+		if (!l.item) continue
+		const existing = map.get(l.item)
+		if (existing) {
+			existing.lots.add(l.name)
+			if ((!existing.item_name || existing.item_name === existing.name) && l.item_name) {
+				existing.item_name = l.item_name
+			}
+		} else {
+			map.set(l.item, {
+				name: l.item,
+				item_name: l.item_name || l.item,
+				lots: new Set([l.name]),
+			})
+		}
+	}
+	return [...map.values()].map((entry) => {
+		const lotsArr = [...entry.lots]
+		const count = lotsArr.length
+		const parts = []
+		if (entry.item_name && entry.item_name !== entry.name) parts.push(entry.item_name)
+		if (count) parts.push(`${count} ${count === 1 ? "lot" : "lots"}`)
+		return {
+			name: entry.name,
+			item_name: entry.item_name,
+			lots: lotsArr,
+			label: entry.name,
+			subLabel: parts.join(" · "),
+		}
+	})
+})
+
+const selectedAddItemMeta = computed(() => cuttingItemChoices.value.find((it) => it.name === addRowForm.value.item) || null)
+
+const cuttingLotChoices = computed(() => {
+	const allowedLotSet = selectedAddItemMeta.value?.lots?.length ? new Set(selectedAddItemMeta.value.lots) : null
+	const list = []
+	for (const l of cuttingNormalizedLots.value) {
+		if (addRowForm.value.item) {
+			const matchesItem = l.item === addRowForm.value.item || (allowedLotSet && allowedLotSet.has(l.name))
+			if (!matchesItem) continue
+		}
+		const subParts = []
+		if (l.is_folding_lot) subParts.push("Folding Lot")
+		if (l.production_detail) subParts.push(l.production_detail)
+		if (!addRowForm.value.item && l.item) subParts.push(l.item)
+		list.push({
+			...l,
+			is_folding_lot: Boolean(l.is_folding_lot),
+			label: l.name,
+			subLabel: subParts.join(" · "),
+		})
+	}
+	return list
+})
+
+const selectedAddLotMeta = computed(() => cuttingLotChoices.value.find((l) => l.name === addRowForm.value.lot) || null)
+
+async function searchLots(query = "") {
+	const q = String(query || "").trim().toLowerCase()
+	return cuttingLotChoices.value
+		.filter((l) => !q || l.name.toLowerCase().includes(q) || l.subLabel.toLowerCase().includes(q) || l.item.toLowerCase().includes(q))
+		.map((l) => ({ name: l.name, label: l.name, description: l.subLabel }))
 }
 
-async function onRateSaved({ message }) {
-	try {
-		const res = await getRateMap("cutting")
-		rateMap.value = res?.by_key || res?.map || {}
-	} catch { /* ignore */ }
-	toast.add({
-		severity: "success",
-		summary: message || "Rate request sent",
-		life: 4000,
+async function searchItems(query = "") {
+	const q = String(query || "").trim().toLowerCase()
+	return cuttingItemChoices.value
+		.filter((it) => !q || it.name.toLowerCase().includes(q) || it.item_name.toLowerCase().includes(q) || it.subLabel.toLowerCase().includes(q))
+		.map((it) => ({ name: it.name, label: it.name, description: it.subLabel }))
+}
+
+function onAddLotChange(val) {
+	const nextLot = String(val || "").trim()
+	addRowForm.value.lot = nextLot
+	if (nextLot) {
+		const lotMeta = cuttingNormalizedLots.value.find((l) => l.name === nextLot)
+		const nextItem = lotMeta?.item || (lotMeta?.is_folding_lot ? FOLDING_LOT_SAMPLE_ITEM : "")
+		if (nextItem) {
+			if (!addRowForm.value.item) addRowItemAutoSetFromLot.value = true
+			addRowForm.value.item = nextItem
+			addRowItemResetVersion.value += 1
+		}
+	} else if (addRowItemAutoSetFromLot.value) {
+		addRowForm.value.item = ""
+		addRowItemResetVersion.value += 1
+		addRowItemAutoSetFromLot.value = false
+	}
+}
+
+function onAddLotModelUpdate(val) {
+	const next = String(val || "").trim()
+	if (next !== addRowForm.value.lot) onAddLotChange(next)
+}
+
+function onAddLotSelect(payload) {
+	onAddLotChange(payload?.name || "")
+}
+
+function onAddLotClear() {
+	onAddLotChange("")
+}
+
+function onAddItemChange(val) {
+	const nextItem = String(val || "").trim()
+	addRowForm.value.item = nextItem
+	addRowItemAutoSetFromLot.value = false
+	addRowLotResetVersion.value += 1
+	if (!nextItem) return
+	const matching = cuttingLotChoices.value
+	if (matching.length === 1) {
+		addRowForm.value.lot = matching[0].name
+	}
+}
+
+function onAddItemModelUpdate(val) {
+	const next = String(val || "").trim()
+	if (next !== addRowForm.value.item) onAddItemChange(next)
+}
+
+function onAddItemSelect(payload) {
+	onAddItemChange(payload?.name || "")
+}
+
+function onAddItemClear() {
+	onAddItemChange("")
+}
+
+function openAddRowDialog() {
+	addRowError.value = ""
+	addRowItemAutoSetFromLot.value = false
+	addRowForm.value = {
+		cutter: cutterSelectOptions.value[0]?.value || "",
+		lot: "",
+		item: "",
+		uom: "Pcs",
+		qty: "",
+	}
+	addRowLotResetVersion.value += 1
+	addRowItemResetVersion.value += 1
+	addRowVisible.value = true
+}
+
+function confirmAddRow() {
+	const selectedCutter = cutterSelectOptions.value.find((c) => c.value === addRowForm.value.cutter)
+	const lot = String(addRowForm.value.lot || "").trim()
+	const item = String(addRowForm.value.item || "").trim()
+	const qty = round2(toNumber(addRowForm.value.qty))
+	if (!selectedCutter) {
+		addRowError.value = "Select a piece-rate cutter."
+		return
+	}
+	if (!item) {
+		addRowError.value = "Select an item."
+		return
+	}
+	if (qty <= 0) {
+		addRowError.value = "Enter a quantity greater than 0."
+		return
+	}
+	if (!appliedDate.value && date.value) {
+		appliedDate.value = date.value
+	}
+	rows.value.push({
+		operation: "Cutting",
+		cutter: selectedCutter.cutter,
+		employee: selectedCutter.employee,
+		employee_name: cleanEmpName(selectedCutter.employee_name || "", selectedCutter.employee),
+		lot,
+		production_detail: selectedAddLotMeta.value?.production_detail || "",
+		item,
+		item_name: selectedAddItemMeta.value?.item_name || selectedAddLotMeta.value?.item_name || item,
+		uom: addRowForm.value.uom || "Pcs",
+		uomExplicit: true,
+		qty,
+		laysheets: [],
+		rate_info: null,
 	})
+	clearDeleteNoticeTimer()
+	deletedRowNotice.value = ""
+	undoDeletedRow.value = null
+	dirty.value = true
+	addRowVisible.value = false
+}
+
+function requestRemoveRow(rowIndex) {
+	if (rowIndex < 0 || rowIndex >= rows.value.length || busy.value) return
+	const target = rows.value[rowIndex]
+	const label = [target?.item, target?.lot].filter(Boolean).join(" · ") || "this row"
+	confirmState.value = {
+		action: "remove-row",
+		rowIndex,
+		title: "Remove row?",
+		message: `Remove ${label}?`,
+		confirmLabel: "Remove",
+		severity: "danger",
+	}
+	confirmVisible.value = true
+}
+
+function removeRow(rowIndex) {
+	if (rowIndex < 0 || rowIndex >= rows.value.length) return
+	const [removed] = rows.value.splice(rowIndex, 1)
+	undoDeletedRow.value = { index: rowIndex, row: removed }
+	deletedRowNotice.value = "Row removed."
+	clearDeleteNoticeTimer()
+	deleteNoticeTimer = setTimeout(() => {
+		deleteNoticeTimer = null
+		deletedRowNotice.value = ""
+		undoDeletedRow.value = null
+	}, 4000)
+	dirty.value = true
+}
+
+function undoRemoveRow() {
+	if (!undoDeletedRow.value) return
+	const { index, row } = undoDeletedRow.value
+	rows.value.splice(Math.min(index, rows.value.length), 0, row)
+	clearDeleteNoticeTimer()
+	undoDeletedRow.value = null
+	deletedRowNotice.value = ""
+	dirty.value = true
 }
 
 async function saveDraft() {
@@ -764,6 +1177,12 @@ function openConfirm(action) {
 async function executeConfirm() {
 	const action = confirmState.value.action
 	if (!action || busy.value) return
+	if (action === "remove-row") {
+		const idx = confirmState.value.rowIndex
+		confirmVisible.value = false
+		removeRow(idx)
+		return
+	}
 	busy.value = true
 	activeAction.value = action
 	serverErrors.value = []
@@ -813,20 +1232,27 @@ async function init() {
 	const seq = ++initSeq
 	fetchSeq++
 	fetching.value = false
-	rateDialogVisible.value = false
 	confirmVisible.value = false
 	initializing.value = true
 	initError.value = ""
 	try {
 		const draftId = route.query.draft ? String(route.query.draft) : ""
-		const [ctx, ratesRes, doc] = await Promise.all([
+		const [ctx, ratesRes, doc, cuttersRes, grnRes] = await Promise.all([
 			getWorkEntryContext("cutting"),
 			getRateMap("cutting").catch(() => ({ map: {} })),
 			draftId ? getWorkEntry(draftId, "cutting") : Promise.resolve(null),
+			listPieceRateCutters().catch(() => []),
+			getGrnOptions({ entryType: "Cutting", departmentScope: "cutting" }).catch(() => ({
+				lots: [],
+				items: [],
+				combinations: [],
+			})),
 		])
 		if (seq !== initSeq) return
 		context.value = ctx || {}
 		rateMap.value = ratesRes?.by_key || ratesRes?.map || {}
+		pieceRateCutters.value = Array.isArray(cuttersRes) ? cuttersRes : []
+		cuttingGrnOptions.value = grnRes || { lots: [], items: [], combinations: [] }
 		unit.value = ctx?.default_unit || "Unit - 2"
 
 		if (draftId) {
@@ -892,6 +1318,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	initSeq++
 	fetchSeq++
+	clearDeleteNoticeTimer()
 })
 </script>
 
@@ -1201,6 +1628,49 @@ onBeforeUnmount(() => {
 	justify-content: flex-end;
 	gap: 6px;
 	flex-wrap: wrap;
+}
+
+.we-rows-card__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.we-rows-card__title-group {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.we-col-act {
+	width: 44px;
+	text-align: center;
+}
+
+.we-undo-banner {
+	margin: 10px 14px 0;
+}
+
+.we-undo-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+}
+
+.we-add-row-form {
+	display: grid;
+	gap: 12px;
+}
+
+.we-add-row-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
 }
 
 @media (max-width: 1080px) {

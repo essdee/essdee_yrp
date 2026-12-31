@@ -148,16 +148,6 @@
 						<strong v-else-if="approvedRate !== null">₹{{ approvedRate.toFixed(2) }}</strong>
 						<template v-else>
 							<Tag :value="rateStatusBadge.label" :severity="rateStatusBadge.severity" />
-							<Button
-								v-if="canRequestRate"
-								type="button"
-								:label="activeRateRecord?.status === 'Rejected' ? 'Request Again' : 'Request Rate'"
-								icon="pi pi-send"
-								size="small"
-								outlined
-								class="we-row-req-rate-btn"
-								@click="emitRequestRate"
-							/>
 						</template>
 					</div>
 				</div>
