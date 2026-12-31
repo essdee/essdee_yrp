@@ -303,3 +303,13 @@ export function unlinkPpoAction(workspace, open, acting = "") {
 		loading: acting === "unlink_ppo", command: open,
 	}]
 }
+
+export function calculateBomAction(workspace, open, acting = "") {
+	const capability = workspace.calculate_bom
+	if (!capability?.visible || !capability.allowed) return []
+	return [{
+		key: "calculate_bom", label: capability.label, icon: "pi pi-calculator",
+		disabled: Boolean(acting),
+		loading: acting === "calculate_bom", command: open,
+	}]
+}

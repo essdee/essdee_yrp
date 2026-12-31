@@ -40,6 +40,11 @@ export function unlinkLotProductionOrder(lot, expectedModified) {
 	return callMethod("essdee_yrp.merch.lot_ppo.unlink_lot_production_order", { lot, expected_modified: expectedModified })
 }
 
+/** The Merch Lot's Calculate BOM command: same checks, same stored result. */
+export function calculateLotBom(lot, expectedModified) {
+	return callMethod("essdee_yrp.merch.lot_workspace.execute_merch_lot_command", { name: lot, command: "calculate_bom", expected_modified: expectedModified })
+}
+
 export function getLotFlowContext(lot) {
 	return callRead(`${LOT_METHOD}.get_lot_flow_context`, { lot })
 }

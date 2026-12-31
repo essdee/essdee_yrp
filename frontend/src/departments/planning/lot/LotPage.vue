@@ -54,7 +54,9 @@
 								<LotDiaConversionsTab :fabrics="workspace.fabrics || []" :other-conversions="workspace.other_conversions || []" />
 							</TabPanel>
 							<TabPanel v-else-if="activeTab === 'bom'" value="bom">
-								<LotBomPanel :workspace="workspace" />
+								<LotBomPanel :workspace="workspace">
+									<template #actions><DocumentActionStrip :actions="bomActions" /></template>
+								</LotBomPanel>
 							</TabPanel>
 							<TabPanel v-else-if="activeTab === 'time-and-action' && timeAndAction.canRead" value="time-and-action">
 								<LotTimeAndActionTab v-bind="timeAndAction.tabProps" @create="timeAndAction.createVisible = true" @reverted="timeAndAction.changed">
@@ -94,6 +96,14 @@
 			:busy="acting === 'unlink_ppo'"
 			@confirm="unlinkPpo"
 		/>
+		<DocumentConfirmationDialog
+			v-model:visible="bomConfirmVisible"
+			title="Calculate BOM"
+			:message="`Calculate BOM for ${lotId}?`"
+			confirm-label="Calculate BOM"
+			@confirm="calculateBom"
+		/>
+		<DocumentErrorDialog :message="bomError" retry-label="Reload" @dismiss="bomError = ''" @retry="load(true)" />
 		<SplitTimeAndActionDialog v-if="timeAndAction.tabProps.timeAndAction" v-model:visible="splitTimeAndActionVisible" :time-and-action="timeAndAction.tabProps.timeAndAction" />
 	</DepartmentPage>
 </template>
@@ -109,10 +119,11 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
 import { useToast } from "primevue/usetoast"
-import { getLotDocuments, getLotWorkspace, unlinkLotProductionOrder } from "../../../api/planning.js"
+import { calculateLotBom, getLotDocuments, getLotWorkspace, unlinkLotProductionOrder } from "../../../api/planning.js"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
 import DocumentActionStrip from "../../../components/documents/DocumentActionStrip.vue"
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
+import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import { preserveListNavigationState } from "../../../router/listDocumentNavigation.js"
 import FabricDocumentWorkspace from "../../fabric-store/FabricDocumentWorkspace.vue"
 import LotBomPanel from "./LotBomPanel.vue"
@@ -123,7 +134,7 @@ import LotIdentity from "./LotIdentity.vue"
 import LotViewMain from "./LotViewMain.vue"
 import { editTabFor } from "./lotEditor.js"
 import { LOT_VIEW_TABS } from "./lotLayout.js"
-import { lotTabCount, unlinkPpoAction } from "./lotViews.js"
+import { calculateBomAction, lotTabCount, unlinkPpoAction } from "./lotViews.js"
 import { useLotLayout } from "./useLotLayout.js"
 import "./lot.css"
 import { PLANNING_ROUTES, isCurrentRecordRequest } from "../planningViews.js"
@@ -139,6 +150,8 @@ const props = defineProps({ lotId: { type: String, required: true } })
 const router = useRouter()
 const toast = useToast()
 const unlinkVisible = ref(false)
+const bomConfirmVisible = ref(false)
+const bomError = ref("")
 const workspace = ref({})
 const loading = ref(true)
 const loadError = ref("")
@@ -184,8 +197,10 @@ const lotActions = computed(() => [
 		key: "edit", label: "Edit", icon: "pi pi-pencil", primary: true,
 		command: openEditor, disabled: Boolean(acting.value),
 	}] : []),
+	...calculateBomAction(workspace.value, () => { bomConfirmVisible.value = true }, acting.value),
 	...unlinkPpoAction(workspace.value, () => { unlinkVisible.value = true }, acting.value),
 ])
+const bomActions = computed(() => lotActions.value.filter((action) => action.key === "calculate_bom"))
 function openEditor() {
  return router.push({ name: PLANNING_ROUTES.lotEdit, params: { lotId: props.lotId },
   query: { tab: editTabFor(activeTab.value) },
@@ -204,6 +219,24 @@ async function unlinkPpo() {
 		toast.add({ severity: "error", summary: "Could not unlink PPO", detail: error.message, life: 6000 })
 	} finally {
 		if (acting.value === "unlink_ppo") acting.value = ""
+	}
+}
+
+async function calculateBom() {
+	if (acting.value) return
+	const lot = props.lotId
+	bomConfirmVisible.value = false
+	bomError.value = ""
+	acting.value = "calculate_bom"
+	try {
+		await calculateLotBom(lot, workspace.value.modified)
+		if (lot !== props.lotId) return
+		await refreshInBackground()
+		toast.add({ severity: "success", summary: "BOM calculated", detail: lot, life: 3500 })
+	} catch (error) {
+		if (lot === props.lotId) bomError.value = error.message
+	} finally {
+		if (lot === props.lotId && acting.value === "calculate_bom") acting.value = ""
 	}
 }
 
@@ -275,6 +308,8 @@ watch(
 	() => props.lotId,
 	() => {
 		documentVisible.value = false
+		bomConfirmVisible.value = false
+		bomError.value = ""
 		load()
 	},
 	{ immediate: true },
