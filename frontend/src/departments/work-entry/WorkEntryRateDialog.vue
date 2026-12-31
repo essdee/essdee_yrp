@@ -221,7 +221,7 @@
 
 					<div class="we-field">
 						<label>Operation</label>
-						<div class="we-ro-value">{{ currentRecord.operation }}</div>
+						<div class="we-ro-value">{{ currentRecord.operation || (isCuttingContext ? "Cutting" : "—") }}</div>
 					</div>
 
 					<div class="we-field">
@@ -312,14 +312,6 @@
 							:disabled="busy"
 						/>
 						<div v-else class="we-ro-value we-ro-value--wrap">{{ currentRecord.note || "—" }}</div>
-					</div>
-
-					<div class="we-field we-field--wide">
-						<label>Requested by</label>
-						<div class="we-ro-value">
-							{{ currentRecord.requested_by || "—" }}
-							<template v-if="currentRecord.requested_on"> · {{ formatTimestamp(currentRecord.requested_on) }}</template>
-						</div>
 					</div>
 
 					<div v-if="currentRecord.approver" class="we-field we-field--wide">
@@ -564,7 +556,7 @@ function hydrate() {
 		form.rejection_reason = ""
 	} else if (currentRecord.value) {
 		form.item = currentRecord.value.item || ""
-		form.operation = currentRecord.value.operation || ""
+		form.operation = currentRecord.value.operation || (isCuttingContext.value ? "Cutting" : "")
 		form.uom = currentRecord.value.uom || "Pcs"
 		form.rate = currentRecord.value.rate != null && Number(currentRecord.value.rate) > 0 ? Number(currentRecord.value.rate).toFixed(2) : ""
 		form.status = currentRecord.value.status === "Rejected" ? "Approved" : (currentRecord.value.status || "Pending")
@@ -589,7 +581,7 @@ function switchToDuplicate() {
 	currentMode.value = isManager.value ? "add" : "request"
 	currentRecord.value = null
 	form.item = r.item || ""
-	form.operation = r.operation || ""
+	form.operation = r.operation || (isCuttingContext.value ? "Cutting" : "")
 	form.uom = r.uom || "Pcs"
 	form.rate = r.rate != null && Number(r.rate) > 0 ? Number(r.rate).toFixed(2) : ""
 	form.status = isManager.value ? "Approved" : "Pending"

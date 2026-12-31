@@ -639,7 +639,7 @@ class SDYRPWorkEntry(Document):
 		if not (self.employee or "").strip():
 			frappe.throw(_("Employee is required to submit a Work Entry."), frappe.ValidationError)
 
-		self._sync_and_calculate_rows(require_approved=True)
+		self._sync_and_calculate_rows(require_approved=False)
 
 		locked_rows = frappe.db.sql(
 			"""
@@ -665,6 +665,39 @@ class SDYRPWorkEntry(Document):
 				frappe.ValidationError,
 			)
 		self.status = "Submitted"
+
+	def before_update_after_submit(self):
+		"""Recalculate detail amounts and parent totals when rates/UOMs are updated on submitted entries."""
+		lot_set_map = get_lot_set_parts_map([r.lot for r in (self.details or []) if getattr(r, "lot", None)])
+		total_qty = 0.0
+		total_rate = 0.0
+		total_amount = 0.0
+		for idx, row in enumerate(self.details or [], start=1):
+			qty = flt(row.qty)
+			rate = flt(row.rate)
+			if rate < 0:
+				frappe.throw(_("Row {0}: Rate cannot be negative.").format(idx), frappe.ValidationError)
+			row.uom = (row.uom or "").strip() or "Pcs"
+			is_cutting_row = self.entry_type == "Cutting" or row.operation == "Cutting"
+			if is_cutting_row and row.uom not in CUTTING_ALLOWED_UOMS:
+				frappe.throw(
+					_("Row {0}: For Cutting, UOM must be one of: Pcs, Dozen.").format(idx),
+					frappe.ValidationError,
+				)
+			row.total_qty = flt(qty)
+			if is_cutting_row:
+				row.amount = flt((rate / 12.0) * qty, 2) if row.uom == "Dozen" else flt(rate * qty, 2)
+			else:
+				factor = get_uom_factor(row.uom, row.lot or "", lot_set_map)
+				row.amount = flt(qty * factor * rate, 2)
+			total_qty += row.total_qty
+			total_rate += rate
+			total_amount += row.amount
+
+		self.total_qty = flt(total_qty)
+		self.total_rate = flt(total_rate, 2)
+		self.total_amount = flt(total_amount, 2)
+		self.net_amount = flt(self.total_amount - flt(self.advance), 2)
 
 	def on_cancel(self):
 		self.db_set("status", "Cancelled")

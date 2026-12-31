@@ -116,3 +116,20 @@ class SDYRPWorkEntryItemRate(Document):
 					).format(existing, self.item, self.operation, self.uom),
 					frappe.ValidationError,
 				)
+
+	def on_trash(self):
+		has_refs = frappe.db.exists("SD YRP Work Entry Detail", {"rate_source": self.name})
+		if not has_refs:
+			return
+		if self.status == "Approved":
+			frappe.throw(
+				_("Approved rate is referenced by Work Entry records — expire it first."),
+				frappe.ValidationError,
+			)
+		frappe.db.set_value(
+			"SD YRP Work Entry Detail",
+			{"rate_source": self.name},
+			"rate_source",
+			None,
+			update_modified=False,
+		)

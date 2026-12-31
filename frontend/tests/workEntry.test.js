@@ -682,10 +682,9 @@ test("bulk selection classifiers and normalizers work cleanly", () => {
 	const listVue = readFileSync(new URL("../src/departments/work-entry/WorkEntryListPage.vue", import.meta.url), "utf8")
 	const rateVue = readFileSync(new URL("../src/departments/work-entry/WorkEntryRateListPage.vue", import.meta.url), "utf8")
 	assert.ok(!listVue.includes('aria-label="Work entry summary"'), "Work Entry list omits KPI summary cards")
-	assert.ok(!rateVue.includes(">All Rates<"), "Rate List omits All Rates KPI card")
-	assert.ok(rateVue.includes(">Pending Approval<"), "Rate List keeps Pending Approval KPI card")
-	assert.ok(rateVue.includes(">Approved<"), "Rate List keeps Approved KPI card")
-	assert.ok(rateVue.includes(">Rejected / Expired<"), "Rate List keeps Rejected / Expired KPI card")
+	assert.ok(!rateVue.includes('aria-label="Rate list summary"'), "Rate List uses DC-style ListView status tabs without KPI summary cards")
+	assert.ok(listVue.includes("<ListView"), "Work Entry list uses shared DC-style ListView")
+	assert.ok(rateVue.includes("<ListView"), "Rate List uses shared DC-style ListView")
 
 	const rateDialogVue = readFileSync(new URL("../src/departments/work-entry/WorkEntryRateDialog.vue", import.meta.url), "utf8")
 	const addBlock = rateDialogVue.slice(
@@ -971,4 +970,104 @@ test("CuttingEntryEditorPage renders UOM selector (Pcs/Dozen), defaults dual-rat
 	assert.equal(missingDoz.rows[0].amount, null)
 	assert.equal(missingDoz.missingRates.length, 1)
 	assert.ok(missingDoz.missingRates[0].includes("PcsOnly · Cutting (Dozen)"))
+})
+
+test("WorkEntryListPage and WorkEntryRateListPage use DC-style ListView with click-to-filter on date, employee, lot, item, and operation", () => {
+	const workEntryList = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryListPage.vue", import.meta.url),
+		"utf8",
+	)
+	const rateList = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryRateListPage.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(workEntryList.includes('<ListView'))
+	assert.ok(workEntryList.includes('doctype="SD YRP Work Entry"'))
+	assert.ok(workEntryList.includes("filterByParent('employee', row.employee)"))
+	assert.ok(workEntryList.includes("filterByDetail('lot', lot)"))
+	assert.ok(workEntryList.includes("filterByDetail('item', entry.item)"))
+	assert.ok(workEntryList.includes("filterByDetail('operation', op)"))
+	assert.ok(workEntryList.includes('applyFieldFilter?.(fieldname, value, { doctype: DETAIL_DOCTYPE })'))
+	assert.ok(workEntryList.includes("getWorkEntryListSummaries"))
+
+	assert.ok(rateList.includes('<ListView'))
+	assert.ok(rateList.includes('doctype="SD YRP Work Entry Item Rate"'))
+	assert.ok(rateList.includes('quickFilterFields'))
+	assert.ok(rateList.includes("filterByRequestedDate"))
+	assert.ok(rateList.includes('operator: "between"'))
+	assert.ok(rateList.includes("isSystemManager"))
+	assert.ok(rateList.includes("Generate Cutting Rate"))
+	assert.ok(rateList.includes("Generate Ironing Rate"))
+	assert.ok(rateList.includes("WorkEntryRateGeneratorDialog"))
+	assert.ok(rateList.includes('"operation",\n\t"uom",'), "Rate List always fetches operation in extraFields even if hidden as a column")
+	assert.ok(!rateList.includes('"requested_by", "requested_on"'), "Rate List omits requested_by from defaultColumns")
+
+	const rateDetailDialog = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryRateDialog.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(!rateDetailDialog.includes("<label>Requested by</label>"), "Rate detail dialog omits Requested by field")
+	assert.ok(rateDetailDialog.includes('currentRecord.operation || (isCuttingContext ? "Cutting" : "—")'), "Rate detail dialog always displays Cutting operation")
+})
+
+test("WorkEntryRateGeneratorDialog and editors support System Manager rate generation and submit without rates", () => {
+	const genDialog = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryRateGeneratorDialog.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(genDialog.includes("Without Item Rate"))
+	assert.ok(genDialog.includes("With Item Rate"))
+	assert.ok(!genDialog.includes("Filter Item"), "Generate Rate dialog omits redundant Filter Item control")
+	assert.ok(genDialog.includes('label="Fill"'))
+	assert.ok(genDialog.includes("applyQuickFill"))
+	assert.ok(genDialog.includes("fetchWorkEntryRateRows"))
+	assert.ok(genDialog.includes("applyGeneratedRates"))
+	assert.ok(genDialog.includes("CUTTING_LOCATION_OPTIONS"))
+	assert.ok(genDialog.includes("const location = ref(ALL_CUTTING_LOCATIONS)"), "Generate Cutting Rate defaults location to All locations")
+	assert.ok(genDialog.includes("if (isCuttingScope.value) location.value = ALL_CUTTING_LOCATIONS"), "Generate Cutting Rate resets location to All locations on open")
+	assert.ok(genDialog.includes("Total Salary"))
+	assert.ok(genDialog.includes("daysAgoIso(7)"), "Generate Rate dialog defaults From Date to 7 days ago")
+	assert.ok(genDialog.includes("isCuttingScope.value ? [...CUTTING_UOM_OPTIONS] : [...UOM_OPTIONS]"), "Generate Rate dialog offers Pcs/Dozen for Cutting and Pcs/Set/Dozen for Ironing")
+	assert.ok(!genDialog.includes("we-gen-uom-select"), "Without Item Rate table row Rate cell omits inline UOM dropdown")
+	assert.ok(genDialog.includes("const base = props.context?.allowed_operations?.length"), "Fill Operation offers all allowed operations, not just fetched work entry operations")
+	assert.ok(genDialog.includes("if (changedUnratedUom) row.draftUom = targetUom"), "Fill switches UOM only for unrated rows when no exact UOM match exists")
+	assert.equal(genDialog.split('<th class="we-gen-num">Qty</th>').length - 1, 2, "Both popup tables show Qty column")
+	assert.ok(genDialog.includes("groupRowsByEmployee"), "Popup groups rows employee-wise")
+	assert.equal(genDialog.split('class="we-gen-subtotal-row"').length - 1, 2, "Both popup tables render compact amount-only employee subtotal row")
+	assert.ok(genDialog.includes("commitRowRate(row)") && genDialog.includes("@keyup.enter=\"commitRowRate(row, $event)\""), "Total salary and subtotal commit on Enter or blur, not on every keystroke")
+	assert.ok(genDialog.includes("onRowRateKeydown(row, $event)") && genDialog.includes("ArrowDown") && genDialog.includes("ArrowUp"), "ArrowDown/ArrowUp move focus across rate inputs")
+	assert.ok(genDialog.includes("const defaultRow = withoutRows.value[0] || withRows.value[0] || null"), "Generate Rate popup defaults Quick Fill to first Without Item Rate row")
+	assert.ok(genDialog.includes("findExistingRateFor") && genDialog.includes("syncFillRate"), "Selecting a With Item Rate item/op/uom shows its previous rate in the Rate box")
+
+	const manualEditor = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryEditorPage.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(!manualEditor.includes("docCheck.value.rates.length > 0"), "Manual Work Entry allows submit without item rates")
+	assert.ok(!manualEditor.includes("Request rate"), "Finishing Work Entry removes inline Request rate buttons")
+
+	const rowDialog = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryRowDialog.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(!rowDialog.includes("Request Rate"), "WorkEntryRowDialog removes inline Request Rate button")
+
+	const cuttingEditor = readFileSync(
+		new URL("../src/departments/work-entry/CuttingEntryEditorPage.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(!cuttingEditor.includes("Request rate"), "Cutting Work Entry removes inline Request rate buttons")
+	assert.ok(!cuttingEditor.includes("...grouped.value.missingRates"), "Cutting Work Entry allows submit without item rates")
+	assert.ok(cuttingEditor.includes('label="Add Row"'), "Cutting Work Entry offers Add Row option")
+	assert.ok(cuttingEditor.includes("requestRemoveRow(item._idx)"), "Cutting Work Entry confirms before removing a row")
+	assert.ok(cuttingEditor.includes("undoRemoveRow"), "Cutting Work Entry offers Undo after removing a row")
+	assert.ok(cuttingEditor.includes("deleteNoticeTimer"), "Cutting Work Entry auto-dismisses the removed-row notice")
+
+	const rateList = readFileSync(
+		new URL("../src/departments/work-entry/WorkEntryRateListPage.vue", import.meta.url),
+		"utf8",
+	)
+	assert.ok(rateList.includes('["operation", "uom", "requested_by"]'), "Cutting Rate List excludes uom and requested_by filters")
+	assert.ok(rateList.includes('["uom", "requested_by"]'), "Finishing Rate List excludes uom and requested_by filters")
+	assert.ok(rateList.includes('isCuttingScope.value ? ["item"] : ["item", "operation"]'), "Rate List quick filters omit uom and requested_by")
 })

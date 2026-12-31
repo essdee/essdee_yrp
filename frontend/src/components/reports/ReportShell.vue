@@ -113,6 +113,8 @@ const props = defineProps({
 	/** Shows Print, which prints the report as shown on an A4 page; `printSubtitle` names the applied filters. */
 	printable: { type: Boolean, default: false },
 	printSubtitle: { type: String, default: "" },
+	/** Optional custom print handler `() => void | Promise<void>` replacing the default DOM snapshot printer. */
+	printHandler: { type: Function, default: null },
 	/** Runs before Copy Report captures; may mount hidden rows and return a function that undoes it. */
 	beforeCopy: { type: Function, default: null },
 	/** Runs before a rendered (DOM) export reads the rows, for incremental tables owned outside the shell; may return a restore function. */
@@ -169,6 +171,14 @@ function copyReport() {
 const printing = ref(false)
 async function printReport() {
 	printing.value = true
+	if (props.printHandler) {
+		try {
+			await props.printHandler()
+		} finally {
+			printing.value = false
+		}
+		return
+	}
 	const restoreRows = await renderAllRows()
 	const restoreState = props.beforeCopy ? await props.beforeCopy() : null
 	await nextTick()

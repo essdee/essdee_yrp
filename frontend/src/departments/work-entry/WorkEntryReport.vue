@@ -6,6 +6,7 @@
 		copyable
 		printable
 		:print-subtitle="printSubtitle"
+		:print-handler="printFormattedReport"
 		:generated="generated"
 		:loading="loading"
 		:error="validationError"
@@ -203,6 +204,7 @@ import ReportShell from "../../components/reports/ReportShell.vue"
 import { formatDate, todayIso } from "../../components/reports/reportUtils.js"
 import { useWebReport } from "../../composables/useWebReport.js"
 import { searchWorkEntryReportEmployees } from "./workEntryApi.js"
+import { printWorkEntryReport } from "./workEntryReportPrint.js"
 import {
 	buildWorkEntryReportRequest,
 	computeWorkEntryReportMetrics,
@@ -354,6 +356,16 @@ function rebuild() {
 
 function download() {
 	return activeReport.value.download()
+}
+
+function printFormattedReport() {
+	printWorkEntryReport({
+		scope: props.scope,
+		title: props.title,
+		subtitle: printSubtitle.value,
+		sections: displaySections.value,
+		metrics: metrics.value,
+	})
 }
 
 function reset() {

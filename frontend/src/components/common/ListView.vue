@@ -554,7 +554,7 @@ import { formatDisplayByFieldtype } from "../../utils/dateFormat.js"
 import { formatFullDateTime, prettyDate } from "../../utils/prettyDate.js"
 import { listStatusTone } from "../../utils/statusTone.js"
 import { listStandardFilterFields, listStatusFilters } from "./listStatusFilters.js"
-import { clickFilterValue, isClickFilterColumn, replaceEqualityFilter } from "./listClickFilters.js"
+import { clickFilterValue, isClickFilterColumn, replaceEqualityFilter, replaceFieldFilter } from "./listClickFilters.js"
 import { dateRangeFilters, dateRangeValue } from "./listDateRangeFilters.js"
 import { equalityFilterDefaults, stageNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 import { listQueryFingerprint, listScrollStateKey, readListScrollState, saveListScrollState } from "./listScrollState.js"
@@ -574,6 +574,10 @@ const props = defineProps({
 	excludedFilterFields: { type: Array, default: () => [] },
 	/** Fieldnames shown as quick filters even when the DocType does not mark them In Standard Filter. */
 	quickFilterFields: { type: Array, default: () => [] },
+	/** Optional custom search handlers keyed by quick-filter fieldname (renders a searchable picker). */
+	quickFilterSearchHandlers: { type: Object, default: () => ({}) },
+	/** Optional async search resolver `(query) => Promise<FilterTuple[]>` replacing the default `name like` filter. */
+	searchResolver: { type: Function, default: null },
 	defaultOrderBy: { type: String, default: "modified desc" },
 	defaultColumns: { type: Array, default: () => [] },
 	extraFields: { type: Array, default: () => [] },
@@ -744,7 +748,11 @@ const standardFilterFields = computed(() => {
 	return listStandardFilterFields(fields, {
 		statusField: effectiveStatusField.value === props.statusField ? props.statusField : "",
 		statusOptions: props.statusOptions,
-	}).map(templateItemFilterField)
+	}).map((field) => {
+		const mapped = templateItemFilterField(field)
+		const handler = props.quickFilterSearchHandlers?.[mapped.fieldname]
+		return typeof handler === "function" ? { ...mapped, searchHandler: handler } : mapped
+	})
 })
 
 const hasActiveQuery = computed(
@@ -917,7 +925,15 @@ const itemFilterFields = computed(() => [...filterFields.value, ...standardFilte
 	.flatMap(field => field.doctype === props.doctype ? [field, { ...field, doctype: "" }] : [field]))
 
 async function resolveItemFilters(filters) {
-	const items = templateItemFilterItems(filters, itemFilterFields.value)
+	let resolved = filters
+	const query = appliedSearch.value.trim()
+	if (query && typeof props.searchResolver === "function") {
+		const extra = await props.searchResolver(query)
+		if (Array.isArray(extra) && extra.length) {
+			resolved = [...resolved, ...extra]
+		}
+	}
+	const items = templateItemFilterItems(resolved, itemFilterFields.value)
 	const missing = items.filter(item => !Object.hasOwn(variantsByItem, item) && !pendingItemFilters.has(item))
 	if (missing.length) {
 		const request = getItemFilterValues(missing)
@@ -926,7 +942,7 @@ async function resolveItemFilters(filters) {
 		missing.forEach(item => pendingItemFilters.set(item, request))
 	}
 	await Promise.all(items.map(item => pendingItemFilters.get(item)))
-	return expandTemplateItemFilters(filters, itemFilterFields.value, variantsByItem)
+	return expandTemplateItemFilters(resolved, itemFilterFields.value, variantsByItem)
 }
 
 const fetchFields = computed(() => {
@@ -1059,7 +1075,7 @@ function allFilters({ expand = true, includeBase = true } = {}) {
 	) {
 		filters.push(...listStatusFilters(effectiveStatusField.value, effectiveStatusOptions.value, activeStatus.value))
 	}
-	if (appliedSearch.value.trim()) {
+	if (appliedSearch.value.trim() && typeof props.searchResolver !== "function") {
 		filters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
 	}
 	return expand ? expandTemplateItemFilters(filters, itemFilterFields.value, variantsByItem) : filters
@@ -1132,7 +1148,9 @@ async function loadStatusCounts(existingSequence = loadSequence, { background = 
 		...advancedFilters.value,
 		...quickFilterTuples({ excludeStatus: true }),
 	]
-	if (appliedSearch.value.trim()) rawFilters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
+	if (appliedSearch.value.trim() && typeof props.searchResolver !== "function") {
+		rawFilters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
+	}
 	try {
 		const filters = await resolveItemFilters(rawFilters)
 		if (existingSequence !== loadSequence) return
@@ -1641,12 +1659,13 @@ function canClickFilter(column, row) {
 	)
 }
 
-/** Desk's click-to-filter: the clicked value becomes `field = value`, replacing that field's equality filter. */
-function cellValueClicked(event, column, row) {
-	if (!canClickFilter(column, row)) return
-	event.stopPropagation()
-	const fieldname = column.fieldname
-	const value = clickFilterValue(column, row[fieldname])
+/** Applies a click-to-filter rule on either a parent field (quick filter / status tab / advanced) or a child-table / operator filter. */
+function applyFieldFilter(fieldname, value, { doctype = props.doctype, operator = "=" } = {}) {
+	if (!metadataReady.value || !fieldname || !hasFilterValue(value)) return
+	const targetDoctype = doctype || props.doctype
+	if (targetDoctype !== props.doctype || operator !== "=") {
+		return filtersApplied(replaceFieldFilter(advancedFilters.value, props.doctype, fieldname, value, { doctype: targetDoctype, operator }))
+	}
 	if (fieldname === effectiveStatusField.value && statusTabs.value.length) return selectStatus(String(value))
 	const advanced = replaceEqualityFilter(advancedFilters.value, props.doctype, fieldname, value)
 	const standardField = standardFilterFields.value.find((field) => field.fieldname === fieldname)
@@ -1657,6 +1676,13 @@ function cellValueClicked(event, column, row) {
 		emit("update:advancedFilters", cloneFilters(remaining))
 	}
 	applyQuickFilter(fieldname, standardField.fieldtype === "Date" ? dateRangeValue(value) : value)
+}
+
+/** Desk's click-to-filter: the clicked value becomes `field = value`, replacing that field's equality filter. */
+function cellValueClicked(event, column, row) {
+	if (!canClickFilter(column, row)) return
+	event.stopPropagation()
+	applyFieldFilter(column.fieldname, clickFilterValue(column, row[column.fieldname]))
 }
 
 function applyQuickFilter(fieldname, value) {
@@ -1809,7 +1835,7 @@ onBeforeUnmount(() => {
 	if (quickFilterTimer) clearTimeout(quickFilterTimer)
 })
 
-defineExpose({ refresh, clearSelection })
+defineExpose({ refresh, clearSelection, applyFieldFilter })
 </script>
 
 <style scoped>

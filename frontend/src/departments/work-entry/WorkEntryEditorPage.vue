@@ -309,43 +309,17 @@
 												/>
 											</template>
 											<template v-else-if="rowRateRecord(row)?.status === 'Expired'">
-												<span class="we-rate-inline">
-													<Tag severity="secondary" value="Expired" />
-													<Button
-														v-if="!isReadOnly"
-														label="Request rate"
-														size="small"
-														outlined
-														@click="openRequestRateForRow(row)"
-													/>
-												</span>
+												<Tag severity="secondary" value="Expired" />
 											</template>
 											<template v-else-if="rowRateRecord(row)?.status === 'Rejected'">
-												<span class="we-rate-inline">
-													<Tag
-														severity="danger"
-														value="Rejected"
-														:title="rowRateRecord(row).rejection_reason || ''"
-													/>
-													<Button
-														v-if="!isReadOnly"
-														label="Request again"
-														size="small"
-														outlined
-														@click="openRequestRateForRow(row)"
-													/>
-												</span>
+												<Tag
+													severity="danger"
+													value="Rejected"
+													:title="rowRateRecord(row).rejection_reason || ''"
+												/>
 												<div v-if="rowRateRecord(row).rejection_reason" class="we-cell-cap we-cell-cap--danger">
 													{{ rowRateRecord(row).rejection_reason }}
 												</div>
-											</template>
-											<template v-else-if="row.item && row.operation && !isReadOnly">
-												<Button
-													label="Request rate"
-													size="small"
-													outlined
-													@click="openRequestRateForRow(row)"
-												/>
 											</template>
 											<span v-else class="we-dash">—</span>
 										</td>
@@ -450,13 +424,6 @@
 										<strong class="we-num">
 											<template v-if="rowApprovedRate(row) !== null">{{ formatCurrency(rowApprovedRate(row)) }}</template>
 											<Tag v-else-if="rowRateRecord(row)?.status === 'Pending'" severity="warn" value="Pending" />
-											<Button
-												v-else-if="row.item && row.operation && !isReadOnly"
-												label="Request rate"
-												size="small"
-												outlined
-												@click="openRequestRateForRow(row)"
-											/>
 											<span v-else class="we-dash">—</span>
 										</strong>
 									</div>
@@ -519,19 +486,6 @@
 			:employee-label="employeeHeaderLabel"
 			:entry-date="form.date"
 			@save="onRowDialogSave"
-			@request-rate="openRequestRateForRow"
-		/>
-
-		<!-- Inline Request Rate Modal (Item & Operation LOCKED!) -->
-		<WorkEntryRateDialog
-			v-model:visible="rateDialogVisible"
-			mode="request"
-			:record="rateDialogRecord"
-			:prefill="rateDialogPrefill"
-			:locked="true"
-			:context="context"
-			:department-scope="props.departmentScope"
-			@saved="onRateRequestSaved"
 		/>
 
 		<!-- Print Modal -->
@@ -577,7 +531,6 @@ import InlinePageNavigation from "../../components/navigation/InlinePageNavigati
 import WorkEntryConfirmDialog from "./WorkEntryConfirmDialog.vue"
 import WorkEntryEmployeeCombo from "./WorkEntryEmployeeCombo.vue"
 import WorkEntryPrintDialog from "./WorkEntryPrintDialog.vue"
-import WorkEntryRateDialog from "./WorkEntryRateDialog.vue"
 import WorkEntryRowDialog from "./WorkEntryRowDialog.vue"
 import {
 	bulkDeleteWorkEntries,
@@ -642,10 +595,6 @@ const advanceDraft = ref("")
 const rowDialogVisible = ref(false)
 const rowDialogIndex = ref(null)
 const rowDialogSeed = ref(null)
-
-const rateDialogVisible = ref(false)
-const rateDialogRecord = ref(null)
-const rateDialogPrefill = ref(null)
 
 const printVisible = ref(false)
 
@@ -831,9 +780,6 @@ const errorBannerItems = computed(() => {
 				items.push({ prefix: `Row ${i + 1}:`, text: x.incomplete, warn: false })
 			}
 		})
-		if (triedAction.value === "submit") {
-			for (const rMsg of docCheck.value.rates) items.push({ prefix: "", text: rMsg, warn: false })
-		}
 		docCheck.value.rows.forEach((x, i) => {
 			if (x.dupOf != null && x.dupOf < i) {
 				items.push({
@@ -863,10 +809,6 @@ const summaryStat = computed(() => {
 	}
 	if (serverErrors.value.length > 0) {
 		return { tone: "err", text: "Fix errors before continuing" }
-	}
-	if (!isReadOnly.value && docCheck.value.rates.length > 0) {
-		const n = docCheck.value.rates.length
-		return { tone: "warn", text: `${n} ${n === 1 ? "rate" : "rates"} not approved` }
 	}
 	return { tone: "ok", text: isCuttingDoc.value ? "Cutting rows ready" : "Ready to submit" }
 })
@@ -1069,28 +1011,6 @@ function undoDeleteRow() {
 	deletedRowNotice.value = ""
 }
 
-function openRequestRateForRow(row) {
-	rateDialogRecord.value = rowRateRecord(row)
-	rateDialogPrefill.value = {
-		item: row.item,
-		operation: row.operation,
-		uom: row.uom || "Pcs",
-	}
-	rateDialogVisible.value = true
-}
-
-async function onRateRequestSaved({ message }) {
-	try {
-		const res = await getRateMap(props.departmentScope)
-		rateMap.value = res?.by_key || res?.map || {}
-	} catch { /* ignore */ }
-	toast.add({
-		severity: "success",
-		summary: message || "Rate request submitted",
-		life: 4000,
-	})
-}
-
 function buildSavePayload() {
 	commitAdvance()
 	return {
@@ -1166,7 +1086,7 @@ function requestSubmit() {
 	commitAdvance()
 	serverErrors.value = []
 	triedAction.value = "submit"
-	if (docCheck.value.blocked || docCheck.value.rates.length > 0) {
+	if (docCheck.value.blocked) {
 		showErrors.value = true
 		window.scrollTo({ top: 0, behavior: "smooth" })
 		return
@@ -1314,7 +1234,6 @@ let initSeq = 0
 async function init() {
 	const seq = ++initSeq
 	rowDialogVisible.value = false
-	rateDialogVisible.value = false
 	confirmVisible.value = false
 	printVisible.value = false
 	initializing.value = true
@@ -1359,7 +1278,7 @@ async function init() {
 }
 
 function onGlobalKeydown(event) {
-	if (isReadOnly.value || rowDialogVisible.value || rateDialogVisible.value || confirmVisible.value || printVisible.value) return
+	if (isReadOnly.value || rowDialogVisible.value || confirmVisible.value || printVisible.value) return
 	const ctrl = event.ctrlKey || event.metaKey
 	if (ctrl && event.key.toLowerCase() === "s") {
 		event.preventDefault()
