@@ -75,7 +75,6 @@
 							:reset-version="fillItemResetVersion"
 							doctype="Item"
 							:search-handler="searchFillItems"
-							:show-open-button="false"
 							:allow-create="false"
 							:show-validation-message="false"
 							:disabled="applying"

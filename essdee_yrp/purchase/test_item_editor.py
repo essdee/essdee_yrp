@@ -638,7 +638,6 @@ class TestPurchaseItemEditor(TestCase):
 			item_group=doc.item_group,
 			stock_uom=self.secondary_uom,
 			item_code="FORGED-ITEM-CODE",
-			is_purchase_item=0,
 			is_sales_item=1,
 			has_variants=1,
 		)
@@ -649,7 +648,7 @@ class TestPurchaseItemEditor(TestCase):
 		self.assertTrue(payload["fields"]["stock_uom"]["read_only"])
 		self.assertEqual(doc.stock_uom, self.uom)
 		self.assertEqual(doc.item_code, created["name"])
-		self.assertEqual((doc.is_purchase_item, doc.is_sales_item), (1, 0))
+		self.assertEqual(doc.is_sales_item, 0)
 		self.assertEqual(doc.has_variants, 0)
 
 	def test_update_preserves_metadata_on_retained_attribute_rows(self):
@@ -2021,6 +2020,7 @@ class TestPurchaseItemEditor(TestCase):
 			categories=[category.name],
 			is_ineligible_for_itc=1,
 			is_stock_item=0,
+			is_purchase_item=0,
 			brand=self.brand,
 			description="<p>ZZ TEST &amp; original HTML</p>",
 			gst_hsn_code=hsns[0] if hsns else None,
@@ -2047,6 +2047,7 @@ class TestPurchaseItemEditor(TestCase):
 			"categories": [],
 			"is_ineligible_for_itc": 0,
 			"is_stock_item": 1,
+			"is_purchase_item": 1,
 			"product_category": None,
 			"gst_hsn_code": hsns[-1] if hsns else None,
 		}
@@ -2229,7 +2230,7 @@ class TestPurchaseItemEditor(TestCase):
 		cloth = self._create_as(
 			"purchase_manager",
 			self._master_values(
-				name=f"{prefix} Cloth", is_cloth_item=1,
+				name=f"{prefix} Cloth", is_cloth_item=1, is_purchase_item=0,
 				yarn_ratio_details=[{"yarn_item": yarn, "ratio": 100}],
 				attributes=[self._attribute_row(self.colour, "Red")],
 				primary_attribute=self.colour,
@@ -2245,14 +2246,14 @@ class TestPurchaseItemEditor(TestCase):
 	def test_cloth_template_variant_rejected_as_yarn_on_create_and_update(self):
 		yarn = self._yarn_items()[0]
 		cloth = self._create_as("purchase_manager", self._master_values(
-			is_cloth_item=1, yarn_ratio_details=[{"yarn_item": yarn, "ratio": 100}],
+			is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=[{"yarn_item": yarn, "ratio": 100}],
 			attributes=[self._attribute_row(self.colour, "Red")], primary_attribute=self.colour,
 		))["name"]
 		variant = get_or_create_variant(cloth, {self.colour: "Red"})
 		self.assertFalse(frappe.db.get_value("Item", variant, "is_cloth_item"))
 		rows = [{"yarn_item": variant, "ratio": 100}]
 		with self.assertRaisesRegex(frappe.ValidationError, "Cloth Item.*cannot be selected as yarn"):
-			self._create_as("purchase_manager", self._master_values(is_cloth_item=1, yarn_ratio_details=rows))
+			self._create_as("purchase_manager", self._master_values(is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=rows))
 		with self.assertRaisesRegex(frappe.ValidationError, "Cloth Item.*cannot be selected as yarn"):
 			self._update_dependent(cloth, yarn_ratio_details=rows)
 
@@ -2260,7 +2261,7 @@ class TestPurchaseItemEditor(TestCase):
 		yarns = self._yarn_items()
 		rows = [{"yarn_item": yarns[0], "ratio": 60}, {"yarn_item": yarns[1], "ratio": 40}]
 		item = self._create_as(
-			"purchase_manager", self._master_values(is_cloth_item=1, yarn_ratio_details=rows)
+			"purchase_manager", self._master_values(is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=rows)
 		)["name"]
 		doc = frappe.get_doc("Item", item)
 		names = [row.name for row in doc.yarn_ratio_details]
@@ -2271,7 +2272,7 @@ class TestPurchaseItemEditor(TestCase):
 			([], "Add at least one Yarn Ratio"),
 			([{"yarn_item": yarns[0], "ratio": 90}], "exactly 100"),
 		):
-			request = self._master_values(is_cloth_item=1, yarn_ratio_details=invalid)
+			request = self._master_values(is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=invalid)
 			with self.assertRaisesRegex(frappe.ValidationError, message):
 				self._create_as("purchase_manager", request)
 			self.assertFalse(frappe.db.exists("Item", request["name"]))
@@ -2282,7 +2283,7 @@ class TestPurchaseItemEditor(TestCase):
 		yarns = self._yarn_items()
 		cloth = self._create_as(
 			"purchase_manager",
-			self._master_values(is_cloth_item=1, yarn_ratio_details=[{"yarn_item": yarns[0], "ratio": 100}]),
+			self._master_values(is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=[{"yarn_item": yarns[0], "ratio": 100}]),
 		)["name"]
 		unsupported = self._create_as(
 			"purchase_manager", self._master_values(attributes=[self._attribute_row(self.size, "Small")])
@@ -2295,7 +2296,7 @@ class TestPurchaseItemEditor(TestCase):
 		for rows, message in cases:
 			with self.assertRaisesRegex(frappe.ValidationError, message):
 				self._create_as(
-					"purchase_manager", self._master_values(is_cloth_item=1, yarn_ratio_details=rows)
+					"purchase_manager", self._master_values(is_cloth_item=1, is_purchase_item=0, yarn_ratio_details=rows)
 				)
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot use itself as yarn"):
 			self._update_dependent(cloth, yarn_ratio_details=[{"yarn_item": cloth, "ratio": 100}])

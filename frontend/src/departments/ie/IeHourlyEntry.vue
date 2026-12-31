@@ -57,7 +57,6 @@
 						label="Sewing Line"
 						placeholder="Search Sewing Line..."
 						:filters="{ process_name: 'Stitching', disabled: 0 }"
-						:show-open-button="false"
 						@update:model-value="onWsChange"
 					/>
 				</div>
@@ -68,7 +67,6 @@
 						label="Lot"
 						placeholder="Search Lot..."
 						:filters="{ item: ['is', 'set'] }"
-						:show-open-button="false"
 						show-clear
 						@update:model-value="onLotSelected"
 					/>
@@ -173,7 +171,6 @@
 										v-model="row.operation_name"
 										doctype="SD YRP Sewing Operation"
 										placeholder="Search Operation..."
-										:show-open-button="false"
 										cell-editor
 										@update:model-value="syncOpSam(row)"
 									/>
@@ -279,7 +276,6 @@
 						label="Sewing Unit"
 						placeholder="Search Sewing Unit..."
 						:filters="{ is_company_location: 1 }"
-						:show-open-button="false"
 						@update:model-value="loadCheckerForDateUnit"
 					/>
 				</div>
@@ -347,7 +343,6 @@
 										doctype="YRP Work Station"
 										placeholder="Line..."
 										:filters="{ process_name: 'Stitching', disabled: 0 }"
-										:show-open-button="false"
 										cell-editor
 									/>
 								</td>
@@ -357,7 +352,6 @@
 										doctype="SD YRP Lot"
 										placeholder="Search Lot..."
 										:filters="{ item: ['is', 'set'] }"
-										:show-open-button="false"
 										cell-editor
 										@update:model-value="syncCheckerLot(row)"
 									/>
@@ -957,9 +951,9 @@ onMounted(async () => {
 }
 
 .ie-hourly-matrix .ie-col-operation {
-	width: 165px;
-	min-width: 150px;
-	max-width: 175px;
+	width: 201px;
+	min-width: 186px;
+	max-width: 211px;
 }
 
 .ie-hourly-matrix .ie-col-checker {
@@ -969,15 +963,15 @@ onMounted(async () => {
 }
 
 .ie-hourly-matrix .ie-col-line {
-	width: 135px;
-	min-width: 125px;
-	max-width: 145px;
+	width: 171px;
+	min-width: 161px;
+	max-width: 181px;
 }
 
 .ie-hourly-matrix .ie-col-lot {
-	width: 140px;
-	min-width: 130px;
-	max-width: 150px;
+	width: 176px;
+	min-width: 166px;
+	max-width: 186px;
 }
 
 .ie-hourly-matrix .ie-cell-center {

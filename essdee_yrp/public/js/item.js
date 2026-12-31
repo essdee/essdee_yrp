@@ -17,6 +17,9 @@ frappe.ui.form.on("Item", {
 			return;
 		}
 		const rows = frm.doc.yarn_ratio_details || [];
+		if (!rows.length && frm.doc.is_purchase_item) {
+			return;
+		}
 		const total = rows.reduce((sum, row) => sum + Number(row.ratio || 0), 0);
 		if (!rows.length) {
 			frappe.throw(__("Add at least one Yarn Ratio row for a Cloth Item."));

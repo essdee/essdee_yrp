@@ -3,6 +3,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from essdee_yrp.purchase.item_editor import create_item, get_item_editor, update_item
 from essdee_yrp.sd_yrp_sync import upsert_item
 
 
@@ -67,7 +68,7 @@ class TestItemYarnRatio(IntegrationTestCase):
 		self.yarn_b = _ensure_yarn("_Test Synced Yarn B")
 		self.cloth = "_Test Synced Cloth Recipe"
 
-	def _payload(self, rows):
+	def _payload(self, rows, **overrides):
 		return {
 			"doctype": "Item",
 			"name": self.cloth,
@@ -76,8 +77,26 @@ class TestItemYarnRatio(IntegrationTestCase):
 			"stock_uom": _ensure_uom(),
 			"is_stock_item": 1,
 			"is_cloth_item": 1,
+			"is_purchase_item": 0,
 			"yarn_ratio_details": rows,
+			**overrides,
 		}
+
+	def _editor_values(self, **overrides):
+		return {
+			"name": f"_Test Bought Cloth {frappe.generate_hash(length=8)}",
+			"item_group": _ensure_group(),
+			"stock_uom": _ensure_uom(),
+			"gst_hsn_code": frappe.db.exists("GST HSN Code", "999900"),
+			"attributes": [],
+			"is_cloth_item": 1,
+			"is_purchase_item": 1,
+			**overrides,
+		}
+
+	def _update(self, name, **overrides):
+		editor = get_item_editor(name)
+		return update_item(name, {**editor["values"], **overrides}, editor["modified"])["values"]
 
 	def test_sync_inserts_and_replaces_item_yarn_ratio_rows(self):
 		upsert_item(
@@ -169,3 +188,62 @@ class TestItemYarnRatio(IntegrationTestCase):
 					]
 				)
 			)
+
+	def test_purchased_cloth_saves_without_yarn_ratio(self):
+		name = create_item(self._editor_values())["name"]
+		values = get_item_editor(name)["values"]
+		self.assertEqual((values["is_cloth_item"], values["is_purchase_item"]), (1, 1))
+		self.assertEqual(values["yarn_ratio_details"], [])
+		frappe.get_doc("Item", name).save()
+
+	def test_cloth_that_is_not_purchased_needs_yarn_ratio(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Add at least one Yarn Ratio"):
+			create_item(self._editor_values(is_purchase_item=0))
+		name = create_item(self._editor_values())["name"]
+		with self.assertRaisesRegex(frappe.ValidationError, "Add at least one Yarn Ratio"):
+			self._update(name, is_purchase_item=0)
+
+	def test_purchase_item_is_saved_and_defaults_to_the_stored_value(self):
+		name = create_item(self._editor_values(is_cloth_item=0, is_purchase_item=0))["name"]
+		self.assertEqual(frappe.db.get_value("Item", name, "is_purchase_item"), 0)
+		editor = get_item_editor(name)
+		editor["values"].pop("is_purchase_item")
+		update_item(name, editor["values"], editor["modified"])
+		self.assertEqual(frappe.db.get_value("Item", name, "is_purchase_item"), 0)
+		self.assertEqual(self._update(name, is_purchase_item=1)["is_purchase_item"], 1)
+
+	def test_ticking_purchase_item_keeps_saved_yarn_ratio_rows(self):
+		rows = [{"yarn_item": self.yarn_a, "ratio": 60}, {"yarn_item": self.yarn_b, "ratio": 40}]
+		name = create_item(self._editor_values(is_purchase_item=0, yarn_ratio_details=rows))["name"]
+		values = self._update(name, is_purchase_item=1)
+		self.assertEqual(
+			[(row["yarn_item"], row["ratio"]) for row in values["yarn_ratio_details"]],
+			[(self.yarn_a, 60), (self.yarn_b, 40)],
+		)
+
+	def test_purchased_cloth_checks_the_yarn_rows_it_has(self):
+		name = create_item(self._editor_values())["name"]
+		for rows, message in (
+			([{"yarn_item": self.yarn_a, "ratio": 50}], "exactly 100"),
+			([{"yarn_item": self.yarn_a, "ratio": 100}, {"yarn_item": "", "ratio": None}], "select a Yarn Item"),
+		):
+			with self.assertRaisesRegex(frappe.ValidationError, message):
+				create_item(self._editor_values(yarn_ratio_details=rows))
+			with self.assertRaisesRegex(frappe.ValidationError, message):
+				self._update(name, yarn_ratio_details=rows)
+			with self.assertRaisesRegex(frappe.ValidationError, message):
+				upsert_item(self._payload(rows, is_purchase_item=1))
+
+	def test_sync_needs_no_yarn_ratio_for_purchased_cloth(self):
+		upsert_item(self._payload([], is_purchase_item=1))
+		self.assertEqual(frappe.get_doc("Item", self.cloth).yarn_ratio_details, [])
+		payload = self._payload([])
+		payload.pop("is_purchase_item")
+		upsert_item(payload)
+		with self.assertRaisesRegex(frappe.ValidationError, "Add at least one Yarn Ratio"):
+			upsert_item(self._payload([]))
+
+	def test_desk_shows_yarn_ratio_for_every_cloth(self):
+		fields = frappe.get_file_json(frappe.get_app_path("essdee_yrp", "fixtures", "custom_field.json"))
+		field = next(row for row in fields if row["name"] == "Item-yarn_ratio_details")
+		self.assertEqual(field["depends_on"], "eval:doc.is_cloth_item")

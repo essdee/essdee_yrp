@@ -28,6 +28,8 @@
 .simple-field { display: grid; gap: 4px; }
 .simple-field > span { color: var(--erp-text-muted); font-size: var(--erp-font-size-min); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .simple-field > span.required::after { margin-left: 3px; color: var(--erp-danger); content: "*"; }
+.simple-link-picker { display: flex; align-items: center; gap: 4px; }
+.simple-link-picker > select { flex: 1; min-width: 0; }
 .simple-field input:read-only { background: var(--erp-surface-muted); }
 .simple-number-input { width: 100%; text-align: right; }
 @media (max-width: 640px) {

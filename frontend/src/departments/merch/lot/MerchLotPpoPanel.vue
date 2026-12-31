@@ -76,7 +76,6 @@
 				doctype="YRP Production Order"
 				input-id="merch-lot-ppo"
 				:filters="{ docstatus: 1, ...(item ? { item } : {}) }"
-				:show-open-button="false"
 				:disabled="acting"
 			/>
 			<small>Submitted PPOs for this item only</small>

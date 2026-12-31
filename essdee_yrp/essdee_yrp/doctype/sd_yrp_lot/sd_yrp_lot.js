@@ -1043,7 +1043,7 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 				)}: <strong>${item_yarns.map((row) =>
 					`${frappe.utils.escape_html(row.yarn_item)} ${Number(row.ratio || 0)}%`
 				).join(" + ")}</strong></div>`
-				: `<div class="text-danger small" style="margin-bottom:10px">${__(
+				: c.is_yarn_ratio_optional ? "" : `<div class="text-danger small" style="margin-bottom:10px">${__(
 					"Configure a Yarn Ratio totalling 100% on Cloth Item {0} before building.",
 					[frappe.utils.escape_html(c.cloth_item)]
 				)}</div>`,
@@ -1132,6 +1132,7 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 					fabric_routes: fabric_routes,
 					non_dyed_colour: non_dyed_colour,
 					yarns: recipe,
+					is_yarn_ratio_optional: c.is_yarn_ratio_optional,
 					yarn_item: recipe[0] && recipe[0].yarn_item,
 					cloth_per_kg_yarn: values[`cloth_per_kg_yarn_${i}`],
 					knitting_process: values[`knitting_process_${i}`],
@@ -1146,10 +1147,10 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 			const issues = [];
 			selections.forEach((s) => {
 				const add_issue = (message) => issues.push(`${frappe.utils.escape_html(s.cloth_item)}: ${message}`);
-				const invalid_recipe = !s.yarns.length
+				const invalid_recipe = (!s.yarns.length && !s.is_yarn_ratio_optional)
 					|| s.yarns.some((row) => !row.yarn_item || !(Number(row.ratio) > 0))
 					|| frappe.yrp.attribute_value(new Set(s.yarns.map((row) => row.yarn_item)).size) !== s.yarns.length
-					|| Math.abs(s.yarns.reduce((sum, row) => sum + Number(row.ratio), 0) - 100) > 0.001;
+					|| (s.yarns.length && Math.abs(s.yarns.reduce((sum, row) => sum + Number(row.ratio), 0) - 100) > 0.001);
 				if (invalid_recipe) add_issue(__("Configure unique Yarn Items with positive ratios totaling 100% on the Cloth Item."));
 				const needs_default = s.required_colours.some((colour) =>
 					!s.dyed_yarn_colours.includes(colour));

@@ -16,7 +16,7 @@
 			<tbody>
 				<tr v-for="(uom, index) in uoms" :key="index">
 					<th scope="row">
-						<LinkField v-if="editable" :model-value="uom" doctype="UOM" aria-label="Secondary UOM" :show-open-button="false" :disabled="disabled" :invalid="!uom || uoms.indexOf(uom) !== index" @update:model-value="renameUom(index, $event)" />
+						<LinkField v-if="editable" :model-value="uom" doctype="UOM" aria-label="Secondary UOM" :disabled="disabled" :invalid="!uom || uoms.indexOf(uom) !== index" @update:model-value="renameUom(index, $event)" />
 						<span v-else>{{ uom }}</span>
 					</th>
 					<td v-for="stage in stages" :key="stage" class="secondary-uom-grid__check">

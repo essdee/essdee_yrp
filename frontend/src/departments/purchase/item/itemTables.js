@@ -23,6 +23,7 @@ export function itemTableValues(values = {}) {
 		is_cloth_item: Number(values.is_cloth_item || 0),
 		is_ineligible_for_itc: Number(values.is_ineligible_for_itc || 0),
 		is_stock_item: Number(values.is_stock_item ?? 1),
+		is_purchase_item: Number(values.is_purchase_item ?? 1),
 	}
 }
 
@@ -106,6 +107,7 @@ export function yarnRatioTotal(rows = []) {
 function yarnProblems(values) {
 	if (!Number(values.is_cloth_item)) return []
 	const rows = values.yarn_ratio_details || []
+	if (!rows.length && Number(values.is_purchase_item)) return []
 	if (!rows.length) return [{ field: "yarn_ratio_details", message: "Add at least one Yarn Ratio row for a Cloth Item." }]
 	const problems = rows.flatMap((row, index) => {
 		const invalid = !row.yarn_item || !Number.isFinite(Number(row.ratio)) || Number(row.ratio) <= 0 || rows.some((other, otherIndex) => otherIndex !== index && other.yarn_item === row.yarn_item)

@@ -7,7 +7,7 @@
 
 		<div class="grn-calculate-panel__toolbar">
 			<div class="grn-calculate-panel__received-type">
-				<LinkField v-model="receivedType" label="Received Type *" doctype="YRP Received Type" :show-open-button="false" :disabled="Boolean(acting)" />
+				<LinkField v-model="receivedType" label="Received Type *" doctype="YRP Received Type" :disabled="Boolean(acting)" />
 			</div>
 			<div class="grn-calculate-panel__selection-actions">
 				<Button label="Select all" severity="secondary" outlined size="small" :disabled="Boolean(acting)" @click="setAll(true)" />

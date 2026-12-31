@@ -130,7 +130,7 @@ function linkField(props, push) {
 	}), props)
 }
 
-test("LinkField open icon gates read access, uses document navigation and keeps custom handlers", async () => {
+test("LinkField open icon gates read access, opens a new tab and keeps custom handlers", async () => {
 	await readable(["Item", "User"], () => {
 		const pushed = [], root = linkField({ doctype: "Item", modelValue: "A/B" }, route => pushed.push(route))
 		const anchor = nodes(root, "a")[0]
@@ -139,7 +139,9 @@ test("LinkField open icon gates read access, uses document navigation and keeps 
 		assert.equal(anchor.props.title, "Open A/B")
 		assert.equal(nodes(anchor, "i")[0].props.class, "pi pi-arrow-up-right")
 		anchor.props.onClick(click()); anchor.props.onClick(click({ ctrlKey: true }))
-		assert.deepEqual(pushed, ["/purchase/items/A%2FB"])
+		assert.deepEqual(pushed, [], "the form being filled must stay open")
+		assert.equal(anchor.props.href, "/web/purchase/items/A%2FB")
+		assert.deepEqual([anchor.props.target, anchor.props.rel], ["_blank", "noopener"])
 		assert.equal(nodes(linkField({ doctype: "User", modelValue: "U" }), "a")[0].props.href, "/desk/user/U")
 		for (const props of [{ doctype: "Item", modelValue: "" }, { doctype: "Item", modelValue: "X", showOpenButton: false }]) assert.equal(nodes(linkField(props), "a").length, 0)
 		const called = [], custom = linkField({ doctype: "Item", modelValue: "X", openHandler: (...args) => called.push(args) })

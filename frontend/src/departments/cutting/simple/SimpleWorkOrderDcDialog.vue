@@ -10,7 +10,7 @@
 			<div class="simple-process-fields">
 				<div class="simple-field">
 					<span class="required">From Supplier</span>
-					<LinkField v-model="values.fromLocation" doctype="Supplier" :allow-create="false" :show-open-button="false" placeholder="From Supplier" aria-label="From Supplier" />
+					<LinkField v-model="values.fromLocation" doctype="Supplier" :allow-create="false" placeholder="From Supplier" aria-label="From Supplier" />
 				</div>
 				<label class="simple-field">
 					<span>To Supplier</span>

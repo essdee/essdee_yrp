@@ -156,8 +156,17 @@ a:where(:not(.sales-portal *)) {
 	flex: 0 0 auto;
 }
 
-.app-account-menu .app-account-menu__item--phone {
+.app-account-menu :is(.app-account-menu__item--phone, .app-account-menu__item--narrow) {
 	display: none;
+}
+
+.app-white-theme {
+	white-space: nowrap;
+}
+
+.app-account-menu__switch {
+	margin-left: auto;
+	pointer-events: none;
 }
 
 .app-topbar__context {
@@ -696,6 +705,12 @@ a:where(:not(.sales-portal *)) {
 }
 
 @media (max-width: 900px) {
+	.app-topbar .app-white-theme {
+		display: none;
+	}
+	.app-account-menu .app-account-menu__item--narrow {
+		display: block;
+	}
 	.department-card .p-card-content {
 		padding: var(--erp-space-3);
 	}

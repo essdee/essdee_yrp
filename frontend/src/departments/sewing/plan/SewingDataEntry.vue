@@ -17,7 +17,7 @@
 					<header class="sewing-data-entry__lot-header"><h3 :id="group.headingId">{{ group.lot }}</h3><small>{{ group.plans.length }} {{ group.plans.length === 1 ? 'plan' : 'plans' }}</small></header>
 					<div class="sewing-data-entry__cards">
 						<article v-for="plan in group.plans" :key="plan.name" class="sewing-data-entry__plan-card erp-card" :data-sewing-plan-card="plan.name">
-							<header><div><h4 class="sewing-data-entry__work-order">{{ plan.data.details?.work_order || 'No Work Order' }}</h4><strong class="sewing-data-entry__item">{{ plan.data.details?.item || 'Item unavailable' }}</strong><p class="sewing-data-entry__plan-reference">{{ plan.name }} · {{ plan.data.details?.work_order_status || 'Status unavailable' }}</p></div><span class="erp-status erp-status--success">Ready</span></header>
+							<header><div><h4 class="sewing-data-entry__work-order"><DocumentLink doctype="YRP Work Order" :name="plan.data.details?.work_order" :label="plan.data.details?.work_order || 'No Work Order'" new-tab /></h4><strong class="sewing-data-entry__item"><DocumentLink doctype="Item" :name="plan.data.details?.item" :label="plan.data.details?.item || 'Item unavailable'" new-tab /></strong><p class="sewing-data-entry__plan-reference">{{ plan.name }} · {{ plan.data.details?.work_order_status || 'Status unavailable' }}</p></div><span class="erp-status erp-status--success">Ready</span></header>
 							<div class="sewing-data-entry__stats">
 								<span><small>Colours</small><strong :title="sewingColourNames(plan.data.colours).join(', ')">{{ sewingColourNames(plan.data.colours).join(', ') || '—' }}</strong></span>
 								<span v-if="sewingPartLabel(plan.data.details, plan.data.colours)" class="sewing-data-entry__parts"><small>{{ sewingPartLabel(plan.data.details, plan.data.colours) }}</small><strong>{{ sewingColourParts(plan.data.colours).join(', ') || '—' }}</strong></span>
@@ -37,11 +37,11 @@
 					<Message v-if="loadError || refreshRequired" severity="warn" :closable="false"><span>{{ refreshRequired ? 'Saved values could not be refreshed. Refresh this plan before recording more quantities.' : 'Displayed plan values may be out of date.' }}</span> <Button label="Refresh plan" text :disabled="loading || busy" @click="load()" /></Message>
 				</div>
 				<form v-if="currentPlan" id="sewing-entry-form" class="sewing-data-entry__dialog-body" novalidate @submit.prevent="saveEntry">
-					<div class="sewing-data-entry__context"><strong>{{ filters.plan }}</strong><span>Lot {{ currentPlan.details.lot }}</span><span>{{ currentPlan.details.item }}</span><span>{{ currentPlan.details.work_order }} · {{ currentPlan.details.work_order_status }}</span></div>
+					<div class="sewing-data-entry__context"><strong>{{ filters.plan }}</strong><span>Lot <DocumentLink doctype="SD YRP Lot" :name="currentPlan.details.lot" new-tab /></span><span><DocumentLink doctype="Item" :name="currentPlan.details.item" new-tab /></span><span><DocumentLink doctype="YRP Work Order" :name="currentPlan.details.work_order" new-tab /> · {{ currentPlan.details.work_order_status }}</span></div>
 					<div class="sewing-data-entry__filters">
 						<div class="common-field"><label for="sewing-input">Input Type <b aria-hidden="true">*</b></label><Select input-id="sewing-input" v-model="filters.inputType" :options="response.input_types || []" aria-label="Input Type" placeholder="Select input type" :disabled="loading || busy" :invalid="missing('inputType')" :aria-invalid="missing('inputType') || undefined" aria-required="true" fluid /><small v-if="missing('inputType')" class="field-error">Select an Input Type.</small></div>
-						<LinkField v-model="filters.workStation" doctype="YRP Work Station" label="Work Station *" aria-label="Work Station" placeholder="Select Work Station" :help-text="missing('workStation') ? 'Select a Work Station.' : 'Required for entry.'" required :invalid="missing('workStation')" :disabled="loading || busy" :show-open-button="false" :search-handler="text => search('YRP Work Station', text)" />
-						<LinkField v-model="filters.receivedType" doctype="YRP Received Type" label="Received Type *" aria-label="Received Type" placeholder="Select Received Type" :help-text="missing('receivedType') ? 'Select a Received Type.' : 'Required for entry.'" required :invalid="missing('receivedType')" :disabled="loading || busy" :show-open-button="false" :search-handler="text => search('YRP Received Type', text)" />
+						<LinkField v-model="filters.workStation" doctype="YRP Work Station" label="Work Station *" aria-label="Work Station" placeholder="Select Work Station" :help-text="missing('workStation') ? 'Select a Work Station.' : 'Required for entry.'" required :invalid="missing('workStation')" :disabled="loading || busy" :search-handler="text => search('YRP Work Station', text)" />
+						<LinkField v-model="filters.receivedType" doctype="YRP Received Type" label="Received Type *" aria-label="Received Type" placeholder="Select Received Type" :help-text="missing('receivedType') ? 'Select a Received Type.' : 'Required for entry.'" required :invalid="missing('receivedType')" :disabled="loading || busy" :search-handler="text => search('YRP Received Type', text)" />
 						<DateField v-model="filters.date" label="Date" input-id="sewing-entry-date" required :invalid="missing('date')" :disabled="loading || busy" :error="missing('date') ? 'Choose a Date.' : ''" />
 						<TimeField v-model="filters.time" label="Time" input-id="sewing-entry-time" required :invalid="missing('time')" :disabled="loading || busy" :error="missing('time') ? 'Choose a Time.' : ''" />
 					</div>
@@ -79,6 +79,7 @@ import Skeleton from "primevue/skeleton"
 import { computed, onMounted, onUnmounted, ref, toRefs, watch } from "vue"
 import { searchLink } from "../../../api/frappe.js"
 import { getSewingDataEntry, getSewingSupplierLots } from "../../../api/sewing.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import DateField from "../../../components/common/DateField.vue"
 import TimeField from "../../../components/common/TimeField.vue"
 import LinkField from "../../../components/common/LinkField.vue"

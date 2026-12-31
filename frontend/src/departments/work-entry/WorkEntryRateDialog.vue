@@ -42,7 +42,6 @@
 							:model-value="form.item"
 							doctype="Item"
 							:search-handler="searchItems"
-							:show-open-button="false"
 							:allow-create="false"
 							:disabled="busy"
 							:invalid="Boolean(fieldError.item)"
@@ -113,7 +112,7 @@
 				<template v-else-if="currentMode === 'request'">
 					<div v-if="locked" class="we-field">
 						<label>Item</label>
-						<div class="we-ro-value" :title="form.item">{{ form.item }}</div>
+						<div class="we-ro-value" :title="form.item"><DocumentLink doctype="Item" :name="form.item" new-tab /></div>
 					</div>
 					<div v-else class="we-field">
 						<label for="we-req-item">Item<span class="we-required" aria-hidden="true">*</span></label>
@@ -122,7 +121,6 @@
 							:model-value="form.item"
 							doctype="Item"
 							:search-handler="searchItems"
-							:show-open-button="false"
 							:allow-create="false"
 							:disabled="busy"
 							:invalid="Boolean(fieldError.item)"
@@ -216,7 +214,7 @@
 				<template v-else-if="currentRecord">
 					<div class="we-field">
 						<label>Item</label>
-						<div class="we-ro-value" :title="currentRecord.item">{{ currentRecord.item }}</div>
+						<div class="we-ro-value" :title="currentRecord.item"><DocumentLink doctype="Item" :name="currentRecord.item" new-tab /></div>
 					</div>
 
 					<div class="we-field">
@@ -416,6 +414,7 @@ import Select from "primevue/select"
 import Tag from "primevue/tag"
 import { computed, nextTick, reactive, ref, watch } from "vue"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import { approveRate, expireRate, rejectRate, saveRate, searchLocalLink } from "./workEntryApi.js"
 import {

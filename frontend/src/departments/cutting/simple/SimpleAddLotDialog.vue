@@ -3,14 +3,17 @@
 		<div class="simple-dialog-form">
 			<div class="simple-field">
 				<span class="required">Lot</span>
-				<LinkField v-model="lot" doctype="SD YRP Lot" :search-handler="searchLots" :allow-create="false" :show-open-button="false" placeholder="Search lot or item" empty-message="No lot without a cutting Work Order matches." aria-label="Lot" />
+				<LinkField v-model="lot" doctype="SD YRP Lot" :search-handler="searchLots" :allow-create="false" placeholder="Search lot or item" empty-message="No lot without a cutting Work Order matches." aria-label="Lot" />
 			</div>
 			<label class="simple-field">
 				<span class="required">Cutting Unit</span>
-				<select v-model="supplier" class="erp-native-select" aria-label="Cutting Unit">
-					<option value="" disabled>Select unit</option>
-					<option v-for="unit in units" :key="unit.name" :value="unit.name">{{ unit.supplier_name || unit.name }}</option>
-				</select>
+				<div class="simple-link-picker">
+					<select v-model="supplier" class="erp-native-select" aria-label="Cutting Unit">
+						<option value="" disabled>Select unit</option>
+						<option v-for="unit in units" :key="unit.name" :value="unit.name">{{ unit.supplier_name || unit.name }}</option>
+					</select>
+					<OpenDocumentLink doctype="Supplier" :name="supplier" />
+				</div>
 			</label>
 			<label class="simple-field">
 				<span class="required">Rate</span>
@@ -37,6 +40,7 @@ import { computed, ref, watch } from "vue"
 
 import { createLotWorkOrder, getRecentProcessRate, searchAddableLots } from "../../../api/simpleCutting.js"
 import LinkField from "../../../components/common/LinkField.vue"
+import OpenDocumentLink from "../../../components/common/OpenDocumentLink.vue"
 import { getDefaultFromSupplier } from "../../../utils/supplierPreference.js"
 import { addableLotOptions, canCreateLotWorkOrder, createdLotDetail, ipdWarning, newWorkOrderDefaults } from "./simpleCutting.js"
 

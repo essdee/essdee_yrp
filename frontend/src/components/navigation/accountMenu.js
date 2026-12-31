@@ -52,9 +52,18 @@ export function createAccountConfirmation(actions = { logout: logOut, "logout-al
 	return { pending, busy, error, current, open, cancel, confirm }
 }
 
-/** ⋮ menu items; "Layout Builder" and "Switch to Desk" only for System Managers (Desk always admits them). "Log out" shows only on phones, where the header hides its button. On Sales portal pages, also offers Compact/Comfortable display density. */
-export function getAccountMenuItems({ changePassword, logOut, logOutAllDevices, openLayoutBuilder, density, setDensity }, boot = globalThis.window?.frappe?.boot) {
+/** ⋮ menu items; "Layout Builder" and "Switch to Desk" only for System Managers (Desk always admits them). "White theme" and "Log out" show only on narrow screens, where the header hides them. On Sales portal pages, also offers Compact/Comfortable display density. */
+export function getAccountMenuItems({ changePassword, logOut, logOutAllDevices, openLayoutBuilder, density, setDensity, isWhiteThemeOn, setWhiteTheme }, boot = globalThis.window?.frappe?.boot) {
 	const items = [{ label: "Change Password", icon: "pi pi-key", command: changePassword }]
+	if (setWhiteTheme) {
+		items.push({
+			label: "White theme",
+			icon: "pi pi-palette",
+			class: "app-account-menu__item--narrow",
+			checked: isWhiteThemeOn,
+			command: () => setWhiteTheme(!isWhiteThemeOn),
+		})
+	}
 	if (density && setDensity) {
 		items.push({
 			label: "Compact density",

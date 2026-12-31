@@ -72,7 +72,7 @@
 				<section v-if="isRework" class="work-order-editor__section work-order-editor__entry-card work-order-editor__rework-card">
 					<header><div><span>Source-owned</span><h2>Rework details</h2></div><small>Created from the approved rework flow.</small></header>
 					<div class="work-order-editor__facts">
-						<div><span>Parent Work Order</span><strong><DocumentLink doctype="YRP Work Order" :name="form.parent_wo" :label="form.parent_wo || '—'" /></strong></div>
+						<div><span>Parent Work Order</span><strong><DocumentLink doctype="YRP Work Order" :name="form.parent_wo" :label="form.parent_wo || '—'" new-tab /></strong></div>
 						<div><span>Supplier type</span><strong>{{ form.supplier_type || "—" }}</strong></div>
 						<div><span>Rework type</span><strong>{{ form.rework_type || "—" }}</strong></div>
 					</div>

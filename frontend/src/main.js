@@ -11,12 +11,13 @@ import { guardNumberArrows } from "./components/common/childGrid/entryTable.js"
 import { setPortalCardsLoader, setPortalGuardLoader } from "./departments/sales/portalGuardLoader.js"
 import router, { reloadRouteChunk } from "./router/index.js"
 import { EssdeeAura } from "./styles/essdeeAura.js"
-import { initializeTheme } from "./utils/themePreference.js"
+import { initializeTheme, initializeWhiteTheme } from "./utils/themePreference.js"
 import "./styles/main.css"
 import "./styles/enterprise.css"
 import "./styles/reportTables.css"
 
 initializeTheme()
+initializeWhiteTheme()
 setPortalGuardLoader(() => import("./departments/sales/portalGuard.js"))
 setPortalCardsLoader(() => import("./departments/sales/portalCards.js"))
 document.addEventListener("keydown", guardNumberArrows, true)

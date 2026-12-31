@@ -4,12 +4,12 @@
 		<Message v-if="!editable && problems.length" severity="warn" :closable="false">{{ uniqueProblemMessages(problems).join(' ') }}</Message>
 		<ChildGridTable :rows="values.additional_parameters || []" :columns="columns" :title="field.label || 'YRP Additional Parameters'" parent-doctype="Item" child-doctype="YRP Additional Parameter" :can-add="editable && !disabled" :add="addRow" :remove-row="editable && !disabled ? (index) => values.additional_parameters.splice(index, 1) : null">
 			<template #cell-additional_parameter_key="{ data, index }">
-				<LinkField v-if="editable" :model-value="data.additional_parameter_key" doctype="YRP Additional Parameter Key" :aria-label="columnLabel('additional_parameter_key', 'Additional Parameter Key')" :search-handler="(text) => searchItemEditorLinks('YRP Additional Parameter Key', text)" :show-open-button="false" :disabled="disabled" :invalid="problems.some((problem) => problem.row === index)" @update:model-value="changeKey(data, $event)" />
+				<LinkField v-if="editable" :model-value="data.additional_parameter_key" doctype="YRP Additional Parameter Key" :aria-label="columnLabel('additional_parameter_key', 'Additional Parameter Key')" :search-handler="(text) => searchItemEditorLinks('YRP Additional Parameter Key', text)" :disabled="disabled" :invalid="problems.some((problem) => problem.row === index)" @update:model-value="changeKey(data, $event)" />
 				<span v-else>{{ data.additional_parameter_key }}</span>
 				<small v-for="problem in problems.filter((problem) => problem.row === index)" :key="problem.message" class="item-row-problem">{{ problem.message }}</small>
 			</template>
 			<template #cell-additional_parameter_value="{ data }">
-				<LinkField v-if="editable" v-model="data.additional_parameter_value" doctype="YRP Additional Parameter Value" :aria-label="columnLabel('additional_parameter_value', 'Additional Parameter Value')" :filters="{ key: data.additional_parameter_key }" :search-handler="(text) => searchItemEditorLinks('YRP Additional Parameter Value', text, data.additional_parameter_key)" show-clear :show-open-button="false" :disabled="disabled || !data.additional_parameter_key" />
+				<LinkField v-if="editable" v-model="data.additional_parameter_value" doctype="YRP Additional Parameter Value" :aria-label="columnLabel('additional_parameter_value', 'Additional Parameter Value')" :filters="{ key: data.additional_parameter_key }" :search-handler="(text) => searchItemEditorLinks('YRP Additional Parameter Value', text, data.additional_parameter_key)" show-clear :disabled="disabled || !data.additional_parameter_key" />
 				<span v-else :aria-label="additionalParameterWording(data)">{{ data.additional_parameter_value || '(chosen per PO)' }}</span>
 			</template>
 			<template #empty>No additional parameters.</template>

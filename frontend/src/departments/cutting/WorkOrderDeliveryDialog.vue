@@ -3,9 +3,9 @@
 		<div v-if="loading" class="erp-work-order-dc__loading"><Skeleton v-for="index in 5" :key="index" height="3rem" /></div>
 		<div v-else class="erp-work-order-dc">
 			<div class="erp-work-order-dc__context">
-				<div><span>Work Order</span><strong>{{ editor.work_order || "—" }}</strong></div>
-				<div><span>From / To Location</span><strong>{{ editor.context?.source_supplier || "—" }}</strong></div>
-				<div><span>Warehouse</span><strong>{{ editor.context?.source_warehouse || "—" }}</strong></div>
+				<div><span>Work Order</span><strong><DocumentLink doctype="YRP Work Order" :name="editor.work_order" :label="editor.work_order || '—'" new-tab /></strong></div>
+				<div><span>From / To Location</span><strong><DocumentLink doctype="Supplier" :name="editor.context?.source_supplier" :label="editor.context?.source_supplier || '—'" new-tab /></strong></div>
+				<div><span>Warehouse</span><strong><DocumentLink doctype="Warehouse" :name="editor.context?.source_warehouse" :label="editor.context?.source_warehouse || '—'" new-tab /></strong></div>
 			</div>
 			<WorkOrderDeliveryMatrix title="Deliverables" :groups="editor.item_details || []" :quantities="quantities" @update="setQuantity" />
 			<WorkOrderDeliveryMatrix v-for="block in editor.correction_item_details || []" :key="block.work_order_correction" :title="block.title || block.work_order_correction" :groups="block.item_details || []" :quantities="correctionQuantities" @update="setCorrectionQuantity" />
@@ -26,6 +26,7 @@ import { computed, reactive, ref, watch } from "vue"
 
 import { getDeliveryChallanWorkspace, saveDeliveryChallan } from "../../api/fabricStore.js"
 import { createWorkOrderDeliveryChallan, getWorkOrderDeliveryEditor } from "./cpmApi.js"
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"
 import WorkOrderDeliveryMatrix from "./WorkOrderDeliveryMatrix.vue"

@@ -242,12 +242,12 @@
 										</td>
 										<td>
 											<span class="we-lot-link" :title="item.production_detail ? `${item.lot || ''} · ${item.production_detail}` : (item.lot || '')">
-												{{ item.lot || "—" }}
+												<DocumentLink doctype="SD YRP Lot" :name="item.lot" :label="item.lot || '—'" new-tab @click.stop />
 											</span>
 										</td>
 										<td>
 											<span class="we-item-cell" :title="item.item_name && item.item_name !== item.item ? `${item.item} · ${item.item_name}` : item.item">
-												{{ item.item }}
+												<DocumentLink doctype="Item" :name="item.item" new-tab @click.stop />
 											</span>
 										</td>
 										<td>
@@ -373,7 +373,6 @@
 							doctype="SD YRP Lot"
 							:search-handler="searchLots"
 							:disabled="!cuttingLotChoices.length"
-							:show-open-button="false"
 							:allow-create="false"
 							:show-validation-message="false"
 							:delay="0"
@@ -397,7 +396,6 @@
 							doctype="Item"
 							:search-handler="searchItems"
 							:disabled="Boolean(addRowForm.lot) || !cuttingItemChoices.length"
-							:show-open-button="false"
 							:allow-create="false"
 							:show-validation-message="false"
 							:delay="0"
@@ -467,6 +465,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"

@@ -21,8 +21,8 @@
 						<section class="price-editor__section">
 							<header><div><span>Item</span><h2>Item &amp; supplier</h2></div><small>Choose the Item and its supplier.</small></header>
 							<div class="price-editor__fields">
-								<LinkField :model-value="form.item_name" :label="`${fieldLabel('item_name', 'Item')} *`" doctype="Item" required :filters="itemFilters" :show-open-button="false" :disabled="Boolean(saving) || itemLoading" @update:model-value="changeItem" />
-								<LinkField :model-value="form.supplier" :label="`${fieldLabel('supplier', 'Supplier')} *`" doctype="Supplier" required :filters="{ disabled: 0 }" :show-open-button="false" show-clear :disabled="Boolean(saving)" @update:model-value="changeSupplier" @select="supplierName = $event.label" />
+								<LinkField :model-value="form.item_name" :label="`${fieldLabel('item_name', 'Item')} *`" doctype="Item" required :filters="itemFilters" :disabled="Boolean(saving) || itemLoading" @update:model-value="changeItem" />
+								<LinkField :model-value="form.supplier" :label="`${fieldLabel('supplier', 'Supplier')} *`" doctype="Supplier" required :filters="{ disabled: 0 }" show-clear :disabled="Boolean(saving)" @update:model-value="changeSupplier" @select="supplierName = $event.label" />
 								<label v-if="form.supplier" class="price-field"><span class="erp-field-label">{{ fieldLabel("supplier_name", "Supplier Name") }}</span><InputText :model-value="supplierName" disabled fluid /></label>
 							</div>
 						</section>

@@ -20,9 +20,9 @@
 					</thead>
 					<tbody>
 						<tr v-for="(item, itemIndex) in group.items" :key="itemIndex">
-							<td>{{ item.item }}</td>
+							<td><DocumentLink doctype="Item" :name="item.item" /></td>
 							<td v-for="attribute in group.attributes" :key="attribute">{{ item.attributes?.[attribute] || "--" }}</td>
-							<td>{{ item.received_type || "--" }}</td>
+							<td><DocumentLink doctype="YRP Received Type" :name="item.received_type" :label="item.received_type || '--'" /></td>
 							<td v-if="showUom">{{ item.stock_uom || "--" }}</td>
 							<td v-for="key in valueKeys(group)" :key="key" class="erp-number" :title="sourcesTitle(item, key)">{{ cellQuantity(item, key) ? formatQuantity(cellQuantity(item, key)) : "--" }}</td>
 							<td class="erp-number finishing-table__row-total">{{ formatQuantity(item.total_quantity) }}</td>
@@ -40,6 +40,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import { computed } from "vue"
 
 import { formatQuantity } from "../finishingViews.js"

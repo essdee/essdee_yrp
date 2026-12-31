@@ -5,11 +5,16 @@ import { runInNewContext } from "node:vm"
 
 import {
 	THEME_STORAGE_KEY,
+	WHITE_THEME_STORAGE_KEY,
 	initializeTheme,
+	initializeWhiteTheme,
+	saveWhiteTheme,
 	toggleTheme,
 } from "../src/utils/themePreference.js"
 
-function makeEnvironment() {
+const webPage = readFileSync(new URL("../../essdee_yrp/www/web.html", import.meta.url), "utf8")
+
+function makeEnvironment({ defaultWhiteTheme = "on" } = {}) {
 	const classes = new Set()
 	const root = {
 		classList: {
@@ -19,7 +24,7 @@ function makeEnvironment() {
 				else classes.delete(name)
 			},
 		},
-		dataset: {},
+		dataset: { defaultWhiteTheme },
 	}
 	const meta = {
 		content: null,
@@ -42,8 +47,8 @@ for (const entry of ["../index.html", "../../essdee_yrp/www/web.html"]) {
 			const { root } = makeEnvironment()
 			const localStorage = {
 				getItem(key) {
-					assert.equal(key, THEME_STORAGE_KEY)
-					return saved
+					assert.ok([THEME_STORAGE_KEY, WHITE_THEME_STORAGE_KEY].includes(key))
+					return key === THEME_STORAGE_KEY ? saved : null
 				},
 			}
 			runInNewContext(script[1], { document: { documentElement: root }, localStorage })
@@ -67,9 +72,78 @@ for (const entry of ["../index.html", "../../essdee_yrp/www/web.html"]) {
 			})
 			assert.doesNotThrow(() => runInNewContext(script[1], context))
 			assert.equal(root.classList.contains("erp-dark"), false)
+			assert.equal(root.classList.contains("erp-white"), true)
+		}
+	})
+
+	test(`${entry} applies the White theme choice, or the page default, before first paint`, () => {
+		const html = readFileSync(new URL(entry, import.meta.url), "utf8")
+		const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+		for (const dark of ["dark", "light"]) {
+			for (const [saved, fallback, expected] of [["on", "off", true], ["off", "on", false], [null, "on", true], [null, "off", false], ["invalid", "on", true]]) {
+				const { root } = makeEnvironment({ defaultWhiteTheme: fallback })
+				const localStorage = { getItem: (key) => key === WHITE_THEME_STORAGE_KEY ? saved : dark }
+				runInNewContext(script, { document: { documentElement: root }, localStorage })
+				assert.equal(root.classList.contains("erp-white"), expected)
+				assert.equal(root.classList.contains("erp-dark"), dark === "dark")
+				assert.equal(initializeWhiteTheme({ storage: localStorage, root, meta: makeEnvironment().meta }), expected)
+			}
 		}
 	})
 }
+
+test("users without a choice get the White theme, set once on the served page", () => {
+	assert.match(webPage, /<html lang="en" data-default-white-theme="on">/)
+	assert.match(webPage, /<meta name="theme-color"/)
+	assert.match(readFileSync(new URL("../vite.config.js", import.meta.url), "utf8"), /www\/web\.html/)
+})
+
+test("White theme and light/dark switch and persist separately, and the browser bar follows both", () => {
+	const { root, meta } = makeEnvironment()
+	const saved = new Map([[THEME_STORAGE_KEY, "dark"]])
+	const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }
+	initializeTheme({ storage, root, meta })
+	initializeWhiteTheme({ storage, root, meta })
+	assert.equal(meta.content, "#0d0f11")
+
+	saveWhiteTheme(false, { storage, root, meta })
+	assert.equal(root.classList.contains("erp-white"), false)
+	assert.equal(root.classList.contains("erp-dark"), true)
+	assert.equal(meta.content, "#0d0e0d")
+	assert.deepEqual([...saved], [[THEME_STORAGE_KEY, "dark"], [WHITE_THEME_STORAGE_KEY, "off"]])
+
+	toggleTheme({ storage, root, meta })
+	assert.equal(root.classList.contains("erp-white"), false)
+	assert.equal(meta.content, "#ffffff")
+	saveWhiteTheme(true, { storage, root, meta })
+	assert.deepEqual([...saved], [[THEME_STORAGE_KEY, "light"], [WHITE_THEME_STORAGE_KEY, "on"]])
+})
+
+test("every White token overrides a base token, and dark White covers what light White leaves to dark", () => {
+	const css = readFileSync(new URL("../src/styles/enterprise.css", import.meta.url), "utf8")
+	const tokens = (selector) => {
+		const start = css.indexOf(`\n${selector} {`)
+		return [...css.slice(start, css.indexOf("}", start)).matchAll(/^\t(--erp-[\w-]+):/gm)].map((match) => match[1])
+	}
+	const base = [...css.slice(0, css.indexOf("}")).matchAll(/^\t(--erp-[\w-]+):/gm)].map((match) => match[1])
+	const light = tokens(":root.erp-white"), dark = tokens(":root.erp-white.erp-dark")
+	assert.ok(light.length && dark.length)
+	assert.deepEqual([...light, ...dark].filter((name) => !base.includes(name)), [])
+	const themeOnly = ["--erp-dialog-mask", "--erp-overlay"]
+	assert.deepEqual(light.filter((name) => !dark.includes(name) && !tokens(":root.erp-dark").includes(name)), themeOnly)
+})
+
+test("the White theme switch is in the top bar and, on narrow screens, in the account menu", async () => {
+	const app = readFileSync(new URL("../src/App.vue", import.meta.url), "utf8")
+	assert.match(app, /<span>White theme<\/span>\s*<ToggleSwitch input-id="app-white-theme" :model-value="isWhiteThemeOn"/)
+	const { getAccountMenuItems } = await import("../src/components/navigation/accountMenu.js")
+	const chosen = []
+	const items = getAccountMenuItems({ isWhiteThemeOn: true, setWhiteTheme: (value) => chosen.push(value) }, { user: { roles: [] } })
+	const item = items.find((entry) => entry.label === "White theme")
+	assert.equal(item.checked, true)
+	item.command()
+	assert.deepEqual(chosen, [false])
+})
 
 test("first visit keeps the light theme", () => {
 	const { root, meta } = makeEnvironment()

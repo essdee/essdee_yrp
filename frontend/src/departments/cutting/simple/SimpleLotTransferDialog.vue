@@ -6,7 +6,7 @@
 				<label class="simple-field"><span>From Lot</span><input class="p-inputtext" :value="lot.lot" readonly aria-label="From Lot"></label>
 				<div class="simple-field">
 					<span class="required">To Lot</span>
-					<LinkField v-model="toLot" doctype="SD YRP Lot" :filters="{ name: ['!=', lot.lot] }" :show-open-button="false" aria-label="To Lot" />
+					<LinkField v-model="toLot" doctype="SD YRP Lot" :filters="{ name: ['!=', lot.lot] }" aria-label="To Lot" />
 				</div>
 			</div>
 			<div v-if="!rows.length" class="erp-empty-state"><i class="pi pi-inbox" aria-hidden="true" /><strong>No fabric balance</strong><span>This lot holds no fabric stock to transfer.</span></div>
@@ -26,9 +26,9 @@
 					</thead>
 					<tbody>
 						<tr v-for="(row, index) in rows" :key="index">
-							<td>{{ row.item }}</td>
-							<td>{{ row.warehouse }}</td>
-							<td>{{ row.received_type }}</td>
+							<td><DocumentLink doctype="Item" :name="row.item" new-tab /></td>
+							<td><DocumentLink doctype="Warehouse" :name="row.warehouse" new-tab /></td>
+							<td><DocumentLink doctype="YRP Received Type" :name="row.received_type" new-tab /></td>
 							<td class="erp-number">{{ formatNumber(row.balance, 2) }}</td>
 							<td class="erp-number"><InputNumber v-model="row.qty" :min="0" :max-fraction-digits="3" input-class="simple-number-input" :aria-label="`${row.item} qty`" /></td>
 							<td>{{ row.uom }}</td>
@@ -66,6 +66,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, ref, watch } from "vue"
 
 import { makeLotTransfer } from "../../../api/simpleCutting.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import SecondaryQtyInputs from "../../../components/stock/SecondaryQtyInputs.vue"
 import { hasRequiredSecondaryQuantity, secondaryQtyLabel, setSecondaryEntries } from "../../../engine/stock/secondaryQuantities.js"

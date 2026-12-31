@@ -1498,7 +1498,7 @@ async function savePlanned() {
 
 .tt-table tbody tr:not(.report-total-row):hover > td:not(.tt-pct--pass):not(.tt-pct--fail),
 .tt-planned-table tbody tr:hover > td {
-	background: rgba(15, 118, 110, 0.045);
+	background: var(--erp-surface-hover);
 }
 
 .tt-row--date-start > td {

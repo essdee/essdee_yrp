@@ -3,14 +3,14 @@
 		<div v-if="loading" class="erp-stock-loading"><Skeleton v-for="index in 6" :key="index" height="3rem" /></div>
 		<div v-else class="erp-stock-stack">
 			<div class="erp-stock-context">
-				<div><span>Cutting Plan</span><strong>{{ stock.context?.cutting_plan || cuttingPlan }}</strong></div>
-				<div><span>Lot</span><strong>{{ stock.context?.lot || "—" }}</strong></div>
-				<div><span>Source Warehouse</span><strong>{{ stock.context?.source_warehouse || "—" }}</strong></div>
+				<div><span>Cutting Plan</span><strong><DocumentLink doctype="SD YRP Cutting Plan" :name="stock.context?.cutting_plan || cuttingPlan" new-tab /></strong></div>
+				<div><span>Lot</span><strong><DocumentLink doctype="SD YRP Lot" :name="stock.context?.lot" :label="stock.context?.lot || '—'" new-tab /></strong></div>
+				<div><span>Source Warehouse</span><strong><DocumentLink doctype="Warehouse" :name="stock.context?.source_warehouse" :label="stock.context?.source_warehouse || '—'" new-tab /></strong></div>
 			</div>
 
 			<div v-if="operation === 'stock_entry'" class="erp-operation-fields">
 				<label class="erp-select-field"><span>Purpose *</span><Select v-model="form.purpose" :options="stockPurposes" placeholder="Select purpose" fluid /></label>
-				<LinkField v-if="form.purpose === 'Send to Warehouse'" v-model="form.to_warehouse" label="To Warehouse *" doctype="Warehouse" :show-open-button="false" />
+				<LinkField v-if="form.purpose === 'Send to Warehouse'" v-model="form.to_warehouse" label="To Warehouse *" doctype="Warehouse" />
 			</div>
 			<div v-if="operation === 'stock_update'" class="erp-operation-fields">
 				<label class="erp-select-field"><span>Update Type *</span><Select v-model="form.update_type" :options="stock.update_type_options || ['Add', 'Reduce']" placeholder="Select Add or Reduce" fluid /></label>
@@ -34,6 +34,7 @@ import Select from "primevue/select"
 import Skeleton from "primevue/skeleton"
 import { computed, reactive, ref, watch } from "vue"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"

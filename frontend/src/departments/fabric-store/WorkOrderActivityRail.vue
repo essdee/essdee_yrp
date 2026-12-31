@@ -197,7 +197,7 @@ defineExpose({ reopenExpanded })
 .activity-filter { position: relative; display: flex; align-items: center; padding: 7px 9px; border-bottom: 1px solid var(--erp-border); }
 .activity-filter i { position: absolute; left: 18px; color: var(--erp-text-muted); font-size: 11px; }
 .activity-filter input { width: 100%; min-height: 32px; padding: 0 9px 0 28px; color: var(--erp-text); font: inherit; font-size: var(--erp-font-size-min); background: var(--erp-surface); border: 1px solid var(--erp-border-strong); border-radius: 7px; outline: 0; }
-.activity-filter input:focus { border-color: var(--erp-accent); box-shadow: 0 0 0 2px rgb(10 127 90 / 12%); }
+.activity-filter input:focus { border-color: var(--erp-accent); box-shadow: 0 0 0 2px var(--erp-accent-soft); }
 .activity-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0; scrollbar-gutter: stable; }
 .activity-card { position: relative; display: grid; width: 100%; gap: 5px; margin: 0; padding: 11px 34px 11px 12px; color: inherit; font: inherit; text-align: left; background: var(--erp-surface); border: 0; border-bottom: 1px solid var(--erp-border); border-radius: 0; cursor: pointer; transition: background-color 160ms ease, padding-left 160ms ease; }
 .activity-card:last-of-type { border-bottom: 0; }

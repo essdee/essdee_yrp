@@ -110,12 +110,11 @@ test('D10 ProductionOrderOverview links typed facts only and preserves substitut
 }))
 
 const editors = ['fabric-store/PurchaseOrderEditor','fabric-store/WorkOrderEditor','cutting/plan/CuttingPlanEditor','cutting/order/CuttingOrderEditor','sales/ProductionOrderEditor','accounts/components/PurchaseInvoiceEditorBody','hr/BillTrackingEditorPage','pd/components/ProductFieldsPanel','cutting/bulk/BulkSetupEditor']
-for (const path of editors) test(`Editors ${path} top-level LinkFields allow permission-gated open icons`, () => {
+for (const path of editors) test(`Editors ${path} LinkFields allow permission-gated open icons in fields, rows and dialogs`, () => {
  const ast = parse(source(path)).descriptor.template.ast
- function visit(node, picker = false) {
-  const excluded = picker || ['Dialog','td','StockItemComposer'].includes(node.tag)
-  if (!excluded && ['LinkField','FormField'].includes(node.tag)) assert.ok(!node.loc.source.includes(':show-open-button="false"'), node.loc.source)
-  for (const child of node.children || []) visit(child, excluded)
+ function visit(node) {
+  if (['LinkField','FormField'].includes(node.tag)) assert.ok(!node.loc.source.includes(':show-open-button="false"'), node.loc.source)
+  for (const child of node.children || []) visit(child)
  }
  visit(ast)
 })
@@ -198,7 +197,7 @@ test('D5 GRN supplier display without a raw supplier stays plain', () => readabl
  assert.ok(text(root).includes('Display Only'))
 }))
 
-test('Editors retain hidden open icons in item composer cells, grid cells and dialog pickers', () => {
+test('Editors show open icons in item composer cells, grid cells and dialog pickers', () => {
  for (const [path, tag, needle] of [
   ['fabric-store/PurchaseOrderEditor','StockItemComposer','entry-fields'],
   ['cutting/bulk/BulkSetupEditor','td','v-model="row.lot"'],
@@ -206,7 +205,7 @@ test('Editors retain hidden open icons in item composer cells, grid cells and di
   ['FabricWorkOrder','LinkField','v-model="grnDeliveryChallan"'],
  ]) {
   const snippet = element(path,tag,needle)
-  assert.ok(snippet.includes(':show-open-button="false"'), snippet)
+  assert.ok(!snippet.includes(':show-open-button="false"'), snippet)
  }
 })
 

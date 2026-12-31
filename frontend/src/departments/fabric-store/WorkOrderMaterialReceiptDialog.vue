@@ -18,7 +18,7 @@
 						<thead><tr><th>Item</th><th class="erp-number">Pending</th><th class="erp-number">Quantity</th><th class="erp-number">Rate</th><th aria-label="Delete"></th></tr></thead>
 						<tbody>
 							<tr v-for="row in rows" :key="row.deliverable">
-								<td><strong>{{ row.item_variant }}</strong><small v-if="row.lot || row.received_type">{{ [row.lot, row.received_type].filter(Boolean).join(" · ") }}</small></td>
+								<td><strong><DocumentLink doctype="Item" :name="row.item_variant" new-tab /></strong><small v-if="row.lot || row.received_type">{{ [row.lot, row.received_type].filter(Boolean).join(" · ") }}</small></td>
 								<td class="erp-number">{{ quantity(row.pending_quantity) }} <small>{{ row.uom }}</small></td>
 								<td class="work-order-material-receipt__input"><InputNumber v-model="row.qty" :aria-label="`Quantity for ${row.item_variant}`" :min="0" :max-fraction-digits="3" :disabled="busy" fluid /></td>
 								<td class="work-order-material-receipt__input"><InputNumber v-model="row.rate" :aria-label="`Rate for ${row.item_variant}`" :min="0" :max-fraction-digits="2" :disabled="busy" fluid /></td>

@@ -13,7 +13,7 @@
 					<div v-else class="quality-page__grid">
 						<template v-for="field in editorFields(group)" :key="field.fieldname">
 							<dl v-if="field.read_only" class="quality-page__fact">
-								<dt>{{ field.label }}</dt><dd><DocumentLink v-if="field.fieldtype === 'Link'" :doctype="field.options" :name="form[field.fieldname]" :label="linkLabel(field.fieldname, form)" />
+								<dt>{{ field.label }}</dt><dd><DocumentLink v-if="field.fieldtype === 'Link'" :doctype="field.options" :name="form[field.fieldname]" :label="linkLabel(field.fieldname, form)" new-tab />
 									<template v-else>{{ formatDocumentOverviewValue({ ...field, value: form[field.fieldname] }) }}</template></dd>
 							</dl>
 							<FormField v-else v-model="form[field.fieldname]" :field="field" :form="form" :required="Boolean(field.reqd)" :disabled="busy" />

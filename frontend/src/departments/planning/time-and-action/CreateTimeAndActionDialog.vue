@@ -3,7 +3,7 @@
 		<div class="ta-create">
 			<p class="ta-create__info"><b>{{ againstLabel(against) }}</b> {{ againstId }} · <b>Item</b> {{ item || "" }} · <b>Qty</b> {{ qty || 0 }}</p>
 			<div class="ta-create__fields">
-				<LinkField v-model="master" doctype="SD YRP Action Master" label="Action Master" required :filters="MASTER_FILTERS" :allow-create="false" :show-open-button="false" />
+				<LinkField v-model="master" doctype="SD YRP Action Master" label="Action Master" required :filters="MASTER_FILTERS" :allow-create="false" />
 				<DateField v-model="startDate" label="Start Date *" input-id="ta-create-start-date" />
 			</div>
 			<Message v-if="error" severity="error" :closable="false" role="alert">{{ error }}</Message>
@@ -20,7 +20,7 @@
 								<td class="erp-number">{{ row.lead_time }}</td>
 								<td>{{ formatDisplayDate(row.date, "") }}</td>
 								<td>
-									<LinkField v-if="row.default_work_station" v-model="workStations[row.action]" doctype="YRP Work Station" :filters="{ action: row.action }" :aria-label="`Work Station of ${row.action}`" :allow-create="false" :show-open-button="false" />
+									<LinkField v-if="row.default_work_station" v-model="workStations[row.action]" doctype="YRP Work Station" :filters="{ action: row.action }" :aria-label="`Work Station of ${row.action}`" :allow-create="false" />
 									<span v-else class="ta-create__subtle">—</span>
 								</td>
 								<td>

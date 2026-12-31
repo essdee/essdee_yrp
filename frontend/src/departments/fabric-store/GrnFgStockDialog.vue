@@ -14,11 +14,11 @@
 			</p>
 
 			<div class="fg-stock-dialog__fields">
-				<LinkField v-model="draft.warehouse" label="Warehouse *" doctype="Warehouse" required :show-open-button="false" :disabled="saving" />
+				<LinkField v-model="draft.warehouse" label="Warehouse *" doctype="Warehouse" required :disabled="saving" />
 				<DateField v-model="draft.posting_date" label="Posting Date" required :disabled="saving" />
 				<TimeField v-model="draft.posting_time" label="Posting Time" required :disabled="saving" />
-				<LinkField v-model="draft.supplier" label="Supplier" doctype="Supplier" :show-open-button="false" show-clear :disabled="saving" />
-				<LinkField v-model="draft.lot" label="Lot" doctype="SD YRP Lot" :show-open-button="false" show-clear :disabled="saving" />
+				<LinkField v-model="draft.supplier" label="Supplier" doctype="Supplier" show-clear :disabled="saving" />
+				<LinkField v-model="draft.lot" label="Lot" doctype="SD YRP Lot" show-clear :disabled="saving" />
 				<label class="fg-stock-dialog__input">
 					<span>DC Number</span>
 					<InputText v-model="draft.dc_number" :disabled="saving" fluid />
@@ -58,8 +58,8 @@
 					<tbody>
 						<tr v-for="row in draft.items" :key="row.key">
 							<td><strong>{{ row.label }}</strong></td>
-							<td>{{ row.lot || "—" }}</td>
-							<td>{{ row.received_type || "—" }}</td>
+							<td><DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot || '—'" new-tab /></td>
+							<td><DocumentLink doctype="YRP Received Type" :name="row.received_type" :label="row.received_type || '—'" new-tab /></td>
 							<td>{{ row.uom || "—" }}</td>
 							<td class="erp-number fg-stock-dialog__qty">
 								<InputNumber
@@ -105,6 +105,7 @@ import InputText from "primevue/inputtext"
 import Message from "primevue/message"
 import { computed, reactive } from "vue"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import TimeField from "../../components/common/TimeField.vue"

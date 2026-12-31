@@ -19,7 +19,6 @@
 					v-model="receivedType"
 					label="Received Type *"
 					doctype="YRP Received Type"
-					:show-open-button="false"
 					show-clear
 				/>
 				<div class="erp-table-wrap dc-return-table" role="region" tabindex="0" aria-label="Returnable Delivery Challan quantities">
@@ -27,7 +26,7 @@
 						<thead><tr><th>Item Variant</th><th>UOM</th><th class="erp-number">DC Qty</th><th class="erp-number">Consumed</th><th class="erp-number">Returned</th><th class="erp-number">Returnable</th><th class="erp-number">Return Qty</th></tr></thead>
 						<tbody>
 							<tr v-for="row in rows" :key="row.delivery_challan_item">
-								<td><strong>{{ row.item_variant }}</strong></td>
+								<td><strong><DocumentLink doctype="Item" :name="row.item_variant" new-tab /></strong></td>
 								<td>{{ row.uom || "—" }}</td>
 								<td class="erp-number">{{ formatQty(row.delivered_quantity) }}</td>
 								<td class="erp-number">{{ formatQty(row.consumed_quantity) }}</td>
@@ -66,6 +65,7 @@ import Skeleton from "primevue/skeleton"
 import { computed, ref, watch } from "vue"
 
 import { createDeliveryChallanReturn, getDeliveryChallanReturnEditor } from "../../api/fabricStore.js"
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import { getReturnTotalsByUom } from "../../engine/stock/deliveryChallanTotals.js"

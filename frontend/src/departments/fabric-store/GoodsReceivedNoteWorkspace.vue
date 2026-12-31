@@ -23,7 +23,7 @@
 					<div v-if="presentation !== 'embedded'" class="goods-received-note-header__title"><h1 :id="headingId">Goods Received Note</h1><DocumentNameCopy :name="record.name" :fallback="duplicateLabel || (loading && name ? 'Loading…' : error && name ? name : 'New document')" /></div>
 					<DocumentStatusBadge v-if="hasWorkspace && presentation !== 'embedded'" :docstatus="record.docstatus" :label="record.status || statusLabel(record.docstatus)" />
 					<div v-if="headerFacts.length" class="goods-received-note-header__facts fabric-document-workspace__header-facts" role="region" aria-label="Goods Received Note context" tabindex="0">
-						<div v-for="fact in headerFacts" :key="fact.label"><span>{{ fact.label }}</span><strong :title="String(fact.value)"><DocumentLink :doctype="fact.doctype" :name="fact.name" :label="fact.value" /></strong></div>
+						<div v-for="fact in headerFacts" :key="fact.label"><span>{{ fact.label }}</span><strong :title="String(fact.value)"><DocumentLink :doctype="fact.doctype" :name="fact.name" :label="fact.value" :new-tab="canEdit" /></strong></div>
 					</div>
 				</div>
 			</template>
@@ -132,7 +132,7 @@
 					</header>
 					<div class="goods-received-note-matrix__stack">
 						<article v-for="section in itemSections(block.groups)" :key="section.key" class="goods-received-note-matrix__group">
-							<header><div><strong><DocumentLink doctype="Item" :name="section.name" :label="section.name || 'Unspecified item'" /></strong><small v-if="section.lot && !canEditLots"><DocumentLink doctype="SD YRP Lot" :name="section.lot" :label="section.lot" /></small></div></header>
+							<header><div><strong><DocumentLink doctype="Item" :name="section.name" :label="section.name || 'Unspecified item'" :new-tab="canEdit" /></strong><small v-if="section.lot && !canEditLots"><DocumentLink doctype="SD YRP Lot" :name="section.lot" :label="section.lot" :new-tab="canEdit" /></small></div></header>
 							<div v-synced-horizontal-scroll class="erp-table-wrap erp-pinned-table goods-received-note-matrix__scroll" role="region" :aria-label="`Receipt quantities for ${section.name || 'item'}`">
 								<table v-entry-table class="erp-data-table">
 									<thead><tr>
@@ -165,10 +165,13 @@
 											</td>
 											<td v-if="hasActualDia && block.kind === 'items'" class="erp-number">{{ formatQty(receivableBalance(section.group, row)) }}</td>
 											<td v-if="canEditLots && block.kind === 'items'">
-												<Select v-if="canEditLotForEntry(row, workspace.lot_options, lotFieldname)" v-model="row.dimensions[lotFieldname]" :options="lotChoicesForEntry(row, workspace.lot_options, lotFieldname, lotItems)" option-label="label" option-value="value" option-disabled="disabled" filter :filter-fields="['label', 'description']" placeholder="Choose lot" aria-label="Receipt lot" @update:model-value="markDirty">
-													<template #option="{ option }"><span class="grn-lot-option"><strong>{{ option.label }}</strong><small v-if="option.description">{{ option.description }}</small></span></template>
-												</Select>
-												<span v-else><DocumentLink doctype="SD YRP Lot" :name="row.dimensions?.[lotFieldname]" :label="row.dimensions?.[lotFieldname]" /></span>
+												<div v-if="canEditLotForEntry(row, workspace.lot_options, lotFieldname)" class="grn-lot-picker">
+													<Select v-model="row.dimensions[lotFieldname]" :options="lotChoicesForEntry(row, workspace.lot_options, lotFieldname, lotItems)" option-label="label" option-value="value" option-disabled="disabled" filter :filter-fields="['label', 'description']" placeholder="Choose lot" aria-label="Receipt lot" @update:model-value="markDirty">
+														<template #option="{ option }"><span class="grn-lot-option"><strong>{{ option.label }}</strong><small v-if="option.description">{{ option.description }}</small></span></template>
+													</Select>
+													<OpenDocumentLink doctype="SD YRP Lot" :name="row.dimensions[lotFieldname]" />
+												</div>
+												<span v-else><DocumentLink doctype="SD YRP Lot" :name="row.dimensions?.[lotFieldname]" :label="row.dimensions?.[lotFieldname]" :new-tab="canEdit" /></span>
 												<Button v-if="unusedLots(section.group, row).length" label="Add lot" text size="small" @click="addLot(section.group, row)" />
 											</td>
 										<template v-if="hasPrimaryAttribute(section.group)">
@@ -187,7 +190,7 @@
 										</template>
 											<td class="goods-received-note-matrix__comments"><InputText v-model="row.comments" aria-label="Row comments" :disabled="!canEditMatrix" @update:model-value="markDirty" /><Button v-if="block.kind === 'items' && canAddSplit" label="Add split" size="small" severity="secondary" text @click="openSplit(section.group, row)" /></td><td class="erp-number goods-received-note-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
 											<td class="erp-number goods-received-note-matrix__value">{{ formatMoney(rowValue(row)) }}</td>
-											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" /></td>
+											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" :new-tab="canEdit" /></td>
 										</tr>
 									</tbody>
 									<tfoot>
@@ -279,7 +282,7 @@
 		</FabricDocumentWorkspace>
 
 		<Dialog v-model:visible="splitVisible" modal header="Add receipt split" class="erp-dialog--sm">
-			<LinkField v-model="splitDraft.received_type" label="Received Type" doctype="YRP Received Type" :show-open-button="false" />
+			<LinkField v-model="splitDraft.received_type" label="Received Type" doctype="YRP Received Type" />
 			<label v-if="actualDia.enabled && splitSource?.group.primary_attribute === actualDia.attribute">Planned Dia <Select v-model="splitDraft.sourcePrimary" :options="splitSource.group.primary_attribute_values" fluid /></label>
 			<LinkField v-if="actualDia.enabled" v-model="splitDraft.dia" label="Actual Dia" doctype="Item Attribute Value" :search-handler="(query) => searchDias(actualDia.dia_options || [], query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" show-clear />
 			<p>Enter the new split quantity in the receipt matrix. The original source is retained.</p>
@@ -308,6 +311,7 @@
 
 <script setup>
 import DocumentLink from "../../components/common/DocumentLink.vue"
+import OpenDocumentLink from "../../components/common/OpenDocumentLink.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import InputText from "primevue/inputtext"
@@ -1215,6 +1219,8 @@ function documentDeleted() {
 </script>
 
 <style scoped>
+.grn-lot-picker { display: flex; align-items: center; gap: 4px; }
+.grn-lot-picker > :first-child { flex: 1; min-width: 0; }
 .grn-lot-option { display: flex; flex-direction: column; min-width: 0; }
 .grn-lot-option small { color: var(--p-text-muted-color); font-size: 0.75rem; }
 .grn-dia-error { display: block; color: var(--p-red-600, #dc2626); max-width: 280px; white-space: normal; }

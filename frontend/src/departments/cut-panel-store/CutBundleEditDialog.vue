@@ -17,7 +17,7 @@
 				<div class="cut-bundle-document-grid">
 					<LinkField v-model="form.lot" label="Lot" doctype="SD YRP Lot" required :disabled="Boolean(record) || busy" @update:model-value="sourceChanged" />
 					<LinkField v-model="form.warehouse" label="Warehouse" doctype="Supplier" required :disabled="Boolean(record) || busy" @update:model-value="sourceChanged" />
-					<div class="cut-bundle-context"><span>Item</span><strong>{{ editor.context?.item || form.item || "Derived from Lot" }}</strong></div>
+					<div class="cut-bundle-context"><span>Item</span><strong><DocumentLink doctype="Item" :name="editor.context?.item || form.item" :label="editor.context?.item || form.item || 'Derived from Lot'" new-tab /></strong></div>
 					<DateField v-model="form.posting_date" label="Posting Date" disabled />
 					<TimeField v-model="form.posting_time" label="Posting Time" disabled />
 					<label class="cut-bundle-select"><span>Colour</span><Select v-model="form.selected_colour" :options="choices.colours" :disabled="!canEdit || busy" fluid placeholder="Select colour" @change="colourChanged" /></label>
@@ -75,6 +75,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentActivity from "../../components/documents/DocumentActivity.vue"
 import DocumentPrintButton from "../../components/documents/DocumentPrintButton.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"

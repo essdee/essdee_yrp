@@ -120,7 +120,6 @@
 									label="Item *"
 									placeholder="Search Product Item..."
 									:filters="{ item_group: 'Products', disabled: 0 }"
-									:show-open-button="false"
 									show-clear
 									@update:model-value="onItemChange"
 								/>
@@ -196,7 +195,6 @@
 											v-model="row.operation_name"
 											doctype="SD YRP Sewing Operation"
 											placeholder="Search Operation..."
-											:show-open-button="false"
 											cell-editor
 											@update:model-value="onOperationPick(row)"
 										/>
@@ -207,7 +205,6 @@
 											doctype="SD YRP Sewing Machine Type"
 											placeholder="Search Machine..."
 											:filters="{ active: 1 }"
-											:show-open-button="false"
 											cell-editor
 										/>
 									</td>
@@ -275,7 +272,6 @@
 					label="Default Machine / Manual Type"
 					placeholder="Search Machine Type..."
 					:filters="{ active: 1 }"
-					:show-open-button="false"
 				/>
 				<div class="ie-field">
 					<label>Default Cycle Time (seconds)</label>

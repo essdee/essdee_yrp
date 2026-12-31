@@ -4,7 +4,7 @@
 		<Message v-for="problem in problems" :key="problem.message" severity="error" :closable="false">{{ problem.message }}</Message>
 		<ChildGridTable :rows="values.yarn_ratio_details || []" :columns="columns" :title="field.label || 'Yarn Ratio'" parent-doctype="Item" child-doctype="SD YRP Item Yarn Ratio" :can-add="editable && !disabled" :add="addRow" :remove-row="editable && !disabled ? (index) => values.yarn_ratio_details.splice(index, 1) : null">
 			<template #cell-yarn_item="{ data }">
-				<LinkField v-if="editable" v-model="data.yarn_item" doctype="Item" :filters="yarnFilters" :aria-label="columnLabel('yarn_item', 'Yarn Item')" :show-open-button="false" :disabled="disabled" />
+				<LinkField v-if="editable" v-model="data.yarn_item" doctype="Item" :filters="yarnFilters" :aria-label="columnLabel('yarn_item', 'Yarn Item')" :disabled="disabled" />
 				<span v-else>{{ data.yarn_item }}</span>
 			</template>
 			<template #cell-ratio="{ data }">

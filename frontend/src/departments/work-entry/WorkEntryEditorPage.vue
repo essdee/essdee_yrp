@@ -287,11 +287,11 @@
 										<td>{{ row.operation || "—" }}</td>
 										<td>
 											<span class="we-lot-link" :title="rowLotIpd(row) ? `${row.lot || ''} · ${rowLotIpd(row)}` : (row.lot || '')">
-												{{ row.lot || "—" }}
+												<DocumentLink doctype="SD YRP Lot" :name="row.lot" :label="row.lot || '—'" new-tab @click.stop />
 											</span>
 										</td>
 										<td>
-											<span class="we-item-cell" :title="row.item || ''">{{ row.item || "—" }}</span>
+											<span class="we-item-cell" :title="row.item || ''"><DocumentLink doctype="Item" :name="row.item" :label="row.item || '—'" new-tab @click.stop /></span>
 										</td>
 										<td class="we-r we-num">
 											<strong>{{ formatQty(rowDisplayQty(row)) }}</strong>
@@ -519,6 +519,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import DateField from "../../components/common/DateField.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"

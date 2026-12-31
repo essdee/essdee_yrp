@@ -2,7 +2,7 @@
 	<DepartmentPage title="Sales Item Price" back-to="/sales" back-label="Sales" :show-title="false" flat full-width inline-navigation>
 		<section class="sales-item-price erp-workspace" aria-label="Sales Item Price">
 			<div class="sales-item-price__filters erp-card">
-				<LinkField v-model="item" doctype="Item" label="Item" placeholder="Search item…" :filters="{ has_variants: 1 }" :show-open-button="false" show-clear />
+				<LinkField v-model="item" doctype="Item" label="Item" placeholder="Search item…" :filters="{ has_variants: 1 }" show-clear />
 				<div class="common-field">
 					<label for="sales-item-price-rate-type" class="erp-field-label">Rate Type<span class="erp-required-mark" aria-hidden="true">*</span></label>
 					<Select v-model="rateType" input-id="sales-item-price-rate-type" :options="rateTypes" option-label="label" option-value="value" aria-label="Rate Type" fluid />

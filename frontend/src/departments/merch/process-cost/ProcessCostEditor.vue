@@ -19,7 +19,7 @@
 								<output :aria-labelledby="`process-cost-${field.fieldname}-label`" class="process-cost-editor__value">{{ form[field.fieldname] || '—' }}</output>
 								<small v-if="errors[field.fieldname]" class="process-cost-editor__error" role="alert">{{ errors[field.fieldname] }}</small>
 							</div>
-							<FormField v-else :field="field" :model-value="form[field.fieldname]" :reset-version="fieldResetVersion" :form="form" :required="requiredFields.has(field.fieldname)" :error="errors[field.fieldname] || lookupErrors[field.fieldname] || ''" :invalid="Boolean(errors[field.fieldname] || lookupErrors[field.fieldname])" :disabled="isDisabled(field)" :show-open-button="false" show-clear :search-handler="field.fieldname === 'attribute' ? searchAttributes : null" @update:model-value="change(field.fieldname, $event)" />
+							<FormField v-else :field="field" :model-value="form[field.fieldname]" :reset-version="fieldResetVersion" :form="form" :required="requiredFields.has(field.fieldname)" :error="errors[field.fieldname] || lookupErrors[field.fieldname] || ''" :invalid="Boolean(errors[field.fieldname] || lookupErrors[field.fieldname])" :disabled="isDisabled(field)" show-clear :search-handler="field.fieldname === 'attribute' ? searchAttributes : null" @update:model-value="change(field.fieldname, $event)" />
 						</template>
 					</div>
 					<p class="process-cost-editor__fact">Depends On Attribute: {{ Number(form.depends_on_attribute) ? 'Yes' : 'No' }}</p>

@@ -16,6 +16,7 @@ SCALAR_FIELDS = (
 	"product_category",
 	"is_ineligible_for_itc",
 	"is_stock_item",
+	"is_purchase_item",
 )
 TABLE_COLUMNS = {
 	"uoms": ("uom", "conversion_factor"),
@@ -131,7 +132,8 @@ def parse_item_tables(values, stock_uom, doc=None) -> dict:
 		frappe.throw(message)
 	for field in ("is_cloth_item", "is_ineligible_for_itc"):
 		parsed[field] = cint(final.get(field))
-	parsed["is_stock_item"] = 1 if final.get("is_stock_item") is None else cint(final["is_stock_item"])
+	for field in ("is_stock_item", "is_purchase_item"):
+		parsed[field] = 1 if final.get(field) is None else cint(final[field])
 	parsed["uoms"] = _parse_uoms(final.get("uoms") or [], stock_uom)
 	parsed["additional_parameters"] = _parse_parameters(final.get("additional_parameters") or [])
 	parsed["yarn_ratio_details"] = [

@@ -63,7 +63,7 @@
 				<tbody>
 					<tr v-for="(row, rowIndex) in rows" :key="row.key" role="row" :aria-rowindex="rowIndex + 1 + headerRowCount">
 						<td v-if="isRemovable" class="entry-grid__select" @keydown.stop><input type="checkbox" class="entry-grid__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(row.key)" :disabled="row.removable === false" :aria-label="`Select ${row.label}`" @change="rowSelection.toggle(row.key, $event.target.checked)"></td>
-						<th scope="row" role="rowheader" class="entry-grid__row-header" :class="{ 'entry-grid__index': isIndexHeader }"><div v-if="hasRowFill" class="entry-grid__row-fill" @keydown.stop><span>{{ row.label }}</span><Button v-if="!row.readonly" icon="pi pi-arrow-right" text size="small" :aria-label="`Fill ${row.label} row`" :title="rowFillTitle(row)" @click="applyRowFill(rowIndex)" /></div><DocumentLink v-else-if="row.link_doctype" :doctype="row.link_doctype" :name="row.link_name" :label="row.label" /><template v-else>{{ row.label }}</template></th>
+						<th scope="row" role="rowheader" class="entry-grid__row-header" :class="{ 'entry-grid__index': isIndexHeader }"><div v-if="hasRowFill" class="entry-grid__row-fill" @keydown.stop><span>{{ row.label }}</span><Button v-if="!row.readonly" icon="pi pi-arrow-right" text size="small" :aria-label="`Fill ${row.label} row`" :title="rowFillTitle(row)" @click="applyRowFill(rowIndex)" /></div><DocumentLink v-else-if="row.link_doctype" :doctype="row.link_doctype" :name="row.link_name" :label="row.label" :new-tab="!readonly" /><template v-else>{{ row.label }}</template></th>
 						<td
 							v-for="(column, colIndex) in gridColumns"
 							:key="column.key"
@@ -85,7 +85,7 @@
 								<LinkField v-if="isChoiceColumn(column)" ref="editor" class="entry-grid__link" :model-value="rawValue(rowIndex, colIndex)" :doctype="column.doctype || ''" :filters="column.filters || {}" :search-handler="choiceSearch(column)" :show-open-button="false" :aria-label="cellLabel(row, column)" :invalid="Boolean(cellError(rowIndex, colIndex))" :aria-describedby="cellError(rowIndex, colIndex) ? `${gridId}-error` : undefined" :show-validation-message="false" cell-editor @validation="linkValidation" @select="commitLink($event.name)" @clear="commitLink('')" @finish="onChoiceTab" @cancel="stopEdit" />
 								<input v-else ref="editor" v-model="editText" class="entry-grid__box entry-grid__input" :class="alignClass(column)" :inputmode="column.type === 'number' ? 'decimal' : undefined" :aria-label="cellLabel(row, column)" @keydown="onEditorKeydown" @blur="commitEdit()">
 							</template>
-							<div v-else class="entry-grid__box" :class="boxClasses(rowIndex, colIndex)" :title="cellError(rowIndex, colIndex) || derivedTitle(rowIndex, colIndex)"><DocumentLink v-if="cellTarget(rowIndex, colIndex)" v-bind="cellTarget(rowIndex, colIndex)" :label="cellText(rowIndex, colIndex)" /><template v-else>{{ cellText(rowIndex, colIndex) }}</template></div>
+							<div v-else class="entry-grid__box" :class="boxClasses(rowIndex, colIndex)" :title="cellError(rowIndex, colIndex) || derivedTitle(rowIndex, colIndex)"><DocumentLink v-if="cellTarget(rowIndex, colIndex)" v-bind="cellTarget(rowIndex, colIndex)" :label="cellText(rowIndex, colIndex)" :new-tab="!readonly" /><template v-else>{{ cellText(rowIndex, colIndex) }}</template></div>
 						</td>
 						<td v-if="hasRowTotals" class="entry-grid__total entry-grid__number">{{ formatTotal(rowTotal(modelValue, row, gridColumns)) }}</td>
 						<td v-if="hasTrailingColumn" />

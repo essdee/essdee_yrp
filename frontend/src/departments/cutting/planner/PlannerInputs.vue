@@ -3,8 +3,8 @@
 		<div class="planner-inputs__grid">
 			<div class="planner-inputs__context">
 				<label class="planner-field planner-field--description"><span>Description *</span><Textarea v-model="form.description" input-id="planner-description" aria-label="Description *" rows="1" :disabled="!editable" fluid /></label>
-				<LinkField v-model="form.lot" label="Lot" doctype="SD YRP Lot" :disabled="!editable" :show-open-button="false" show-clear />
-				<LinkField v-model="form.item" label="Item" doctype="Item" :disabled="!editable" :show-open-button="false" show-clear />
+				<LinkField v-model="form.lot" label="Lot" doctype="SD YRP Lot" :disabled="!editable" show-clear />
+				<LinkField v-model="form.item" label="Item" doctype="Item" :disabled="!editable" show-clear />
 			</div>
 			<div class="planner-inputs__constraints">
 				<label class="planner-field"><span>Maximum Plies *</span><InputNumber v-model="form.max_plies" input-id="planner-max-plies" aria-label="Maximum Plies *" :min="1" :use-grouping="false" :disabled="!editable" fluid /></label>

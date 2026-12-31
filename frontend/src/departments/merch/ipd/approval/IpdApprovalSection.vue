@@ -61,8 +61,8 @@
 					<thead><tr><th scope="col">Item</th><th scope="col">Process · stage</th><th scope="col" class="is-number">Qty / piece</th><th scope="col">By colour / size</th></tr></thead>
 					<tbody>
 						<tr v-for="(accessory, index) in accessories" :key="index">
-							<td>{{ accessory.item }}</td>
-							<td>{{ accessory.process }}<div class="ipd-approval__subtle">{{ accessory.stage }}</div></td>
+							<td><DocumentLink doctype="Item" :name="accessory.item" new-tab /></td>
+							<td><DocumentLink doctype="YRP Process" :name="accessory.process" new-tab /><div class="ipd-approval__subtle">{{ accessory.stage }}</div></td>
 							<td class="is-number">{{ perPiece(accessory) }}<div v-if="accessory.wastage_pct" class="ipd-approval__subtle">+{{ accessory.wastage_pct }}% wastage</div></td>
 							<td>
 								<span v-if="!accessory.mapped" class="ipd-approval__subtle">Same for all</span>
@@ -98,6 +98,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { computed } from "vue"
 
 import IpdApprovalAlerts from "./IpdApprovalAlerts.vue"

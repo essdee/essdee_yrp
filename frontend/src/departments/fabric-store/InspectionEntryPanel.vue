@@ -16,8 +16,8 @@
 		<div class="inspection-entry-panel__sources">
 			<article v-for="(source, sourceIndex) in sources" :key="sourceKey(source, sourceIndex)" class="inspection-entry-panel__source">
 				<header>
-					<div><strong>{{ source.item_variant || "Item" }}</strong><span>{{ source.lot || "No lot" }}</span></div>
-					<div><span>Source bin</span><strong>{{ source.warehouse || "—" }}</strong></div>
+					<div><strong><DocumentLink doctype="Item" :name="source.item_variant" :label="source.item_variant || 'Item'" new-tab /></strong><span><DocumentLink doctype="SD YRP Lot" :name="source.lot" :label="source.lot || 'No lot'" new-tab /></span></div>
+					<div><span>Source bin</span><strong><DocumentLink doctype="Warehouse" :name="source.warehouse" :label="source.warehouse || '—'" new-tab /></strong></div>
 					<div><span>Available</span><strong>{{ formatQty(source.grn_qty || source.quantity) }}</strong></div>
 				</header>
 				<div class="inspection-entry-panel__split-list" role="region" :aria-label="`Inspection splits for ${source.item_variant || 'item'}`">
@@ -26,7 +26,7 @@
 						<tbody>
 							<tr v-for="(split, splitIndex) in source.splits" :key="splitIndex">
 								<td class="inspection-entry-panel__select"><input type="checkbox" class="inspection-entry-panel__checkbox" data-row-select tabindex="-1" :checked="splitSelection.isSelected(split)" :disabled="!removableSplits.includes(split)" :aria-label="`Select inspection split ${splitIndex + 1}`" @change="splitSelection.toggle(split, $event.target.checked)" /></td>
-								<td class="inspection-entry-panel__target-type"><LinkField v-model="split.target_received_type" :aria-label="`Target Received Type for split ${splitIndex + 1}`" doctype="YRP Received Type" :show-open-button="false" :disabled="Boolean(acting)" /></td>
+								<td class="inspection-entry-panel__target-type"><LinkField v-model="split.target_received_type" :aria-label="`Target Received Type for split ${splitIndex + 1}`" doctype="YRP Received Type" :disabled="Boolean(acting)" /></td>
 								<td class="inspection-entry-panel__quantity"><InputNumber v-model="split.qty" :aria-label="`Quantity for split ${splitIndex + 1}`" :min="0" :max="Number(source.grn_qty || source.quantity || 0)" :max-fraction-digits="3" fluid :disabled="Boolean(acting)" /></td>
 								<td class="inspection-entry-panel__date"><DateField v-model="split.received_date" :aria-label="`Received Date for split ${splitIndex + 1}`" :disabled="Boolean(acting)" :show-on-focus="false" /></td>
 								<td><InputText v-model="split.comments" :aria-label="`Comments for split ${splitIndex + 1}`" fluid :disabled="Boolean(acting)" /></td>
@@ -66,6 +66,7 @@ import Message from "primevue/message"
 import Textarea from "primevue/textarea"
 import { computed, reactive, ref, watch } from "vue"
 
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import DateField from "../../components/common/DateField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import LinkField from "../../components/common/LinkField.vue"

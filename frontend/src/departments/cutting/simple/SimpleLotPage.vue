@@ -11,7 +11,7 @@
 						<div>
 							<p class="simple-head__eyebrow">Cutting · Lot</p>
 							<h1 id="simple-lot-title">{{ lot.lot }}</h1>
-							<p>{{ lot.item }}<template v-if="lot.production_detail"> · <code>{{ lot.production_detail }}</code></template></p>
+							<p><DocumentLink doctype="Item" :name="lot.item" /><template v-if="lot.production_detail"> · <code><DocumentLink doctype="YRP Item Production Detail" :name="lot.production_detail" /></code></template></p>
 						</div>
 					</div>
 					<div class="simple-head__actions">
@@ -69,6 +69,7 @@ import { computed, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
 import { getSimpleLot } from "../../../api/simpleCutting.js"
+import DocumentLink from "../../../components/common/DocumentLink.vue"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
 import InlinePageNavigation from "../../../components/navigation/InlinePageNavigation.vue"
 import ListPageSkeleton from "../../../components/common/ListPageSkeleton.vue"

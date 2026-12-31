@@ -8,6 +8,7 @@ from essdee_yrp.merch import lot_workspace as merch_lot_workspace
 from essdee_yrp.merch.lot_process_data import LotFlowData
 from essdee_yrp.purchase import lot_documents, lot_editor
 from essdee_yrp.purchase import lot_workspace as purchase_lot_workspace
+from essdee_yrp.web_common import action
 
 PLAN_DOCTYPES = {"ccr": "SD YRP Cutting Plan", "ocr": "SD YRP Finishing Plan"}
 PLAN_FIELDS = {
@@ -39,6 +40,12 @@ def _require_existing(name):
 		frappe.throw(_("Planning edits existing Lots only."), frappe.PermissionError)
 
 
+def get_bom_capability(doc) -> dict:
+	"""Calculate BOM under the Merch Lot's own conditions."""
+	reason = merch_lot_workspace.get_bom_block(doc)
+	return {**action(not reason, _(merch_lot_workspace.COMMAND_LABELS["calculate_bom"]), reason), "visible": True}
+
+
 @frappe.whitelist()
 def get_lot_workspace(name: str):
 	flow = LotFlowData(name)
@@ -50,6 +57,7 @@ def get_lot_workspace(name: str):
 		"order_pieces": flow.order_pieces(),
 		"plan_access": get_plan_access(),
 		"unlink_ppo": lot_ppo.get_unlink_ppo_capability(flow.doc) if can_write else {"visible": False},
+		"calculate_bom": get_bom_capability(flow.doc) if can_write else {"visible": False},
 	}
 
 

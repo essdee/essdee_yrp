@@ -70,7 +70,7 @@
 		<Dialog v-model:visible="grnSourceVisible" modal header="Create Goods Received Note" class="fabric-action-dialog erp-dialog--md" :dismissable-mask="false">
 			<div class="work-order-grn-source">
 				<Message severity="secondary" :closable="false">{{ grnRequiresDeliveryChallan ? "This rework Work Order requires a submitted Delivery Challan." : "Choose the Delivery Challan being received, or continue without one when this receipt is not tied to a dispatch." }}</Message>
-				<LinkField v-model="grnDeliveryChallan" :label="grnRequiresDeliveryChallan ? 'Delivery Challan *' : 'Delivery Challan'" doctype="YRP Delivery Challan" :filters="{ work_order: workspace.record?.name, docstatus: 1 }" :show-open-button="false" show-clear />
+				<LinkField v-model="grnDeliveryChallan" :label="grnRequiresDeliveryChallan ? 'Delivery Challan *' : 'Delivery Challan'" doctype="YRP Delivery Challan" :filters="{ work_order: workspace.record?.name, docstatus: 1 }" show-clear />
 			</div>
 			<template #footer><Button label="Cancel" severity="secondary" text @click="grnSourceVisible = false" /><Button label="Continue to GRN" icon="pi pi-arrow-right" :disabled="grnRequiresDeliveryChallan && !grnDeliveryChallan" @click="openGoodsReceivedNote" /></template>
 		</Dialog>

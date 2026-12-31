@@ -47,7 +47,7 @@
 				<Button v-for="action in removes" :key="action" :label="action" icon="pi pi-undo" size="small" severity="secondary" outlined :disabled="saving" :title="`Keep ${action}`" @click="undoRemove(action)" />
 			</div>
 			<section class="ta-steps__form" aria-label="Add an action">
-				<LinkField v-model="form.action" doctype="SD YRP Action" label="Action" required :show-open-button="false" />
+				<LinkField v-model="form.action" doctype="SD YRP Action" label="Action" required />
 				<div class="ta-steps__field">
 					<label class="erp-field-label" for="ta-steps-lead-time">Lead Time (days)</label>
 					<div class="ta-steps__lead-stepper ta-steps__lead-stepper--form">
@@ -57,7 +57,7 @@
 					</div>
 				</div>
 				<div class="ta-steps__field"><label class="erp-field-label" for="ta-steps-position">Position</label><Select v-model="form.after_action" input-id="ta-steps-position" :options="slots" option-label="label" option-value="value" size="small" fluid aria-label="Position" /></div>
-				<LinkField v-model="form.work_station" doctype="YRP Work Station" label="Work Station" :filters="{ action: form.action || '' }" :disabled="!form.action" :allow-create="false" :show-open-button="false" show-clear />
+				<LinkField v-model="form.work_station" doctype="YRP Work Station" label="Work Station" :filters="{ action: form.action || '' }" :disabled="!form.action" :allow-create="false" show-clear />
 				<MultiSelectField v-model="form.depends_on" :options="dependsOnOptions.map(asOption)" label="Depends On" placeholder="Actions it waits for" />
 				<MultiSelectField v-model="form.required_by" :options="requiredByOptions.map(asOption)" label="Must finish before" placeholder="Optional" />
 				<div class="ta-steps__add"><Button label="Add to list" icon="pi pi-plus" size="small" outlined :disabled="!canAdd" @click="addRow" /></div>

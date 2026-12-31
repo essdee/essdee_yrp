@@ -6,14 +6,14 @@
 				<thead><tr><th>PPO</th><th>Item Name</th><th aria-label="Actions"></th></tr></thead>
 				<tbody>
 					<tr v-for="row in draft" :key="row.production_order">
-						<td><DocumentLink doctype="YRP Production Order" :name="row.production_order" :label="row.production_order" /></td>
+						<td><DocumentLink doctype="YRP Production Order" :name="row.production_order" :label="row.production_order" new-tab /></td>
 						<td>{{ row.item_name || "—" }}</td>
 						<td class="purchase-order-ppo-dialog__actions"><Button v-if="canRemove || !savedNames.has(row.production_order)" icon="pi pi-times" severity="secondary" text rounded size="small" :disabled="busy" :aria-label="`Remove ${row.production_order}`" @click="draft = removeProductionOrderRow(draft, row.production_order)" /></td>
 					</tr>
 					<tr v-if="!draft.length"><td colspan="3" class="purchase-order-ppo-dialog__empty">No PPOs linked</td></tr>
 				</tbody>
 			</table>
-			<LinkField v-model="candidate" :reset-version="candidateVersion" label="Add PPO" doctype="YRP Production Order" placeholder="Search PPO ID or item…" :search-handler="searchProductionOrders" :allow-create="false" :show-open-button="false" :disabled="busy" @select="addRow" />
+			<LinkField v-model="candidate" :reset-version="candidateVersion" label="Add PPO" doctype="YRP Production Order" placeholder="Search PPO ID or item…" :search-handler="searchProductionOrders" :allow-create="false" :disabled="busy" @select="addRow" />
 		</div>
 		<template #footer><Button label="Cancel" severity="secondary" text :disabled="busy" @click="emit('update:visible', false)" /><Button label="Save" icon="pi pi-save" :disabled="!changed" :loading="busy" @click="emit('save', productionOrderNames(draft))" /></template>
 	</Dialog>

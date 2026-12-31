@@ -12,7 +12,7 @@
 						<thead><tr><th>Item</th><th class="erp-number">Current qty</th><th class="erp-number">Recalculated qty</th><th>Result</th></tr></thead>
 						<tbody>
 							<tr v-for="row in rows" :key="`${row.kind}-${row.row_name || ''}-${row.item_variant}`" :class="`work-order-recalculate__row--${row.kind}`">
-								<td><strong>{{ row.item_variant }}</strong></td>
+								<td><strong><DocumentLink doctype="Item" :name="row.item_variant" new-tab /></strong></td>
 								<td class="erp-number">{{ quantity(row.old_qty, row.uom) }}</td>
 								<td class="erp-number">{{ quantity(row.new_qty, row.uom) }}</td>
 								<td><span class="work-order-recalculate__status">{{ LABELS[row.kind] }}</span><small v-if="row.reason">{{ row.reason }}</small></td>
@@ -31,6 +31,7 @@
 </template>
 
 <script setup>
+import DocumentLink from "../../components/common/DocumentLink.vue"
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
 import Message from "primevue/message"

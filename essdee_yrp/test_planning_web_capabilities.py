@@ -182,10 +182,31 @@ class TestPlanningLotWrappers(TestCase):
 			flow.return_value.order_pieces.return_value = {"values": {"S": 5}, "total": 5}
 			self.assertEqual(lot_workspace.get_lot_workspace("LOT-1"), {
 				"name": "LOT-1", "header": [{"fieldname": "season", "value": None}], "order_pieces": {"values": {"S": 5}, "total": 5},
-				"plan_access": ANY, "unlink_ppo": {"visible": False},
+				"plan_access": ANY, "unlink_ppo": {"visible": False}, "calculate_bom": {"visible": False},
 			})
 			source.assert_called_once_with("LOT-1")
 			flow.assert_called_once_with("LOT-1")
+
+	def test_workspace_exposes_calculate_bom_with_the_merch_conditions(self):
+		cases = (
+			(True, "", {"visible": True, "allowed": True, "reason": ""}),
+			(True, "Run Calculate Order Items first.", {"visible": True, "allowed": False, "reason": "Run Calculate Order Items first."}),
+			(False, "", {"visible": False}),
+		)
+		for can_write, block, expected in cases:
+			payload = {"name": "LOT-1", "permissions": {"can_write": can_write}}
+			with (
+				self.subTest(can_write=can_write, block=block),
+				patch.object(lot_workspace.purchase_lot_workspace, "get_lot_workspace", return_value=payload),
+				patch.object(lot_workspace, "LotFlowData"),
+				patch.object(lot_workspace.merch_lot_workspace, "get_record_facts", return_value=[]),
+				patch.object(lot_workspace.merch_lot_workspace, "get_bom_block", return_value=block),
+				patch.object(lot_workspace.lot_ppo, "get_unlink_ppo_capability", return_value={"visible": False}),
+			):
+				capability = lot_workspace.get_lot_workspace("LOT-1")["calculate_bom"]
+				self.assertEqual({key: capability.get(key) for key in expected}, expected)
+				if can_write:
+					self.assertEqual(capability["label"], "Calculate BOM")
 
 	def test_lot_flow_context_returns_status_item_and_cloth_programs(self):
 		doc = MagicMock(status="", item="POLO")
