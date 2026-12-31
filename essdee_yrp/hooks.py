@@ -610,6 +610,7 @@ doc_events = {
 		"before_insert": "essdee_yrp.secondary_uom.item.copy_template_secondary_uoms",
 		"before_validate": "essdee_yrp.product_sales.validate_sales_template",
 		"validate": "essdee_yrp.item_validations.validate",
+		"before_save": "essdee_yrp.product_sales.disable_out_of_range_variants_on_save",
 		"on_update": "essdee_yrp.product_sales.ensure_size_variants",
 	},
 	"Item Group": {"validate": "essdee_yrp.secondary_uom.rule.validate_item_group"},
@@ -872,6 +873,7 @@ extend_doctype_class = {
 	"Item": [
 		"essdee_yrp.overrides.item.EssdeeItemMixin",
 		"essdee_yrp.secondary_uom.item.SecondaryUOMItemMixin",
+		"essdee_yrp.product_sales.EssdeeSalesItemMixin",
 	],
 	"YRP Item Master Template": "essdee_yrp.secondary_uom.item.SecondaryUOMItemMasterTemplateMixin",
 	"YRP Stock Entry": "essdee_yrp.secondary_uom.editor.SecondaryQuantitiesEditorMixin",
