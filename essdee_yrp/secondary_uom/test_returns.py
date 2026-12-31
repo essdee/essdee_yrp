@@ -6,6 +6,11 @@ from frappe.tests.utils import FrappeTestCase
 
 from essdee_yrp.secondary_uom import returns
 from essdee_yrp.secondary_uom.rule import SecondaryUOMs
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 KG_MANAGED = SecondaryUOMs([{"uom": "Kg", "is_mandatory": 1}])
 ROLL_DEFAULT = SecondaryUOMs([{"uom": "Roll", "is_default": 1}])

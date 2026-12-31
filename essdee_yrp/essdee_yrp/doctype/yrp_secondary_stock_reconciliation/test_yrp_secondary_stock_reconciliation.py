@@ -8,6 +8,11 @@ from yrp.stock.dimensions import get_production_group
 from essdee_yrp.secondary_uom.ledger import DOCTYPE as LEDGER
 from essdee_yrp.secondary_uom.test_ledger import _dimension_values
 from essdee_yrp.secondary_uom.test_rule import _ensure_uom, _item
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 
 class TestYRPSecondaryStockReconciliation(FrappeTestCase):

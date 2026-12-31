@@ -25,6 +25,11 @@ from essdee_yrp.secondary_uom.rule import SecondaryQuantitiesRow
 from essdee_yrp.secondary_uom.test_rule import _ensure_uom, _item
 from essdee_yrp.work_order_close import close_work_order
 from essdee_yrp.work_order_reopen import reopen_work_order
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 ROW_DOCTYPES = (
 	"YRP Delivery Challan Item",

@@ -8,6 +8,11 @@ from essdee_yrp.cutting.compacting import add_lot as compacting_add_lot
 from essdee_yrp.cutting.simple import entry as simple_entry
 from essdee_yrp.cutting.simple import lot_transfer, secondary_uom, stock_reduce
 from essdee_yrp.secondary_uom.rule import SecondaryUOMs
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 
 class TestSimpleCuttingSecondaryUom(UnitTestCase):

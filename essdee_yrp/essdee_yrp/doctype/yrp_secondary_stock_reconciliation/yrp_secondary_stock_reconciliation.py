@@ -10,7 +10,7 @@ from essdee_yrp.secondary_uom.ledger import (
 	get_secondary_balance,
 	make_reconciliation_entries,
 )
-from essdee_yrp.secondary_uom.reconciliation import get_secondary_stock
+from essdee_yrp.secondary_uom.reconciliation import get_secondary_stock, validate_secondary_warehouse
 from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms
 
 
@@ -20,6 +20,7 @@ class YRPSecondaryStockReconciliation(Document):
 	def validate(self):
 		if not self.items:
 			frappe.throw(_("Add at least one item, or use Get Items."))
+		validate_secondary_warehouse(self.warehouse)
 		seen = {}
 		for row in self.items:
 			self.validate_row(row, seen)

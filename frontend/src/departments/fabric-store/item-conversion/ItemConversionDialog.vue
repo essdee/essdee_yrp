@@ -167,7 +167,7 @@ async function refreshFromRate(args) {
 
 function problems() {
 	const missing = headerFields.filter((field) => field.reqd && !form[field.fieldname]).map((field) => `Enter the ${field.label}.`)
-	return [...missing, ...sideProblems(fromSide.value, schemas.from, "from"), ...sideProblems(toSide.value, schemas.to, "to")]
+	return [...missing, ...sideProblems(fromSide.value, schemas.from, "from", form.warehouse), ...sideProblems(toSide.value, schemas.to, "to", form.warehouse)]
 }
 
 async function save(submit) {

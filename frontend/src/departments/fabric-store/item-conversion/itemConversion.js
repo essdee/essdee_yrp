@@ -59,7 +59,7 @@ export function withAttribute(schema, side, attribute, value) {
 }
 
 /** Problems that stop one side from saving: one item, its attributes, one size, lot, received type and a quantity. */
-export function sideProblems(side, schema, direction) {
+export function sideProblems(side, schema, direction, warehouse) {
 	const label = SIDE_LABELS[direction]
 	if (!side?.item) return [`Select the ${label} Item.`]
 	const problems = []
@@ -71,13 +71,13 @@ export function sideProblems(side, schema, direction) {
 	if (!side.received_type) problems.push(`Select the ${label} Received Type.`)
 	if (!(Number(side.qty) > 0)) problems.push(`Enter the ${label} Quantity.`)
 	const rule = sideSecondaryRule(schema, side)
-	if (Number(side.qty) > 0 && !hasRequiredSecondaryQuantity(side, rule)) problems.push(`Enter the ${label} Secondary Qty in ${rule.mandatory.join(" or ")}.`)
+	if (Number(side.qty) > 0 && !hasRequiredSecondaryQuantity(side, rule, warehouse ? [warehouse] : undefined)) problems.push(`Enter the ${label} Secondary Qty in ${rule.mandatory.join(" or ")}.`)
 	return problems
 }
 
 /** Arguments for the From valuation rate lookup, or null until the variant and location are known. */
 export function valuationArgs(side, schema, header) {
-	if (!schema || !header?.warehouse || sideProblems({ ...side, qty: 1 }, schema, "from").length) return null
+	if (!schema || !header?.warehouse || sideProblems({ ...side, qty: 1 }, schema, "from", header.warehouse).length) return null
 	const attributes = Object.fromEntries(sideAttributes(schema, side).map((attribute) => [attribute, side.attributes[attribute]]))
 	if (schema.primary_attribute) attributes[schema.primary_attribute] = side.primary_value
 	return {

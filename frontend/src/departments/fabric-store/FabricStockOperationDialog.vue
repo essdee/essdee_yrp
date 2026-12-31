@@ -224,7 +224,7 @@ async function save(submit) {
 			const rule = secondaryRule(row.secondary_uoms, row.secondary_uom)
 			if (props.operation === "stock_entry" && rule.mandatory.length) {
 				for (const cell of cells) {
-					if (Number(cell?.qty || 0) > 0 && !hasRequiredSecondaryQuantity(cell, rule)) {
+					if (Number(cell?.qty || 0) > 0 && !hasRequiredSecondaryQuantity(cell, rule, [form.from_warehouse, form.to_warehouse])) {
 						error.value = `Secondary Qty (${rule.mandatory.join(" / ")}) is required for ${row.name || "item"}.`
 						return
 					}
