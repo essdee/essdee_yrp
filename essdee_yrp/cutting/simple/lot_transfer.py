@@ -60,7 +60,7 @@ def get_transfer_items(lot, to_lot, work_orders, rows):
 			"qty": qty,
 			"uom": source.uom,
 		}
-		if get_managed_secondary_rule(source.item):
+		if get_managed_secondary_rule(source.item, source.warehouse):
 			entered = apply_managed_secondary_to_row(
 				item_row, row.get("secondary_quantities"), source.item
 			)

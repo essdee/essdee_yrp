@@ -70,7 +70,7 @@ def query_positive_lot_stock(warehouse, lots, item=None):
 		row["qty"] = flt(row.qty, QTY_PRECISION)
 		stock_uom = frappe.get_cached_value("Item", row.item, "stock_uom")
 		row["uom"] = stock_uom or row.uom
-		rule = get_managed_secondary_rule(row.item)
+		rule = get_managed_secondary_rule(row.item, warehouse)
 		extra_dims = {
 			field: row.get(field)
 			for field in dim_fields

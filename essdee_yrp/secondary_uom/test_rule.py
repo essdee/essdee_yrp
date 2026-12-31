@@ -14,6 +14,11 @@ from essdee_yrp.secondary_uom.rule import (
 	normalize_secondary_quantities,
 	validate_secondary_uom_rows,
 )
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 
 def _ensure_uom(name):

@@ -9,6 +9,11 @@ from yrp.stock.stock_ledger import NegativeStockError
 
 from essdee_yrp.secondary_uom.ledger import DOCTYPE
 from essdee_yrp.secondary_uom.test_rule import _ensure_uom, _item
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 
 def _dimension_values():

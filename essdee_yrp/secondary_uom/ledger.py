@@ -1,6 +1,7 @@
 """Secondary Stock Ledger: every Stock Ledger Entry's movement counted in the Secondary UOM.
 
-Only the Manage Stock secondary UOMs of the item (for its stage) are recorded, one entry per UOM.
+Only the Manage Stock secondary UOMs of the item (for its stage) are recorded, one entry per UOM,
+and only in the Secondary Stock Warehouses of MRP Settings.
 Each UOM's qty comes from, in order:
 1. the voucher row's Secondary Qty in that UOM, scaled to the share of the row this entry moves;
 2. the outgoing leg of the same internal transfer;
@@ -26,6 +27,7 @@ from essdee_yrp.secondary_uom.rule import (
 	scale_secondary_quantities,
 	set_secondary_quantities,
 )
+from essdee_yrp.secondary_uom.warehouses import has_secondary_warehouse
 
 DOCTYPE = "YRP Secondary Stock Ledger Entry"
 RECONCILIATION = "YRP Stock Reconciliation"
@@ -56,7 +58,7 @@ def make_secondary_entries(sle_name, paired=None, allow_negative=False, keep_sec
 	"""
 	sle = frappe.db.get_value("YRP Stock Ledger Entry", sle_name, "*", as_dict=True)
 	managed = get_variant_secondary_uoms(sle.item).mandatory
-	if not managed:
+	if not managed or not has_secondary_warehouse(sle.warehouse):
 		return []
 	allow_negative = is_negative_allowed(sle.item, allow_negative)
 	paired_by_uom = {entry.secondary_uom: entry for entry in paired or []}

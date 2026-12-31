@@ -5,6 +5,7 @@ from yrp.stock.dimensions import get_dimension_fieldnames, get_production_group
 
 from essdee_yrp.secondary_uom.ledger import get_secondary_balances
 from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms
+from essdee_yrp.secondary_uom.warehouses import has_secondary_warehouse
 
 
 def get_bucket_key(row):
@@ -39,10 +40,20 @@ def get_main_balances(warehouse, lot=None):
 	)
 
 
+def validate_secondary_warehouse(warehouse):
+	if not has_secondary_warehouse(warehouse):
+		frappe.throw(
+			_("Add {0} to Secondary Stock Warehouses in MRP Settings to keep secondary stock there.").format(
+				warehouse
+			)
+		)
+
+
 def get_secondary_stock(warehouse, lot=None):
 	"""Every bucket in the Warehouse whose Item has Manage Stock secondary UOMs, with each UOM's balance."""
 	if not warehouse:
 		frappe.throw(_("Select a Warehouse."))
+	validate_secondary_warehouse(warehouse)
 	balances = get_main_balances(warehouse, lot)
 	secondary = get_secondary_balances({row.item for row in balances}, nowdate())
 	stock = []

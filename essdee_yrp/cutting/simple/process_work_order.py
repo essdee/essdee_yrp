@@ -134,7 +134,7 @@ def get_panel_secondary_info(garment_inputs, lot, warehouse=None, received_type=
 	"""Return `(secondary_uoms_rule, secondary_balances)` for a garment row's panel deliverables."""
 	rule = None
 	for row in garment_inputs or []:
-		rule = get_managed_secondary_rule(row["item_variant"])
+		rule = get_managed_secondary_rule(row["item_variant"], warehouse)
 		if rule:
 			break
 	if not rule or not warehouse:

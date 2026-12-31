@@ -10,13 +10,17 @@ from essdee_yrp.secondary_uom.rule import (
 	normalize_secondary_quantities,
 	set_secondary_quantities,
 )
+from essdee_yrp.secondary_uom.warehouses import has_secondary_warehouse
 
 QTY_PRECISION = 3
 
 
-def get_managed_secondary_rule(item_variant):
-	"""Secondary UOM rule dict ONLY when `item_variant` (for its stage) has Manage Stock UOM(s), else None."""
-	if not item_variant:
+def get_managed_secondary_rule(item_variant, warehouse=None):
+	"""Secondary UOM rule dict ONLY when `item_variant` (for its stage) has Manage Stock UOM(s), else None.
+
+	A given `warehouse` must also be one of the Secondary Stock Warehouses.
+	"""
+	if not item_variant or (warehouse and not has_secondary_warehouse(warehouse)):
 		return None
 	rule = get_variant_secondary_uoms(item_variant)
 	if not rule or not rule.mandatory:
@@ -32,7 +36,7 @@ def get_managed_secondary_rule(item_variant):
 
 def get_bucket_secondary_balances(item_variant, warehouse, *, lot=None, received_type=None, at=None, extra_dimensions=None):
 	"""Live Manage Stock secondary balances `[{uom, qty}]` for a stock bucket, or [] when not managed."""
-	rule = get_managed_secondary_rule(item_variant)
+	rule = get_managed_secondary_rule(item_variant, warehouse)
 	if not rule or not warehouse:
 		return []
 	timestamp = at or now_datetime()

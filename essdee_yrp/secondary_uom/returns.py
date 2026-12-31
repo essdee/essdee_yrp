@@ -12,6 +12,7 @@ from essdee_yrp.secondary_uom.rule import (
 	read_secondary_quantities,
 	set_secondary_quantities,
 )
+from essdee_yrp.secondary_uom.warehouses import has_secondary_warehouse
 
 TOLERANCE = 0.0005
 
@@ -20,8 +21,11 @@ def add_return_secondary_rules(context, delivery_challan):
 	"""Give each returnable row its Item's secondary rule and the Secondary Qty still returnable."""
 	rows = (context or {}).get("items") or []
 	returnable = get_returnable_secondary_by_row(delivery_challan) if rows else {}
+	warehouses = get_challan_warehouses(delivery_challan) if rows else ()
 	for row in rows:
-		row["secondary_uoms"] = get_variant_secondary_uoms(row.get("item_variant")).as_dict()
+		row["secondary_uoms"] = (
+			get_variant_secondary_uoms(row.get("item_variant")).for_warehouses(*warehouses).as_dict()
+		)
 		row["returnable_secondary"] = returnable.get(row.get("delivery_challan_item"), [])
 		row.setdefault("secondary_quantities", [])
 	return context
@@ -29,7 +33,8 @@ def add_return_secondary_rules(context, delivery_challan):
 
 def get_returnable_secondary_by_row(delivery_challan):
 	"""{delivery_challan_item: [{uom, qty}]} per Manage Stock UOM: the supplier's balance, capped at
-	what the row sent in that UOM less what earlier returns brought back."""
+	what the row sent in that UOM less what earlier returns brought back. A supplier that keeps no
+	secondary stock has no balance to cap at."""
 	from yrp.stock.job_worker_variant import get_job_worker_stock_variant
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import _dc_item_dimension_values
 
@@ -46,6 +51,9 @@ def get_returnable_secondary_by_row(delivery_challan):
 		left = {uom: qty - returned.get(dc_item.name, {}).get(uom, 0) for uom, qty in sent.items()}
 		result[dc_item.name] = []
 		for uom in get_variant_secondary_uoms(dc_item.item_variant).mandatory:
+			if not has_secondary_warehouse(doc.to_warehouse):
+				result[dc_item.name].append({"uom": uom, "qty": flt(max(left.get(uom, 0), 0), 3)})
+				continue
 			in_stock = get_secondary_balance(frappe._dict(bucket, secondary_uom=uom), now_datetime())
 			qty = min(in_stock, left[uom]) if uom in left else in_stock
 			result[dc_item.name].append({"uom": uom, "qty": flt(max(qty, 0), 3)})
@@ -87,12 +95,13 @@ def get_return_secondary_quantities(delivery_challan, items):
 	if not variants:
 		return {}
 	returnable = None
+	warehouses = get_challan_warehouses(delivery_challan)
 	quantities = {}
 	for selected in items or []:
 		if flt(selected.get("return_quantity")) <= 0:
 			continue
 		item_variant = variants.get(selected.get("delivery_challan_item"))
-		rule = get_variant_secondary_uoms(item_variant)
+		rule = get_variant_secondary_uoms(item_variant).for_warehouses(*warehouses)
 		given = json.loads(clean_secondary_quantities(selected.get("secondary_quantities") or []))
 		entries = normalize_secondary_quantities(given, rule)
 		if rule.has_mandatory and not any(entry["qty"] > 0 for entry in entries):
@@ -117,6 +126,12 @@ def get_return_secondary_quantities(delivery_challan, items):
 					)
 			quantities[selected.get("delivery_challan_item")] = entries
 	return quantities
+
+
+def get_challan_warehouses(delivery_challan):
+	return (
+		frappe.db.get_value("YRP Delivery Challan", delivery_challan, ["from_warehouse", "to_warehouse"]) or ()
+	)
 
 
 def get_dc_item_variants(delivery_challan):

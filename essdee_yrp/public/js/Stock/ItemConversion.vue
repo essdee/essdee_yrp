@@ -35,7 +35,7 @@
 <script>
 import { computed, defineComponent, h, nextTick, ref } from "vue";
 
-import { secondaryEntries, secondaryRule, stageSecondaryRule } from "../secondary_uom/Stock/secondaryQuantities.mjs";
+import { keepsSecondaryStock, secondaryEntries, secondaryRule, stageSecondaryRule } from "../secondary_uom/Stock/secondaryQuantities.mjs";
 
 const METHOD = "essdee_yrp.essdee_yrp.doctype.sd_yrp_item_conversion.sd_yrp_item_conversion.";
 const ITEM_METHOD = "yrp.yrp.doctype.yrp_item.yrp_item.";
@@ -171,7 +171,7 @@ export default {
 			const rule = secondaryRule(stageSecondaryRule(details, attributes[details.dependent_attribute]));
 			const entries = uoms.map((uom, index) => ({ uom, qty: Number(values[`secondary_${index}`]) || 0 }))
 				.filter((entry) => rule.uoms.includes(entry.uom));
-			if (rule.mandatory.length && Number(values.qty) > 0 && !entries.some((entry) => entry.qty > 0)) {
+			if (rule.mandatory.length && keepsSecondaryStock(rule, [cur_frm.doc.warehouse]) && Number(values.qty) > 0 && !entries.some((entry) => entry.qty > 0)) {
 				frappe.throw(__("Enter Secondary Qty in {0}.", [rule.mandatory.join(__(" or "))]));
 			}
 			return entries;
