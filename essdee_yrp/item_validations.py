@@ -14,7 +14,14 @@ def validate(doc, method=None):
 		return
 	if not cint(doc.get("is_cloth_item")):
 		return
+	if not doc.get("yarn_ratio_details") and is_yarn_ratio_optional(doc):
+		return
 	_validate_yarn_rows(doc.get("yarn_ratio_details") or [], cloth_item=doc.name)
+
+
+def is_yarn_ratio_optional(item):
+	"""A cloth that is also bought needs no yarn recipe."""
+	return bool(cint(item.get("is_cloth_item")) and cint(item.get("is_purchase_item")))
 
 
 def _validate_variant_attribute_lock(doc):
@@ -48,6 +55,13 @@ def validate_sync_payload(data):
 	if "yarn_ratio_details" not in data:
 		return
 	if not cint(data.get("is_cloth_item")) and not data.get("yarn_ratio_details"):
+		return
+	is_purchase_item = data.get("is_purchase_item")
+	if is_purchase_item is None:
+		is_purchase_item = frappe.db.get_value("Item", data.get("name"), "is_purchase_item")
+	if not data.get("yarn_ratio_details") and is_yarn_ratio_optional(
+		{**data, "is_purchase_item": is_purchase_item}
+	):
 		return
 	_validate_yarn_rows(
 		data.get("yarn_ratio_details") or [],

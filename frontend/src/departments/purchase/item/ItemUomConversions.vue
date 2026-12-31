@@ -4,7 +4,7 @@
 		<Message v-for="message in uniqueProblemMessages(problems)" :key="message" severity="error" :closable="false">{{ message }}</Message>
 		<ChildGridTable :rows="rows" :columns="columns" :title="field.label || 'UOM Conversion Details'" parent-doctype="Item" child-doctype="UOM Conversion Detail" :can-add="editable && !disabled && Boolean(values.stock_uom)" :add="addRow" :remove-row="editable && !disabled ? (index) => values.uoms.splice(index, 1) : null" :can-remove-row="(row) => !isDefaultRow(row)">
 			<template #cell-uom="{ data }">
-				<LinkField v-if="editable && !isDefaultRow(data)" v-model="data.uom" doctype="UOM" :aria-label="columnLabel('uom', 'UOM')" :show-open-button="false" :disabled="disabled" :invalid="!data.uom" />
+				<LinkField v-if="editable && !isDefaultRow(data)" v-model="data.uom" doctype="UOM" :aria-label="columnLabel('uom', 'UOM')" :disabled="disabled" :invalid="!data.uom" />
 				<span v-else>{{ data.uom }}<small v-if="isDefaultRow(data)"> · Default</small></span>
 			</template>
 			<template #cell-conversion_factor="{ data }">

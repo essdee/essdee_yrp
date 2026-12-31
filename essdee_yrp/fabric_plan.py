@@ -263,7 +263,7 @@ def get_plan_requirement(ipd, rows):
 		if _attribute_value(row.colour):
 			attrs[get_colour_attribute()] = _attribute_value(row.colour)
 		reference_item_variant = ""
-		if ipd.get("colour_yarn_recipes"):
+		if ipd.get("colour_yarn_recipes") or ipd.get("fabric_routes"):
 			from yrp.yrp.doctype.yrp_item.yrp_item import get_or_create_variant
 
 			reference_item_variant = get_or_create_variant(ipd.item, attrs)

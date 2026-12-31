@@ -2455,6 +2455,126 @@ class TestClothProgram(IntegrationTestCase):
 			],
 		)
 
+	def _build_bought_or_knitted(self, lot_name, is_purchase_item, colour):
+		frappe.db.set_value("Item", self.cloth, "is_purchase_item", is_purchase_item)
+		frappe.clear_document_cache("Item", self.cloth)
+		lot = frappe.get_doc({"doctype": "SD YRP Lot", "lot_name": lot_name}).insert(ignore_permissions=True)
+		selection = {key: value for key, value in self.selection.items() if key not in {"yarn_item", "greige_colour"}}
+		if colour:
+			route = {
+				"finished_dia": _attribute_value(self.dia),
+				"finished_colour": colour,
+				"knitting_output_dia": _attribute_value(self.dia),
+				"knitting_output_colour": self.greige,
+				"use_dyed_yarn": 0,
+			}
+			selection.update(dyed_yarn_colours=[], fabric_routes=[route])
+		demand = {(self.cloth, _attribute_value(self.dia), colour): 50.0}
+		with (
+			patch.object(cloth_program, "compute_cloth_demand", return_value=demand),
+			patch.object(
+				cloth_program,
+				"_cloth_program_defaults",
+				return_value={"knitting_output_colour": self.greige},
+			),
+		):
+			built = build_cloth_programs(lot.name, [selection])
+		return lot.reload(), frappe.get_doc("YRP Item Production Detail", built["programs"][0]["cpd"])
+
+	def test_build_needs_no_yarn_ratio_for_purchased_cloth(self):
+		lot, cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth", 1, self.red)
+		self.assertEqual(cpd.yarn_ratio_details, [])
+		self.assertEqual(cpd.colour_yarn_recipes, [])
+		self.assertEqual([step["process_name"] for step in get_fabric_steps(cpd)], [self.d_proc])
+		self.assertEqual([(row.cloth_item, row.weight) for row in lot.lot_fabric_requirements], [(self.cloth, 50)])
+		self.assertEqual(lot.lot_fabric_details[0].plan_status, "Built")
+
+	def _work_order(self, lot, process):
+		from essdee_yrp.api.test_work_order import _ensure_address
+
+		address = _ensure_address()
+		return frappe.get_doc(
+			{
+				"doctype": "YRP Work Order",
+				"wo_date": frappe.utils.nowdate(),
+				"process_name": process,
+				"item": self.cloth,
+				"lot": lot.name,
+				"planned_start_date": frappe.utils.nowdate(),
+				"planned_end_date": frappe.utils.nowdate(),
+				"supplier_address": address,
+				"delivery_address": address,
+			}
+		).insert(ignore_permissions=True)
+
+	def test_dyeing_work_order_calculates_for_purchased_cloth_without_yarn_ratio(self):
+		from essdee_yrp.api.work_order import calculate_fabric_deliverables, get_fabric_deliverable_context
+
+		lot, _cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth WO", 1, self.red)
+		dyeing = self._work_order(lot, self.d_proc)
+		self.addCleanup(frappe.db.delete, "YRP Work Order", {"name": dyeing.name})
+		row = get_fabric_deliverable_context(dyeing.name)["rows"][0]
+		calculate_fabric_deliverables(
+			dyeing.name,
+			[{"fabric_row": row["fabric_row"], "entries": [{"key": row["qty_rows"][0]["key"], "qty": 50}]}],
+		)
+		dyeing.reload()
+		self.assertEqual([(line.qty, line.uom) for line in dyeing.deliverables], [(50, "Kg")])
+		self.assertEqual(frappe.db.get_value("Item", dyeing.deliverables[0].item_variant, "variant_of"), self.cloth)
+
+	def test_purchased_cloth_with_yarn_ratio_keeps_the_knitting_step(self):
+		item = frappe.get_doc("Item", self.cloth)
+		item.is_purchase_item = 1
+		item.append("yarn_ratio_details", {"yarn_item": self.yarn, "ratio": 100})
+		item.save(ignore_permissions=True)
+		_lot, cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth Recipe", 1, self.red)
+		self.assertEqual([(row.yarn_item, row.ratio) for row in cpd.yarn_ratio_details], [(self.yarn, 100)])
+		self.assertEqual([step["process_name"] for step in get_fabric_steps(cpd)], [self.k_proc, self.d_proc])
+
+	def test_material_request_has_no_yarn_for_purchased_cloth_without_yarn_ratio(self):
+		from essdee_yrp.yarn_requirement import get_lot_yarn_requirement
+
+		lot, _cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth Yarn", 1, self.red)
+		rows = [frappe._dict(cloth_item=self.cloth, dia=self.dia, colour=self.red, weight=50)]
+		self.assertEqual(get_lot_yarn_requirement(lot, rows), [])
+
+	def test_purchased_cloth_without_yarn_ratio_rebuilds_with_custom_steps(self):
+		lot, cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth Wash", 1, self.red)
+		wash = _ensure_process("_Test Wash CPD")
+		cpd.append(
+			"fabric_processes",
+			{
+				"sequence": 40,
+				"fabric_process": wash,
+				"input_item": self.cloth,
+				"output_item": self.cloth,
+				"quantity_ratio": 1,
+			},
+		)
+		_save_generated_cpd(cpd)
+		selection = {
+			"production_detail": cpd.name,
+			"dyeing_process": self.d_proc,
+			"cloth_per_kg_yarn": 3.0,
+			"fabric_routes": [row.as_dict() for row in cpd.fabric_routes],
+		}
+		rebuilt = _find_or_create_cpd(self.cloth, selection, self.tuples, rebuilding_lot=lot.name)
+		rebuilt = frappe.get_doc("YRP Item Production Detail", rebuilt)
+		self.assertEqual([row.fabric_process for row in rebuilt.fabric_processes], [self.d_proc, wash])
+
+	def test_build_still_needs_yarn_ratio_when_cloth_is_not_purchased(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "has no Yarn Ratio"):
+			self._build_bought_or_knitted("_Test CPD Lot Knitted Cloth", 0, self.red)
+
+	def test_same_purchased_cloth_program_is_shared_between_lots(self):
+		_lot, first = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth One", 1, self.red)
+		_lot, second = self._build_bought_or_knitted("_Test CPD Lot Bought Cloth Two", 1, self.red)
+		self.assertEqual(second.name, first.name)
+
+	def test_colourless_build_needs_no_yarn_ratio_for_purchased_cloth(self):
+		_lot, cpd = self._build_bought_or_knitted("_Test CPD Lot Bought Greige", 1, None)
+		self.assertEqual(cpd.yarn_ratio_details, [])
+
 	def test_build_cloth_programs_applies_manual_excess_once(self):
 		lot = frappe.get_doc(
 			{
@@ -2947,6 +3067,15 @@ class TestClothProgram(IntegrationTestCase):
 			],
 		)
 		self.assertEqual(ctx["cloths"][0]["profile"]["knitting_process"], self.k_proc)
+		for is_purchase_item in (1, 0):
+			frappe.db.set_value("Item", self.cloth, "is_purchase_item", is_purchase_item)
+			frappe.clear_document_cache("Item", self.cloth)
+			with (
+				patch.object(frappe, "get_cached_doc", side_effect=fake_cached),
+				patch.object(cp, "compute_cloth_demand", return_value=demand),
+			):
+				cloth = cp.get_cloth_program_context(lot.name)["cloths"][0]
+			self.assertEqual(cloth["is_yarn_ratio_optional"], bool(is_purchase_item))
 
 	def test_context_returns_complete_multi_yarn_recipe(self):
 		from essdee_yrp.api import cloth_program as cp

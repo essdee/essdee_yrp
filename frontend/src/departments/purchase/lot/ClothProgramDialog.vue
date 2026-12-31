@@ -36,7 +36,7 @@
           </div>
         </div>
 
-        <section class="cp-yarn-recipe">
+        <section v-if="e.itemYarns.length || !e.isYarnRatioOptional" class="cp-yarn-recipe">
           <strong>Item Yarn Recipe:</strong>
           <div class="cp-item-yarns">
             <span v-for="row in e.itemYarns" :key="row.yarn_item">
@@ -225,6 +225,7 @@ function normaliseColourSelection(cloth, defaults = {}) {
     .sort((a, b) => diaSortValue(a.dia) - diaSortValue(b.dia))
   return {
     itemYarns,
+    isYarnRatioOptional: Boolean(cloth.is_yarn_ratio_optional),
     requiredColours,
     requiredRoutes,
     dyedYarnColours,
@@ -279,6 +280,7 @@ function validateYarnRows(rows) {
 }
 
 function recipeError(e) {
+  if (e.isYarnRatioOptional && !e.itemYarns.length) return ""
   return validateYarnRows(e.itemYarns)
 }
 

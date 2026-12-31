@@ -52,6 +52,7 @@ from essdee_yrp.fabric_program import (
 	resolve_program_additions,
 )
 from essdee_yrp.fabric_requirement import compute_cloth_demand, get_fabric_type
+from essdee_yrp.item_validations import is_yarn_ratio_optional
 
 # Build Cloth Programs asks two colour-level questions: whether the input is
 # dyed yarn and whether Knitting outputs the Finished Colour. The physical
@@ -770,7 +771,7 @@ def _profile_matches_exactly(cpd, selection, tuples=None):
 			key=lambda r: (cint(r.sequence), cint(r.idx)),
 		)
 	]
-	if requested_yarns and expected_processes:
+	if expected_processes and (requested_yarns or not selection.get("knitting_process")):
 		if actual_processes != expected_processes:
 			return False
 	elif actual_processes:
@@ -1402,11 +1403,12 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 		# callers may still submit a recipe only while an old cloth Item has not
 		# yet been configured; current Desk and /web callers submit none.
 		item_yarns = _item_yarns_for_cloth(cloth)
+		is_ratio_optional = is_yarn_ratio_optional(frappe.get_cached_doc("Item", cloth))
 		required_colours = list(dict.fromkeys(colour for (_dia, colour) in tuples if colour))
 		if required_colours:
 			uses_colour_level_contract = "dyed_yarn_colours" in selection
 			if uses_colour_level_contract:
-				if not item_yarns:
+				if not item_yarns and not is_ratio_optional:
 					frappe.throw(
 						_(
 							"Cloth Item {0} has no Yarn Ratio. Configure its Yarn "
@@ -1416,7 +1418,9 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 				dyed_colours = _normalize_dyed_yarn_colours(selection, required_colours)
 				selection.pop("same_finished_colours", None)
 				selection["fabric_routes"] = _derive_fabric_routes(selection, list(tuples), dyed_colours)
-				colour_recipes = _derive_colour_yarn_recipes(item_yarns, required_colours, dyed_colours)
+				colour_recipes = (
+					_derive_colour_yarn_recipes(item_yarns, required_colours, dyed_colours) if item_yarns else []
+				)
 				selection["dyed_yarn_colours"] = dyed_colours
 			else:
 				recipe_selection = selection
@@ -1427,7 +1431,14 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 						"yarns": item_yarns,
 						"yarn_item": None,
 					}
-				colour_recipes = _normalize_colour_yarn_recipes(recipe_selection, required_colours)
+				has_recipe = any(
+					recipe_selection.get(field) for field in ("colour_yarn_recipes", "yarns", "yarn_item")
+				)
+				colour_recipes = (
+					_normalize_colour_yarn_recipes(recipe_selection, required_colours)
+					if has_recipe or not is_ratio_optional
+					else []
+				)
 				selection["fabric_routes"] = _normalize_fabric_routes(selection, list(tuples))
 			if item_yarns:
 				expected = sorted((row["yarn_item"], flt(row["ratio"], 3)) for row in item_yarns)
@@ -1466,13 +1477,15 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 				for row in colour_recipes
 				if _attribute_value(row["colour"]) == first_colour
 			]
-			selection["yarn_item"] = selection["yarns"][0]["yarn_item"]
 		else:
 			selection["colour_yarn_recipes"] = []
 			selection["knitting_output_colours"] = []
 			selection["fabric_routes"] = []
-			selection["yarns"] = item_yarns or _normalize_yarns(selection)
-			selection["yarn_item"] = selection["yarns"][0]["yarn_item"]
+			selection["yarns"] = item_yarns or _normalize_yarns(selection, required=not is_ratio_optional)
+		selection["yarn_item"] = selection["yarns"][0]["yarn_item"] if selection["yarns"] else None
+		if not selection["yarns"]:
+			# Bought cloth without a recipe: its chain starts after Knitting.
+			selection["knitting_process"] = None
 		selection["production_detail"] = current_cpd.get(cloth)
 		route_map = _fabric_route_map(selection)
 		needs_dyeing = any(
@@ -1921,6 +1934,7 @@ def get_cloth_program_context(lot):
 		c["required_colours"] = demanded_colours.get(c["cloth_item"], [])
 		c["required_routes"] = demanded_routes.get(c["cloth_item"], [])
 		c["item_yarns"] = _item_yarns_for_cloth(c["cloth_item"])
+		c["is_yarn_ratio_optional"] = is_yarn_ratio_optional(frappe.get_cached_doc("Item", c["cloth_item"]))
 		c["default_yarns"] = _default_yarns_for_cloth(c["cloth_item"], cpd_name)
 		c["default_yarn"] = c["default_yarns"][0]["yarn_item"] if c["default_yarns"] else ""
 		cpd = frappe.get_cached_doc("YRP Item Production Detail", cpd_name) if cpd_name else None

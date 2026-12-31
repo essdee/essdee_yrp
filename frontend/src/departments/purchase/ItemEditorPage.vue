@@ -26,10 +26,10 @@
 						<div class="purchase-form-section__content">
 							<div class="purchase-form-grid">
 								<label class="purchase-field"><span class="erp-field-label">{{ fieldLabel("name", "Item Name") }} <b>*</b></span><InputText v-model="form.name" fluid :disabled="formDisabled" /></label>
-								<LinkField v-model="form.brand" :label="fieldLabel('brand', 'Brand')" doctype="Brand" show-clear :show-open-button="false" :disabled="formDisabled" />
+								<LinkField v-model="form.brand" :label="fieldLabel('brand', 'Brand')" doctype="Brand" show-clear :disabled="formDisabled" />
 								<label class="purchase-field"><span class="erp-field-label">{{ fieldLabel("item_group", "Item Group") }} <b>*</b></span><Select v-model="form.item_group" :options="editor.options?.item_groups || []" option-label="label" option-value="value" filter show-clear fluid :disabled="formDisabled" /></label>
 								<label class="purchase-field"><span class="erp-field-label">{{ fieldLabel("stock_uom", "Default Unit of Measure") }} <b>*</b></span><Select v-model="form.stock_uom" :options="editor.options?.uoms || []" option-label="label" option-value="value" filter show-clear fluid :disabled="formDisabled || Boolean(editor.fields?.stock_uom?.read_only)" /></label>
-								<LinkField v-model="form.gst_hsn_code" :label="fieldLabel('gst_hsn_code', 'HSN/SAC')" doctype="GST HSN Code" show-clear :show-open-button="false" :disabled="formDisabled" />
+								<LinkField v-model="form.gst_hsn_code" :label="fieldLabel('gst_hsn_code', 'HSN/SAC')" doctype="GST HSN Code" show-clear :disabled="formDisabled" />
 								<p class="purchase-code-hint">Saved as: <code>{{ savedAs || "—" }}</code><NameExistsHint doctype="Item" :name="existingItem" /></p>
 						</div>
 						</div>
@@ -46,7 +46,7 @@
 							<div v-if="form.attributes.length" class="attribute-rows">
 								<article v-for="(row, index) in form.attributes" :key="row.key" class="attribute-row" :class="{ 'attribute-row--selectable': canEditAttributes }">
 									<input v-if="canEditAttributes" type="checkbox" class="attribute-checkbox" data-row-select tabindex="-1" :checked="attributeSelection.isSelected(row.key)" :disabled="!attributeKeys.includes(row.key)" :aria-label="`Select attribute ${index + 1}`" @change="attributeSelection.toggle(row.key, $event.target.checked)">
-									<LinkField :ref="(field) => { attributeFields[row.key] = field }" :model-value="row.attribute" label="Attribute *" doctype="Item Attribute" :filters="otherAttributeFilter(row)" :show-open-button="false" required :disabled="formDisabled || attributesLocked" @update:model-value="changeAttribute(row, $event)" />
+									<LinkField :ref="(field) => { attributeFields[row.key] = field }" :model-value="row.attribute" label="Attribute *" doctype="Item Attribute" :filters="otherAttributeFilter(row)" required :disabled="formDisabled || attributesLocked" @update:model-value="changeAttribute(row, $event)" />
 								</article>
 							</div>
 							<footer v-if="attributeSelection.selected.value.length" class="attribute-selection">

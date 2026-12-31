@@ -5,7 +5,7 @@
 		<ItemSecondaryUomGrid v-if="isStaged" ref="stageGrid" :values="values" :stages="stages" :editable="editable" :disabled="disabled" />
 		<ChildGridTable v-else-if="rows.length || editable" :rows="rows" :columns="columns" :title="field.label || 'Secondary Units of Measure'" parent-doctype="Item" child-doctype="YRP Item Secondary UOM" :can-add="editable && !disabled" :add="addRow" :remove-row="editable && !disabled ? (index) => values.secondary_uoms.splice(index, 1) : null">
 			<template #cell-uom="{ data }">
-				<LinkField v-if="editable" v-model="data.uom" doctype="UOM" :aria-label="columnLabel('uom', 'UOM')" :show-open-button="false" :disabled="disabled" :invalid="!data.uom" />
+				<LinkField v-if="editable" v-model="data.uom" doctype="UOM" :aria-label="columnLabel('uom', 'UOM')" :disabled="disabled" :invalid="!data.uom" />
 				<span v-else>{{ data.uom }}</span>
 			</template>
 			<template #cell-is_default="{ data }">

@@ -61,10 +61,10 @@ export function clothErrors(selection) {
 	const errors = {}
 	const recipe = selection.item_yarns || []
 	if (
-		!recipe.length ||
+		(!recipe.length && !selection.is_yarn_ratio_optional) ||
 		recipe.some((row) => !row.yarn_item || !(Number(row.ratio) > 0)) ||
 		new Set(recipe.map((row) => row.yarn_item)).size !== recipe.length ||
-		Math.abs(recipe.reduce((sum, row) => sum + Number(row.ratio), 0) - 100) > 0.001
+		(recipe.length && Math.abs(recipe.reduce((sum, row) => sum + Number(row.ratio), 0) - 100) > 0.001)
 	) {
 		errors.item_yarns =
 			"Configure unique Yarn Items with positive ratios totalling 100% on the Cloth Item."
