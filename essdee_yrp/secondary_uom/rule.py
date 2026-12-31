@@ -7,6 +7,12 @@ from yrp.yrp.doctype.yrp_item_dependent_attribute_mapping.yrp_item_dependent_att
 	get_dependent_attribute_details,
 )
 
+from essdee_yrp.secondary_uom.warehouses import (
+	get_secondary_warehouses,
+	has_secondary_warehouse,
+	is_secondary_stock_row,
+)
+
 SECONDARY_UOM_TABLE = "secondary_uoms"
 QUANTITIES_FIELD = "secondary_quantities"
 ENFORCED_ROW_DOCTYPES = {
@@ -39,13 +45,25 @@ class SecondaryUOMs:
 		"""The UOM shown in the legacy single secondary_uom field."""
 		return self.mandatory[0] if self.mandatory else self.default
 
+	def for_warehouses(self, *warehouses):
+		"""This rule, with every UOM optional when none of the warehouses keeps secondary stock."""
+		if not self.mandatory or has_secondary_warehouse(*warehouses):
+			return self
+		rule = SecondaryUOMs([])
+		rule.default = self.primary
+		rule.uoms = self.uoms
+		return rule
+
 	def as_dict(self):
-		return {
+		rule = {
 			"uoms": self.uoms,
 			"mandatory": self.mandatory,
 			"default": self.default,
 			"primary": self.primary,
 		}
+		if self.mandatory:
+			rule["warehouses"] = sorted(get_secondary_warehouses())
+		return rule
 
 
 def validate_secondary_uom_rows(rows, stages=None):
@@ -294,6 +312,8 @@ def apply_secondary_quantities(row, rule, *, read_pair=True):
 def validate_mandatory_quantities(row, entries, rule):
 	# A reopen restores exactly what the close wrote off, which may be no secondary qty.
 	if not rule.has_mandatory or not _row_has_quantity(row) or row.get("against") == "YRP Stock Ledger Entry":
+		return
+	if not is_secondary_stock_row(row):
 		return
 	if not any(flt(entry["qty"]) > 0 for entry in entries):
 		frappe.throw(

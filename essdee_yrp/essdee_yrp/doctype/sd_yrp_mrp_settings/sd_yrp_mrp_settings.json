@@ -73,6 +73,8 @@
   "column_break_aql",
   "default_minor_aql_level",
   "finishing_plan_ironing_process",
+  "secondary_stock_section",
+  "secondary_stock_warehouses",
   "sewing_plan_tab",
   "sewing_plan_status_summary",
   "type_wise_diff_summary",
@@ -600,6 +602,17 @@
    "options": "YRP Process"
   },
   {
+   "fieldname": "secondary_stock_section",
+   "fieldtype": "Section Break",
+   "label": "Secondary Stock"
+  },
+  {
+   "fieldname": "secondary_stock_warehouses",
+   "fieldtype": "Table",
+   "label": "Secondary Stock Warehouses",
+   "options": "SD YRP Secondary Stock Warehouse"
+  },
+  {
    "fieldname": "sewing_plan_tab",
    "fieldtype": "Tab Break",
    "label": "Sewing Plan"
@@ -759,7 +772,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-29 19:20:00.000000",
+ "modified": "2026-12-31 10:40:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",

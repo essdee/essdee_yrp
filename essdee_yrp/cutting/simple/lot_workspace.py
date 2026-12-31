@@ -389,7 +389,7 @@ def get_piece_secondary_rule(work_order):
 		limit=10,
 	)
 	for variant in variants:
-		rule = get_managed_secondary_rule(variant)
+		rule = get_managed_secondary_rule(variant, work_order.warehouse)
 		if rule:
 			return rule
 	return None

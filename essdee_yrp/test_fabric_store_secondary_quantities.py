@@ -4,6 +4,11 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from essdee_yrp.fabric_store.documents import delivery_challan, goods_received_note
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 ENTRIES = [{"uom": "Kg", "qty": 2}, {"uom": "Box", "qty": 1}]
 

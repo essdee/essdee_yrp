@@ -230,7 +230,7 @@ def get_fabric_stock(lot, work_orders):
 def get_transfer_rows(lot, work_orders):
 	result = []
 	for row in get_fabric_stock(lot, work_orders):
-		rule = get_managed_secondary_rule(row.item)
+		rule = get_managed_secondary_rule(row.item, row.warehouse)
 		balances = (
 			get_bucket_secondary_balances(
 				row.item, row.warehouse, lot=lot, received_type=row.get("received_type")
@@ -262,7 +262,7 @@ def get_close_rows(lot, work_order):
 	for row in frappe.get_doc("YRP Work Order", work_order.name).deliverables:
 		if row.item_variant not in fabrics:
 			continue
-		rule = get_managed_secondary_rule(row.item_variant)
+		rule = get_managed_secondary_rule(row.item_variant, work_order.warehouse)
 		sec_balance_entries = []
 		if rule and work_order.warehouse:
 			matching_stock = [s for s in stock_rows if s.item == row.item_variant]

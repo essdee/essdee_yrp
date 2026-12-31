@@ -28,9 +28,14 @@ export function secondaryEntries(cell, rule) {
 	return rule.uoms.map((uom) => ({ uom, qty: stored.find((entry) => entry.uom === uom)?.qty || 0 }));
 }
 
+// Only a movement at a Secondary Stock Warehouse of MRP Settings needs the Manage Stock quantities.
+export function keepsSecondaryStock(rule, warehouses) {
+	return !rule.warehouses || !warehouses || warehouses.some((warehouse) => rule.warehouses.includes(warehouse));
+}
+
 // Manage Stock UOMs need at least one quantity above zero.
-export function hasRequiredSecondaryQuantity(cell, rule) {
-	return !rule.mandatory.length || secondaryEntries(cell, rule).some((entry) => entry.qty > 0);
+export function hasRequiredSecondaryQuantity(cell, rule, warehouses) {
+	return !rule.mandatory.length || !keepsSecondaryStock(rule, warehouses) || secondaryEntries(cell, rule).some((entry) => entry.qty > 0);
 }
 
 // The legacy pair mirrors the first filled entry.

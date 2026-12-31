@@ -10,6 +10,11 @@ from essdee_yrp.dc_weight_excess import (
 )
 from essdee_yrp.overrides.stock_entry import EssdeeYRPStockEntry
 from essdee_yrp.secondary_uom.rule import SecondaryUOMs
+from essdee_yrp.secondary_uom.testing import keep_secondary_stock_everywhere
+
+
+def setUpModule():
+	keep_secondary_stock_everywhere()
 
 
 class TestDcCompletionWeightAndRateAdjustment(UnitTestCase):

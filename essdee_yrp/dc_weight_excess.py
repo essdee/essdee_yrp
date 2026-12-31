@@ -39,12 +39,15 @@ def validate_dc_completion_row_secondary(
 	item_variant: str | None = None,
 	*,
 	source_label: str = "DC",
+	warehouses=None,
 ) -> None:
 	"""Validate Manage Stock secondary UOMs on a partial or full Completion row."""
 	variant = item_variant or (source_row.get("item_variant") if source_row else None)
 	if not variant:
 		return
 	rule = get_variant_secondary_uoms(variant)
+	if warehouses is not None:
+		rule = rule.for_warehouses(*warehouses)
 	if not rule.has_mandatory:
 		return
 	allowed = set(rule.mandatory)
@@ -184,6 +187,7 @@ def apply_completion_weight_edits(doc, item_details) -> bool:
 				actual_sec or [],
 				item_variant=row.get("item"),
 				source_label=source_label,
+				warehouses=(doc.get("from_warehouse"), doc.get("to_warehouse")),
 			)
 			normalized_new = _normalize_secondary_entries(actual_sec or [])
 			normalized_old = _normalize_secondary_entries(row.get("secondary_quantities"))
