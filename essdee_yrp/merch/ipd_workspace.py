@@ -6,6 +6,8 @@ from frappe import _
 from essdee_yrp import ipd_ui
 from essdee_yrp.ipd_approved_edits import APPROVED_EDIT_FIELDS
 from essdee_yrp.merch.ipd import client_rules
+from essdee_yrp.merch.ipd.approval.summary import get_summary as get_approval_summary
+from essdee_yrp.merch.ipd.approval.work_orders import get_work_orders
 from essdee_yrp.merch.ipd.attribute_values import get_usage, save_values
 from essdee_yrp.merch.ipd.bom_mapping import get_bom_mapping, save_bom_mapping
 from essdee_yrp.merch.ipd.capabilities import assert_allowed
@@ -81,8 +83,8 @@ def save_ipd(
 		if doc.approval_status == "Approved" and set(values) - set(APPROVED_EDIT_FIELDS):
 			frappe.throw(
 				_(
-					"Approved IPDs are read only except for new IPD Processes rows and Embellishment panels. Revert approval to edit."
-				)
+					"Approved IPDs are read only except for IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment. Revert approval to edit: {0}."
+				).format(", ".join(sorted(set(values) - set(APPROVED_EDIT_FIELDS))))
 			)
 	apply_patch(doc, values)
 	detached = [] if name else detach_bom_mappings(doc)
@@ -102,6 +104,8 @@ def save_ipd(
 		attach_bom_mapping_copies(doc, detached)
 	payload = build_payload(frappe.get_doc(DOCTYPE, doc.name), editor=True)
 	payload["messages"] = frappe.get_message_log()[message_start:]
+	if name and doc.approval_status == "Approved":
+		payload["matrix_regenerated"] = bool((doc.flags.get("approved_matrix_regeneration") or {}).get("count"))
 	return payload
 
 
@@ -201,3 +205,13 @@ def save_ipd_bom_mapping(
 		mapping_modified,
 		**bom_mapping_tables(item_attributes, bom_item_attributes),
 	)
+
+
+@frappe.whitelist()
+def get_ipd_approval_summary(name: str) -> dict:
+	return get_approval_summary(name)
+
+
+@frappe.whitelist()
+def get_ipd_approval_work_orders(name: str) -> dict:
+	return get_work_orders(load_ipd(name, "read"))

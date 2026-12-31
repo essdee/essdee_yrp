@@ -14,7 +14,8 @@ import { departments } from "../src/departments/registry.js"
 import { MERCH_PD_ROUTES } from "../src/departments/merch-pd/merchPdRoutes.js"
 import { MERCH_PURCHASE_ROUTES } from "../src/departments/merch-purchase/merchPurchaseRoutes.js"
 import { QUALITY_ROUTES } from "../src/departments/quality/qualityRoutes.js"
-import { getLockedDepartment, getLockedRedirect, LAYOUT_UNAVAILABLE_PATH } from "../src/router/departmentLock.js"
+import { getLockedRedirect, LAYOUT_UNAVAILABLE_PATH } from "../src/router/departmentLock.js"
+import { lockedDepartment } from "./helpers/layout.js"
 import { NO_PERMISSION_PATH } from "../src/router/listPermission.js"
 import { withNewDocumentDefaults } from "../src/utils/newDocumentDefaults.js"
 
@@ -58,10 +59,8 @@ test("every Box Sticker Print list opens full new and document pages under its o
 	}
 })
 
-test("the Production Planner layout allows the Box Sticker Print pages", () => {
-	const layout = JSON.parse(source("../../essdee_yrp/fixtures/yrp_ui_layout.json")).find((row) => row.name === "Production Planner")
-	const workspaces = JSON.parse(layout.config).experience_props.workspaces
-	const locked = getLockedDepartment({ ui_config: { meta: { render_mode: "Registered Experience", experience_key: "planning" }, config: { experience_props: { workspaces } } } })
+test("a Planning layout allows the Box Sticker Print pages", () => {
+	const locked = lockedDepartment("planning", ["box_stickers"])
 	const router = loadRouter()
 	for (const path of ["/planning/box-sticker-prints/new", "/planning/box-sticker-prints/BSP-1"]) assert.equal(getLockedRedirect(router.resolve(path), locked), undefined, path)
 })
@@ -91,7 +90,7 @@ function page(bindings) {
 		window: { addEventListener() {}, removeEventListener() {} },
 		...bindings,
 	}
-	return new Function(...Object.keys(values), `${script}\nreturn { load, form, rows, dirty, documentActions }`)(...Object.values(values))
+	return new Function(...Object.keys(values), `${script}\nreturn { load, form, rows, dirty, documentActions, addRow, removeRow, editableRows, searchSizes, allowedQuantity, remainingQuantity }`)(...Object.values(values))
 }
 
 test("Duplicate copies the header and the typed MRP and quantities but not the printed quantities", async () => {
@@ -112,4 +111,32 @@ test("Duplicate copies the header and the typed MRP and quantities but not the p
 	assert.equal(box.rows.value[0].printed_quantity, 0)
 	assert.equal(box.dirty.value, true)
 	assert.deepEqual(box.documentActions().filter(Boolean).map((action) => [action.key, action.primary]), [["save", true]])
+})
+
+test("Add Row appends an editable size row that is saved with the others, and rows can be removed", () => {
+	assert.match(PAGE, /<Button v-if="canEdit" label="Add Row"[^>]*@click="addRow"/)
+	assert.match(PAGE, /<LinkField\s+v-if="canEdit && !row\.name"\s+v-model="row\.size"[^>]*:search-handler="searchSizes"/)
+	const box = page({ callMethod: async (method, args) => {
+		assert.deepEqual([method, args.attribute, args.txt], ["yrp.yrp.doctype.yrp_item.yrp_item.search_item_attribute_values", "Size", "10"])
+		return ["105 cm"]
+	} })
+	box.rows.value = [{ name: "D-1", size: "S", mrp: 125, quantity: 8, allow_excess_percentage: 5 }]
+	box.addRow()
+	box.rows.value[1].size = "IAV-XL"
+	box.rows.value[1].quantity = 6
+	assert.equal(box.dirty.value, true)
+	assert.deepEqual(box.editableRows({ includeMrp: true }).map((row) => [row.name, row.size, row.quantity]), [["D-1", "S", 8], [undefined, "IAV-XL", 6]])
+	box.removeRow(0)
+	assert.deepEqual(box.rows.value.map((row) => row.size), ["IAV-XL"])
+	return box.searchSizes("10").then((options) => assert.deepEqual(options, [{ name: "105 cm", label: "105 cm" }]))
+})
+
+test("Allowed and Remaining follow the typed quantity and excess like the server", () => {
+	assert.match(PAGE, /authoritativeNumber\(allowedQuantity\(row\)\)/)
+	assert.match(PAGE, /authoritativeNumber\(remainingQuantity\(row\)\)/)
+	const box = page({})
+	assert.equal(box.allowedQuantity({ quantity: 7, allow_excess_percentage: 5 }), 8)
+	assert.equal(box.remainingQuantity({ quantity: 7, allow_excess_percentage: 5, printed_quantity: 3 }), 5)
+	assert.equal(box.allowedQuantity({ quantity: 7, allow_excess_quantity: 1 }), null)
+	assert.equal(box.remainingQuantity({ quantity: 7, allow_excess_quantity: 1 }), null)
 })

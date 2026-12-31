@@ -36,6 +36,14 @@ export function getLotWorkspace(name) {
 	return callMethod(`${LOT_METHOD}.get_lot_workspace`, { name })
 }
 
+export function unlinkLotProductionOrder(lot, expectedModified) {
+	return callMethod("essdee_yrp.merch.lot_ppo.unlink_lot_production_order", { lot, expected_modified: expectedModified })
+}
+
+export function getLotFlowContext(lot) {
+	return callRead(`${LOT_METHOD}.get_lot_flow_context`, { lot })
+}
+
 export function getLotProcessFlow(lot) {
 	return callRead(`${LOT_METHOD}.get_lot_process_flow`, { lot })
 }
@@ -82,14 +90,44 @@ export function getPlanningDashboard() {
 	return callRead(`${DASHBOARD_METHOD}.get_dashboard`)
 }
 
+export function getPlanningProcessStatus() {
+	return callRead(`${DASHBOARD_METHOD}.get_process_status`)
+}
+
 export function getPpoTrackingOptions() {
 	return callRead(`${DASHBOARD_METHOD}.get_tracking_options`)
 }
 
-export function getPpoTracking(ppos, lots) {
-	return callRead(`${DASHBOARD_METHOD}.get_tracking`, { ppos: ppos || [], lots: lots || [] })
+export function getPpoTracking(ppos, lots, productCategories) {
+	return callRead(`${DASHBOARD_METHOD}.get_tracking`, { ppos: ppos || [], lots: lots || [], product_categories: productCategories || [] })
 }
 
 export function getPpoProcessDetail(lot, process) {
 	return callRead(`${DASHBOARD_METHOD}.get_process_detail`, { lot, process })
+}
+
+export function getLotCuttingPlans(lot) {
+	return callRead(`${LOT_METHOD}.get_lot_cutting_plans`, { lot })
+}
+
+export function getLotFinishingPlans(lot) {
+	return callRead(`${LOT_METHOD}.get_lot_finishing_plans`, { lot })
+}
+
+const TARGET_TRACKING_METHOD = "essdee_yrp.planning.reports.target_tracking"
+
+export function getTargetTrackingPlans(params) {
+	return callRead(`${TARGET_TRACKING_METHOD}.get_planned_targets`, params)
+}
+
+export function generateTargetTracking(params) {
+	return callMethod(`${TARGET_TRACKING_METHOD}.generate_target_tracking`, params)
+}
+
+export function saveTargetTrackingPlans(entries) {
+	return callMethod(`${TARGET_TRACKING_METHOD}.save_planned_targets`, { entries })
+}
+
+export function saveTargetTrackingReason(params) {
+	return callMethod(`${TARGET_TRACKING_METHOD}.save_reason`, params)
 }

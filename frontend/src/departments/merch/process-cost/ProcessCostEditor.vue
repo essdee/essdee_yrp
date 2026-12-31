@@ -14,12 +14,7 @@
 					<h2>Details</h2>
 					<div class="process-cost-editor__fields">
 						<template v-for="field in detailFields" :key="field.fieldname">
-							<div v-if="field.fieldname === 'item' && context.is_cloth_process" class="process-cost-editor__field">
-								<label for="process-cost-cloth-item">Item <span class="erp-required-mark">*</span></label>
-								<Select input-id="process-cost-cloth-item" :model-value="form.item" :options="context.item_options || []" option-label="item" option-value="item" :invalid="Boolean(errors.item)" :disabled="saving || contextLoading" fluid @update:model-value="change('item', $event)" />
-								<small v-if="errors.item || lookupErrors.item" class="process-cost-editor__error" role="alert">{{ errors.item || lookupErrors.item }}</small>
-							</div>
-							<div v-else-if="field.read_only" class="process-cost-editor__field">
+							<div v-if="field.read_only" class="process-cost-editor__field">
 								<span :id="`process-cost-${field.fieldname}-label`" class="erp-field-label">{{ field.label }} <span v-if="requiredFields.has(field.fieldname)" class="erp-required-mark">*</span></span>
 								<output :aria-labelledby="`process-cost-${field.fieldname}-label`" class="process-cost-editor__value">{{ form[field.fieldname] || '—' }}</output>
 								<small v-if="errors[field.fieldname]" class="process-cost-editor__error" role="alert">{{ errors[field.fieldname] }}</small>
@@ -42,7 +37,6 @@
 
 <script setup>
 import Button from "primevue/button"
-import Select from "primevue/select"
 import { computed, onBeforeUnmount, provide, reactive, ref, watch } from "vue"
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router"
 import { getDoc } from "../../../api/frappe.js"
@@ -55,10 +49,10 @@ import DocumentConfirmationDialog from "../../../components/documents/DocumentCo
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import InlinePageNavigation from "../../../components/navigation/InlinePageNavigation.vue"
 import ProcessCostGrid from "./ProcessCostGrid.vue"
-import { PROCESS_COST_DETAILS, PROCESS_COST_LIST_PATH, mergeProcessCostRows, processCostFieldError, processCostPath, validateProcessCostRows } from "./processCostViews.js"
+import { MERCH_PROCESS_COST_ROUTES, PROCESS_COST_DETAILS, mergeProcessCostRows, processCostFieldError, processCostLinkFilters, processCostPath, processCostReadOnly, validateProcessCostRows } from "./processCostViews.js"
 import { takeNewDocumentDefaults, withNewDocumentDefaults } from "../../../utils/newDocumentDefaults.js"
 
-const props = defineProps({ processCostId: { type: String, default: "" } })
+const props = defineProps({ processCostId: { type: String, default: "" }, processCostRoutes: { type: Object, default: () => MERCH_PROCESS_COST_ROUTES } })
 const route = useRoute()
 const router = useRouter()
 const editor = ref({})
@@ -82,13 +76,13 @@ const cleanSignature = ref("")
 const invalidGrids = reactive({})
 const hasInvalidCells = computed(() => Object.values(invalidGrids).some(Boolean))
 provide(ENTRY_GRID_INVALID_KEY, { report: (id, count) => { invalidGrids[id] = count } })
-const requiredFields = new Set(["lot", "process_name", "item", "uom", "supplier", "from_date", "tax_slab"])
-const backTo = computed(() => props.processCostId ? processCostPath(props.processCostId) : PROCESS_COST_LIST_PATH)
+const requiredFields = new Set(["process_name", "item", "uom", "supplier", "from_date", "tax_slab"])
+const backTo = computed(() => props.processCostId ? processCostPath(props.processCostId, props.processCostRoutes) : props.processCostRoutes.listPath)
 const dirty = computed(() => !loading.value && JSON.stringify(form) !== cleanSignature.value)
 const detailFields = computed(() => PROCESS_COST_DETAILS.map((key) => {
 	const field = editor.value.fields?.find((field) => field.fieldname === key)
-	return { ...field, read_only: ["item", "uom", "supplier_name"].includes(key) ? 1 : 0,
-		link_filters: key === "tax_slab" ? { enabled: 1 } : {},
+	return { ...field, read_only: processCostReadOnly(key, context.value) ? 1 : 0,
+		link_filters: processCostLinkFilters(key, context.value),
 		description: key === "attribute" && (!form.lot || !form.process_name) ? "Select Lot and Process first" : "",
 	}
 }))
@@ -101,8 +95,8 @@ const takenDefaults = takeNewDocumentDefaults("YRP Process Cost")
 let filterDefaults = props.processCostId || route.query.duplicate_from || route.query.lot ? {} : takenDefaults
 
 function isDisabled(field) {
-	if (saving.value || contextLoading.value || field.read_only) return true
-	return field.fieldname === "attribute" && (!form.lot || !form.process_name || !form.item)
+	if (saving.value || field.read_only) return true
+	return field.fieldname === "attribute" && (contextLoading.value || !form.lot || !form.process_name || !form.item)
 }
 async function searchAttributes(text) {
 	const sequence = contextSequence
@@ -170,11 +164,10 @@ function cancelChange() { pendingChange.value = null; fieldResetVersion.value++ 
 function applyChange(key, value) {
 	form[key] = value
 	if (key !== "attribute") form.attribute = ""
-	if (["lot", "process_name"].includes(key)) form.item = null
 	errors.value = {}
 	lookupErrors.value = {}
 	gridErrors.value = {}
-	refreshContext(true)
+	refreshContext(true, key === "lot" && !form.item)
 }
 async function updateSupplier(name) {
 	const sequence = ++supplierSequence
@@ -185,12 +178,12 @@ async function updateSupplier(name) {
 		if (sequence === supplierSequence) form.supplier_name = supplier.supplier_name
 	} catch (reason) { if (sequence === supplierSequence) errors.value.supplier = reason.message }
 }
-async function refreshContext(reset) {
+async function refreshContext(reset, prefillItem = false) {
 	const sequence = ++contextSequence
 	contextLoading.value = true
 	contextError.value = ""
 	try {
-		const result = await getProcessCostGrid(form)
+		const result = await getProcessCostGrid(form, prefillItem)
 		if (sequence !== contextSequence) return
 		context.value = result
 		lookupErrors.value = result.field_errors || {}
@@ -219,7 +212,7 @@ async function save() {
 	try {
 		const result = await saveProcessCost(form, props.processCostId || null, editor.value.modified)
 		allowNavigation = true
-		await router.push(processCostPath(result.record.name))
+		await router.push(processCostPath(result.record.name, props.processCostRoutes))
 	} catch (reason) { showSaveError(reason) }
 	finally { saving.value = false }
 }
@@ -268,5 +261,11 @@ watch(() => [props.processCostId, route.query.lot, route.query.duplicate_from], 
 .process-cost-editor__value { min-height: 38px; display: flex; align-items: center; overflow-wrap: anywhere; }
 .process-cost-editor__error { color: var(--erp-danger); }
 .process-cost-editor__fact { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
-@media (max-width: 650px) { .process-cost-editor__fields { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+	.process-cost-editor__fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+	.process-cost-editor__header { margin-bottom: 12px; }
+	.process-cost-editor__header h1 { min-width: 0; }
+	.process-cost-editor__card { padding: 12px; }
+	.process-cost-editor__card h2 { margin-bottom: 12px; }
+}
 </style>

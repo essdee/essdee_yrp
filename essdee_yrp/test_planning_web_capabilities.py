@@ -1,5 +1,5 @@
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import ANY, MagicMock, patch
 
 import frappe
 
@@ -29,10 +29,13 @@ class TestPlanningWebCapabilities(TestCase):
 		patcher = patch.object(web_workspace.frappe, "has_permission", return_value=False)
 		self.work_order_permissions = patcher.start()
 		self.addCleanup(patcher.stop)
-		for key in ("inward_quantity", "inhouse_quantity", "month_wise_detail", "process_pending", "size_wise_stock", "colour_wise_diff", "work_in_progress", "supplier_pending"):
+		for key in ("inward_quantity", "inhouse_quantity", "month_wise_detail", "process_pending", "size_wise_stock", "colour_wise_diff", "work_in_progress", "supplier_pending", "target_tracking"):
 			patcher = patch.object(getattr(web_workspace, key), "can_view", return_value=False)
 			self.callable_reports[key] = patcher.start()
 			self.addCleanup(patcher.stop)
+		patcher = patch.object(web_workspace.target_tracking, "can_write", return_value=False)
+		patcher.start()
+		self.addCleanup(patcher.stop)
 		patcher = patch.object(
 			web_workspace, "permission_flags", return_value={"can_read": False, "can_write": False},
 		)
@@ -179,9 +182,36 @@ class TestPlanningLotWrappers(TestCase):
 			flow.return_value.order_pieces.return_value = {"values": {"S": 5}, "total": 5}
 			self.assertEqual(lot_workspace.get_lot_workspace("LOT-1"), {
 				"name": "LOT-1", "header": [{"fieldname": "season", "value": None}], "order_pieces": {"values": {"S": 5}, "total": 5},
+				"plan_access": ANY, "unlink_ppo": {"visible": False},
 			})
 			source.assert_called_once_with("LOT-1")
 			flow.assert_called_once_with("LOT-1")
+
+	def test_lot_flow_context_returns_status_item_and_cloth_programs(self):
+		doc = MagicMock(status="", item="POLO")
+		doc.name = "LOT-1"
+		doc.get.return_value = [{"cloth_item": "JERSEY"}]
+		program = [{"colour": "Red", "weight": 12}]
+		with (
+			patch.object(lot_workspace.frappe, "get_doc", return_value=doc),
+			patch.object(lot_workspace, "fetch_fabric_program_details", return_value=[{"cloth_item": "JERSEY", "program": program, "steps": []}]) as fetch,
+		):
+			self.assertEqual(lot_workspace.get_lot_flow_context("LOT-1"), {
+				"name": "LOT-1", "status": "Open", "item": "POLO", "fabrics": [{"cloth_item": "JERSEY", "program": program}],
+			})
+		doc.check_permission.assert_called_once_with("read")
+		fetch.assert_called_once_with(doc)
+
+	def test_lot_flow_context_requires_lot_read(self):
+		doc = MagicMock()
+		doc.check_permission.side_effect = frappe.PermissionError
+		with (
+			patch.object(lot_workspace.frappe, "get_doc", return_value=doc),
+			patch.object(lot_workspace, "fetch_fabric_program_details") as fetch,
+		):
+			with self.assertRaises(frappe.PermissionError):
+				lot_workspace.get_lot_flow_context("LOT-1")
+		fetch.assert_not_called()
 
 	def test_process_flow_wrappers_delegate_to_shared_endpoints(self):
 		cases = (

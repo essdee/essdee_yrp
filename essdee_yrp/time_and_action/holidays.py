@@ -45,6 +45,10 @@ def get_company_holidays() -> HolidayCalendar:
 	holiday_list = frappe.db.get_value("Company", company, "default_holiday_list")
 	if not holiday_list:
 		frappe.throw(_("Set a Default Holiday List on Company {0}.").format(frappe.bold(company)))
+	return get_holiday_calendar(holiday_list)
+
+
+def get_holiday_calendar(holiday_list: str) -> HolidayCalendar:
 	from_date, to_date = frappe.db.get_value("Holiday List", holiday_list, ["from_date", "to_date"])
 	days = frappe.get_all("Holiday", filters={"parent": holiday_list}, pluck="holiday_date")
 	return HolidayCalendar(

@@ -10,6 +10,7 @@
   "section_break_eswq",
   "naming_series",
   "customer",
+  "actual_date",
   "stock_entry",
   "finishing_plan_dispatch_html",
   "finishing_items",
@@ -62,6 +63,13 @@
    "options": "Customer"
   },
   {
+   "fieldname": "actual_date",
+   "fieldtype": "Date",
+   "label": "Actual Date",
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -105,7 +113,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-05 12:00:00.000000",
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Finishing Plan Dispatch",

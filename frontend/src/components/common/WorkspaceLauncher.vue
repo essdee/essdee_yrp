@@ -7,16 +7,14 @@
 		:aria-busy="loading"
 	>
 		<header class="erp-page-header workspace-launcher__header">
-			<slot name="navigation">
-				<InlinePageNavigation :title-target="headingId" />
-			</slot>
+			<InlinePageNavigation :show-back="false" />
 			<div class="workspace-launcher__title">
 				<p v-if="eyebrow" class="erp-page-header__eyebrow">{{ eyebrow }}</p>
 				<h1 :id="headingId">{{ title }}</h1>
 			</div>
-			<div v-if="!loading && visibleItems.length" class="workspace-launcher__search">
+			<div v-if="!loading && searchCards.length" class="workspace-launcher__search">
 				<WorkspaceSearch
-					:cards="visibleItems"
+					:cards="searchCards"
 					:reports="searchReports"
 					:reports-to="reportsCard?.to"
 					:report-query-key="reportQueryKey"
@@ -32,21 +30,43 @@
 				<Skeleton height="124px" border-radius="14px" />
 			</div>
 		</div>
-		<div v-else-if="visibleItems.length" class="workspace-launcher__grid">
-			<RouterLink
-				v-for="item in shownItems"
-				:key="item.key"
-				class="workspace-launcher__card erp-card"
-				:to="item.to"
-			>
-				<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
-				<span class="workspace-launcher__body">
-					<strong>{{ item.label }}</strong>
-					<small>{{ item.description }}</small>
-				</span>
-				<i class="pi pi-arrow-right workspace-launcher__arrow" aria-hidden="true" />
-			</RouterLink>
-		</div>
+		<template v-else-if="shownSections.length">
+			<section v-for="(section, index) in shownSections" :key="index" class="workspace-launcher__section" :aria-label="section.label || undefined">
+				<h2 v-if="section.label" class="workspace-launcher__section-title">{{ section.label }}</h2>
+				<div class="workspace-launcher__grid">
+					<template v-for="item in section.items" :key="item.key">
+						<a
+							v-if="item.external && item.href"
+							class="workspace-launcher__card erp-card"
+							:href="item.href"
+							target="_blank"
+							rel="noopener"
+						>
+							<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
+							<span class="workspace-launcher__body">
+								<strong>{{ item.label }}</strong>
+								<small>{{ item.description }}</small>
+								<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
+							</span>
+							<i class="pi pi-external-link workspace-launcher__arrow" aria-hidden="true" />
+						</a>
+						<RouterLink
+							v-else
+							class="workspace-launcher__card erp-card"
+							:to="item.to"
+						>
+							<span class="workspace-launcher__icon"><i :class="item.icon" aria-hidden="true" /></span>
+							<span class="workspace-launcher__body">
+								<strong>{{ item.label }}</strong>
+								<small>{{ item.description }}</small>
+								<span v-if="item.badge" class="workspace-launcher__badge">{{ item.badge }}</span>
+							</span>
+							<i class="pi pi-arrow-right workspace-launcher__arrow" aria-hidden="true" />
+						</RouterLink>
+					</template>
+				</div>
+			</section>
+		</template>
 		<div v-else class="workspace-launcher__empty erp-card">
 			<i class="pi pi-lock" aria-hidden="true" />
 			<strong>{{ emptyText }}</strong>
@@ -75,15 +95,26 @@ const props = defineProps({
 	eyebrow: { type: String, default: "Department workspace" },
 	reports: { type: Array, default: () => [] },
 	reportQueryKey: { type: String, default: "report" },
+	/** Titled card groups `[{ label, items }]` drawn instead of `items`. */
+	sections: { type: Array, default: () => [] },
+	/** Key of the section card that opens `reports`, e.g. `merch:reports`. */
+	reportsCardKey: { type: String, default: "" },
 })
 const selectedCardKey = ref("")
 const reportCards = inject(workspaceCardsSinkKey, null)
 
-const visibleItems = computed(() => props.items.filter((item) => isWorkspaceInLayout(item) && canOpenList(item.to)))
-const shownItems = computed(() => visibleWorkspaceCards(visibleItems.value, selectedCardKey.value))
-const reportsCard = computed(() => visibleItems.value.find((item) => item.key === "reports"))
+const isVisible = (item) => isWorkspaceInLayout(item) && canOpenList(item.to)
+const visibleItems = computed(() => props.items.filter(isVisible))
+const visibleSections = computed(() => props.sections.map((section) => ({ label: section.label, items: section.items.filter(isVisible) })).filter((section) => section.items.length))
+const searchCards = computed(() => props.sections.length ? visibleSections.value.flatMap((section) => section.items.map((item) => ({ ...item, group: section.label }))) : visibleItems.value)
+const shownSections = computed(() => {
+	if (!props.sections.length) return visibleItems.value.length ? [{ label: "", items: visibleWorkspaceCards(visibleItems.value, selectedCardKey.value) }] : []
+	const picked = visibleSections.value.map((section) => ({ ...section, items: section.items.filter((item) => item.key === selectedCardKey.value) })).filter((section) => section.items.length)
+	return picked.length ? picked : visibleSections.value
+})
+const reportsCard = computed(() => searchCards.value.find((item) => item.key === "reports" || item.key === props.reportsCardKey))
 const searchReports = computed(() => reportsCard.value ? props.reports : [])
-if (reportCards) watchEffect(() => reportCards(props.loading ? [] : visibleItems.value))
+if (reportCards) watchEffect(() => reportCards(props.loading ? [] : searchCards.value, props.loading))
 const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-workspace-title`)
 </script>
 
@@ -123,6 +154,17 @@ const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: var(--erp-density-gap);
+}
+
+.workspace-launcher__section + .workspace-launcher__section {
+	margin-top: var(--erp-space-5);
+}
+
+.workspace-launcher__section-title {
+	margin: 0 0 var(--erp-space-3);
+	color: var(--erp-text);
+	font-size: var(--erp-font-size-section);
+	font-weight: var(--erp-font-weight-semibold);
 }
 
 .workspace-launcher__skeleton {
@@ -175,6 +217,17 @@ const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]
 	flex-direction: column;
 	justify-content: center;
 	overflow-wrap: anywhere;
+}
+
+.workspace-launcher__badge {
+	align-self: flex-start;
+	margin-top: var(--erp-space-1);
+	padding: 1px 8px;
+	border-radius: var(--erp-pill-radius);
+	background: var(--erp-attention-soft);
+	color: var(--erp-attention);
+	font-size: var(--erp-font-size-caption);
+	font-weight: var(--erp-font-weight-semibold);
 }
 
 .workspace-launcher__body strong {
@@ -255,7 +308,27 @@ const headingId = computed(() => `${props.title.toLowerCase().replace(/[^a-z0-9]
 	}
 }
 
-@media (max-width: 540px) {
+@media (max-width: 640px) {
+	.workspace-launcher.erp-workspace.erp-workspace-entry {
+		padding-top: var(--erp-space-4);
+	}
+	.workspace-launcher__header {
+		flex-wrap: wrap;
+		row-gap: var(--erp-space-3);
+	}
+	.workspace-launcher__title {
+		flex: 1 1 auto;
+	}
+	.workspace-launcher__search,
+	.workspace-launcher__context,
+	.workspace-launcher__search + .workspace-launcher__context {
+		width: 100%;
+		margin-left: 0;
+	}
+	.workspace-launcher--compact .workspace-launcher__context,
+	.workspace-launcher--compact .workspace-launcher__search {
+		padding-left: 0;
+	}
 	.workspace-launcher__grid {
 		grid-template-columns: 1fr;
 	}

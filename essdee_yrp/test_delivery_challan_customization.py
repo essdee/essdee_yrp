@@ -1,16 +1,16 @@
-from contextlib import ExitStack
-from pathlib import Path
 import threading
 import traceback
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-
-from essdee_yrp.concurrency_test_support import commit_connection
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import DeliveryChallan
 
+from essdee_yrp import delivery_challan_hooks as dc_hooks
 from essdee_yrp import hooks
+from essdee_yrp.concurrency_test_support import commit_connection
 from essdee_yrp.cutting.movement import (
 	_overlay_source_rows,
 )
@@ -19,7 +19,6 @@ from essdee_yrp.delivery_challan_hooks import (
 	create_return_grn,
 	sync_cutting_plan_received_cloth,
 )
-from essdee_yrp import delivery_challan_hooks as dc_hooks
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import (
 	fetch_received_cloth,
 )
@@ -382,6 +381,39 @@ class TestExactSourceDeliveryChallanConcurrency(FrappeTestCase):
 		finally:
 			self._cleanup_fixture(fixture)
 
+	def test_existing_keyed_dc_ignores_new_item_and_lot_work_orders(self):
+		fixture = self._insert_fixture(quantities=(6,))
+		target = frappe.get_doc("YRP Work Order", fixture.target_work_order)
+		item_lot_work_order = frappe.copy_doc(target)
+		item_lot_work_order.name = f"{target.name}-ITEM-LOT"
+		item_lot_work_order.cloth_execution_version = 0
+		item_lot_work_order.docstatus = 1
+		item_lot_work_order.db_insert()
+		consumed = frappe.copy_doc(target.deliverables[0])
+		consumed.name = f"{fixture.deliverable}-ITEM-LOT"
+		consumed.parent = item_lot_work_order.name
+		consumed.source_grn = None
+		consumed.source_grn_item = None
+		consumed.additional_parameters = None
+		consumed.pending_quantity = 0
+		consumed.docstatus = 1
+		consumed.db_insert()
+		commit_connection()
+		try:
+			with self._dc_patches():
+				frappe.get_doc("YRP Delivery Challan", fixture.delivery_challans[0]).submit()
+				commit_connection()
+			self.assertEqual(
+				frappe.db.get_value("YRP Work Order Deliverables", fixture.deliverable, "pending_quantity"),
+				4,
+			)
+		finally:
+			frappe.db.rollback()
+			frappe.db.delete("YRP Work Order Deliverables", {"name": consumed.name})
+			frappe.db.delete("YRP Work Order", {"name": item_lot_work_order.name})
+			commit_connection()
+			self._cleanup_fixture(fixture)
+
 	def test_source_grn_cancel_and_exact_dc_submit_serialize_on_the_lot(self):
 		fixture = self._insert_fixture(quantities=(4,))
 		barrier = threading.Barrier(2)
@@ -721,6 +753,15 @@ class TestDeliveryChallanCustomization(FrappeTestCase):
 
 		self.assertEqual(target.pending_quantity, 6)
 		target.db_set.assert_called_once_with("pending_quantity", 6.0, update_modified=False)
+
+	def test_exact_dc_also_updates_correction_deliverables(self):
+		work_order = frappe._dict(deliverables=[])
+		doc = EssdeeDeliveryChallan({"doctype": "YRP Delivery Challan", "work_order": "WO-EXACT-1", "items": []})
+		doc.flags.cloth_execution_locked_work_order = work_order
+		for cancel in (False, True):
+			with patch.object(EssdeeDeliveryChallan, "update_correction_deliverables") as update:
+				doc.update_work_order_deliverables(cancel=cancel)
+			update.assert_called_once_with(cancel=cancel)
 
 	def test_exact_dc_validate_runs_after_all_base_validation(self):
 		doc = EssdeeDeliveryChallan({"doctype": "YRP Delivery Challan"})
@@ -1312,7 +1353,7 @@ class TestDeliveryChallanItemDetailsOnload(FrappeTestCase):
 				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan.DeliveryChallan.get_item_details_for_ui",
 				return_value=grouped,
 			) as base,
-			patch("yrp.stock.save_stock_items.group_items_for_ui", return_value=grouped) as group,
+			patch("essdee_yrp.secondary_uom.editor.group_items_for_ui", return_value=grouped) as group,
 			patch("essdee_yrp.item_matrix.normalize_item_matrix_row_indexes", side_effect=lambda rows: rows),
 			patch("essdee_yrp.print_helpers.get_dc_grn_letter_head", return_value="LH"),
 		):
@@ -1326,9 +1367,9 @@ class TestDeliveryChallanItemDetailsOnload(FrappeTestCase):
 		self.assertEqual(doc.get_onload("item_details")[0]["items"][0]["values"]["S"]["pending_quantity"], 0)
 		self.assertEqual(doc.letter_head, "LH")
 
-	def test_plain_draft_dc_keeps_base_grouping_and_excess_adapter(self):
+	def test_plain_draft_dc_groups_with_secondary_quantities_and_excess_adapter(self):
 		doc, base_calls, group_calls = self.onload()
 
-		self.assertEqual((base_calls, group_calls), (1, 0))
+		self.assertEqual((base_calls, group_calls), (0, 1))
 		self.assertIsNone(doc.get_onload("item_details")[0]["items"][0]["values"]["S"]["pending_quantity"])
 		self.assertEqual(doc.letter_head, "LH")

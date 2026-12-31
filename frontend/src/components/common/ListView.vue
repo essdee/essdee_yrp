@@ -13,7 +13,7 @@
 			<div class="list-title-block">
 				<span v-if="eyebrow" class="list-eyebrow erp-page-header__eyebrow">{{ eyebrow }}</span>
 				<div class="list-title-line">
-					<InlinePageNavigation v-if="navigationEnabled" :title-target="headingId" />
+					<InlinePageNavigation v-if="navigationEnabled" :show-back="hasLockedLayout" />
 					<div>
 						<h1 :id="headingId">{{ title || doctype }}</h1>
 						<p v-if="subtitle" class="erp-page-header__description">{{ subtitle }}</p>
@@ -260,7 +260,7 @@
 					:header="columnLabel(column)"
 					:header-class="isNumericColumn(column) ? 'list-number-column' : ''"
 					:body-class="isNumericColumn(column) ? 'list-number-column' : ''"
-					:sortable="!unsortableColumns.includes(column.fieldname)"
+					:sortable="!column.computed && !unsortableColumns.includes(column.fieldname)"
 				>
 					<template #body="{ data }">
 						<slot :name="`cell-${column.fieldname}`" :row="data" :value="data[column.fieldname]">
@@ -342,7 +342,7 @@
 					v-for="row in rows"
 					:key="row.name"
 					class="mobile-list-record"
-					:class="{ 'mobile-list-record--clickable': clickable, 'list-row--live-changed': isHighlighted(row.name) }"
+					:class="{ 'mobile-list-record--clickable': clickable, 'mobile-list-record--selectable': showBulkSelection, 'list-row--live-changed': isHighlighted(row.name) }"
 					role="listitem"
 					@click="clickable && openRow(row)"
 				>
@@ -351,18 +351,27 @@
 							<input type="checkbox" :checked="isRowSelected(row)" :aria-label="`Select ${row.name || 'record'}`" @change="toggleMobileSelection(row, $event)" />
 						</label>
 						<div class="mobile-list-record__identity">
-							<span>{{ columnLabel(mobileColumns[0]) }}</span>
-							<slot :name="`cell-${mobileColumns[0]?.fieldname}`" :row="row" :value="row[mobileColumns[0]?.fieldname]">
-								<strong>{{ displayValue(row[mobileColumns[0]?.fieldname], mobileColumns[0], row) }}</strong>
-							</slot>
+							<span class="mobile-list-record__doctype">{{ columnLabel(mobileColumns[0]) }}</span>
+							<div class="mobile-list-record__title">
+								<slot :name="`cell-${mobileColumns[0]?.fieldname}`" :row="row" :value="row[mobileColumns[0]?.fieldname]">
+									<strong>{{ displayValue(row[mobileColumns[0]?.fieldname], mobileColumns[0], row) }}</strong>
+								</slot>
+								<slot v-if="mobileStatusColumn" :name="`cell-${mobileStatusColumn.fieldname}`" :row="row" :value="row[mobileStatusColumn.fieldname]">
+									<DocumentStatusBadge
+										v-if="hasFilterValue(row[mobileStatusColumn.fieldname])"
+										:docstatus="mobileStatusColumn.fieldname === 'docstatus' ? row[mobileStatusColumn.fieldname] : null"
+										:label="mobileStatusColumn.fieldname === 'docstatus' ? '' : String(row[mobileStatusColumn.fieldname])"
+									/>
+								</slot>
+							</div>
 						</div>
 						<span class="mobile-list-record__modified" :title="modifiedTitle(row)">{{ modifiedLabel(row) }}</span>
 						<button v-if="clickable" type="button" class="mobile-list-record__open" :aria-label="`Open ${row.name || 'record'}`" @click.stop="openRow(row)">
 							<i class="pi pi-chevron-right" aria-hidden="true"></i>
 						</button>
 					</header>
-					<div v-if="mobileColumns.length > 1" class="mobile-list-record__facts">
-						<div v-for="column in mobileColumns.slice(1)" :key="column.fieldname">
+					<div v-if="mobileFactColumns.length" class="mobile-list-record__facts">
+						<div v-for="column in mobileFactColumns" :key="column.fieldname">
 							<span>{{ columnLabel(column) }}</span>
 							<slot :name="`cell-${column.fieldname}`" :row="row" :value="row[column.fieldname]">
 								<img
@@ -371,11 +380,6 @@
 									:src="String(row[column.fieldname])"
 									:alt="columnLabel(column)"
 									loading="lazy"
-								/>
-								<DocumentStatusBadge
-									v-else-if="isStatusColumn(column) && hasFilterValue(row[column.fieldname])"
-									:docstatus="column.fieldname === 'docstatus' ? row[column.fieldname] : null"
-									:label="column.fieldname === 'docstatus' ? '' : String(row[column.fieldname])"
 								/>
 								<strong v-else>{{ displayValue(row[column.fieldname], column, row) }}</strong>
 							</slot>
@@ -517,6 +521,7 @@ import {
 import DocumentConfirmationDialog from "../documents/DocumentConfirmationDialog.vue"
 import DocumentStatusBadge from "../documents/DocumentStatusBadge.vue"
 import InlinePageNavigation from "../navigation/InlinePageNavigation.vue"
+import { lockedDepartment } from "../../router/departmentLock.js"
 import ListPageSkeleton from "./ListPageSkeleton.vue"
 import {
 	activeCurrencyReferences,
@@ -527,6 +532,7 @@ import {
 } from "./listColumns.js"
 import {
 	TEMPLATE_ITEM_FILTER,
+	isProductItemFilterField,
 	expandTemplateItemFilters,
 	hasChildTableFilter,
 	parentGroupBy,
@@ -548,7 +554,7 @@ import { formatDisplayByFieldtype } from "../../utils/dateFormat.js"
 import { formatFullDateTime, prettyDate } from "../../utils/prettyDate.js"
 import { listStatusTone } from "../../utils/statusTone.js"
 import { listStandardFilterFields, listStatusFilters } from "./listStatusFilters.js"
-import { clickFilterValue, isClickFilterColumn, replaceEqualityFilter } from "./listClickFilters.js"
+import { clickFilterValue, isClickFilterColumn, replaceEqualityFilter, replaceFieldFilter } from "./listClickFilters.js"
 import { dateRangeFilters, dateRangeValue } from "./listDateRangeFilters.js"
 import { equalityFilterDefaults, stageNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 import { listQueryFingerprint, listScrollStateKey, readListScrollState, saveListScrollState } from "./listScrollState.js"
@@ -566,9 +572,16 @@ const props = defineProps({
 	filters: { type: [Array, Object], default: () => [] },
 	initialAdvancedFilters: { type: Array, default: () => [] },
 	excludedFilterFields: { type: Array, default: () => [] },
+	/** Fieldnames shown as quick filters even when the DocType does not mark them In Standard Filter. */
+	quickFilterFields: { type: Array, default: () => [] },
+	/** Optional custom search handlers keyed by quick-filter fieldname (renders a searchable picker). */
+	quickFilterSearchHandlers: { type: Object, default: () => ({}) },
+	/** Optional async search resolver `(query) => Promise<FilterTuple[]>` replacing the default `name like` filter. */
+	searchResolver: { type: Function, default: null },
 	defaultOrderBy: { type: String, default: "modified desc" },
 	defaultColumns: { type: Array, default: () => [] },
 	extraFields: { type: Array, default: () => [] },
+	extraColumns: { type: Array, default: () => [] },
 	unsortableColumns: { type: Array, default: () => [] },
 	initialPageSize: { type: Number, default: 50 },
 	minTableWidth: { type: String, default: "900px" },
@@ -587,6 +600,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(["row-click", "loaded", "selection-change", "update:advancedFilters"])
+/** A layout hides the Workspaces link, so its list pages keep a back arrow to the layout home. */
+const hasLockedLayout = Boolean(lockedDepartment)
 const route = useRoute()
 const headingId = computed(() => `${props.doctype.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-list-title`)
 
@@ -688,7 +703,7 @@ const eligibleFields = computed(() => allowedFields.value.map((field) => ({
 	doctype: props.doctype,
 	link_filters: props.linkFilters[field.fieldname] ?? field.link_filters ?? "",
 	inListView: Boolean(field.in_list_view),
-	inStandardFilter: Boolean(field.in_standard_filter),
+	inStandardFilter: Boolean(field.in_standard_filter) || props.quickFilterFields.includes(field.fieldname),
 })))
 
 function isFilterableField(field) {
@@ -723,7 +738,7 @@ function sortFilterFields(fields) {
 
 function templateItemFilterField(field) {
 	return field.fieldtype === "Link" && field.options === "Item"
-		? { ...field, link_filters: templateItemLinkFilters(field.link_filters) }
+		? { ...field, link_filters: templateItemLinkFilters(field.link_filters, { productsOnly: isProductItemFilterField(field, props.doctype) }) }
 		: field
 }
 
@@ -733,7 +748,11 @@ const standardFilterFields = computed(() => {
 	return listStandardFilterFields(fields, {
 		statusField: effectiveStatusField.value === props.statusField ? props.statusField : "",
 		statusOptions: props.statusOptions,
-	}).map(templateItemFilterField)
+	}).map((field) => {
+		const mapped = templateItemFilterField(field)
+		const handler = props.quickFilterSearchHandlers?.[mapped.fieldname]
+		return typeof handler === "function" ? { ...mapped, searchHandler: handler } : mapped
+	})
 })
 
 const hasActiveQuery = computed(
@@ -844,6 +863,7 @@ const columnOptions = computed(() =>
 const activeColumns = computed(() => [
 	{ fieldname: "name", fieldtype: "Data", label: "Name" },
 	...columnOptions.value.filter((column) => column.enabled && column.fieldname !== "name"),
+	...props.extraColumns.map((column) => ({ fieldtype: "Data", ...column, computed: true })),
 ])
 const mobileColumns = computed(() => {
 	const columns = activeColumns.value
@@ -854,6 +874,8 @@ const mobileColumns = computed(() => {
 	const facts = columns.slice(1).filter((column) => column !== status).slice(0, status ? 2 : 3)
 	return [primary, ...facts, ...(status ? [status] : [])].filter(Boolean)
 })
+const mobileStatusColumn = computed(() => mobileColumns.value.slice(1).find(isStatusColumn))
+const mobileFactColumns = computed(() => mobileColumns.value.slice(1).filter((column) => column !== mobileStatusColumn.value))
 
 const activeCurrencyFields = computed(() =>
 	activeCurrencyReferences(activeColumns.value, currencyFields.value),
@@ -903,7 +925,15 @@ const itemFilterFields = computed(() => [...filterFields.value, ...standardFilte
 	.flatMap(field => field.doctype === props.doctype ? [field, { ...field, doctype: "" }] : [field]))
 
 async function resolveItemFilters(filters) {
-	const items = templateItemFilterItems(filters, itemFilterFields.value)
+	let resolved = filters
+	const query = appliedSearch.value.trim()
+	if (query && typeof props.searchResolver === "function") {
+		const extra = await props.searchResolver(query)
+		if (Array.isArray(extra) && extra.length) {
+			resolved = [...resolved, ...extra]
+		}
+	}
+	const items = templateItemFilterItems(resolved, itemFilterFields.value)
 	const missing = items.filter(item => !Object.hasOwn(variantsByItem, item) && !pendingItemFilters.has(item))
 	if (missing.length) {
 		const request = getItemFilterValues(missing)
@@ -912,7 +942,7 @@ async function resolveItemFilters(filters) {
 		missing.forEach(item => pendingItemFilters.set(item, request))
 	}
 	await Promise.all(items.map(item => pendingItemFilters.get(item)))
-	return expandTemplateItemFilters(filters, itemFilterFields.value, variantsByItem)
+	return expandTemplateItemFilters(resolved, itemFilterFields.value, variantsByItem)
 }
 
 const fetchFields = computed(() => {
@@ -1045,7 +1075,7 @@ function allFilters({ expand = true, includeBase = true } = {}) {
 	) {
 		filters.push(...listStatusFilters(effectiveStatusField.value, effectiveStatusOptions.value, activeStatus.value))
 	}
-	if (appliedSearch.value.trim()) {
+	if (appliedSearch.value.trim() && typeof props.searchResolver !== "function") {
 		filters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
 	}
 	return expand ? expandTemplateItemFilters(filters, itemFilterFields.value, variantsByItem) : filters
@@ -1118,7 +1148,9 @@ async function loadStatusCounts(existingSequence = loadSequence, { background = 
 		...advancedFilters.value,
 		...quickFilterTuples({ excludeStatus: true }),
 	]
-	if (appliedSearch.value.trim()) rawFilters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
+	if (appliedSearch.value.trim() && typeof props.searchResolver !== "function") {
+		rawFilters.push(["name", "like", `%${appliedSearch.value.trim()}%`])
+	}
 	try {
 		const filters = await resolveItemFilters(rawFilters)
 		if (existingSequence !== loadSequence) return
@@ -1568,6 +1600,10 @@ function performBulkAction(action, row) {
 }
 
 function showBulkOutcome(action, result) {
+	if (result?.notice && !result.failed?.length) {
+		bulkNotice.value = result.notice
+		return
+	}
 	const outcome = bulkOutcome(action, result, customBulkAction(action))
 	if (!result.failed.length) {
 		bulkNotice.value = outcome.notice
@@ -1623,12 +1659,13 @@ function canClickFilter(column, row) {
 	)
 }
 
-/** Desk's click-to-filter: the clicked value becomes `field = value`, replacing that field's equality filter. */
-function cellValueClicked(event, column, row) {
-	if (!canClickFilter(column, row)) return
-	event.stopPropagation()
-	const fieldname = column.fieldname
-	const value = clickFilterValue(column, row[fieldname])
+/** Applies a click-to-filter rule on either a parent field (quick filter / status tab / advanced) or a child-table / operator filter. */
+function applyFieldFilter(fieldname, value, { doctype = props.doctype, operator = "=" } = {}) {
+	if (!metadataReady.value || !fieldname || !hasFilterValue(value)) return
+	const targetDoctype = doctype || props.doctype
+	if (targetDoctype !== props.doctype || operator !== "=") {
+		return filtersApplied(replaceFieldFilter(advancedFilters.value, props.doctype, fieldname, value, { doctype: targetDoctype, operator }))
+	}
 	if (fieldname === effectiveStatusField.value && statusTabs.value.length) return selectStatus(String(value))
 	const advanced = replaceEqualityFilter(advancedFilters.value, props.doctype, fieldname, value)
 	const standardField = standardFilterFields.value.find((field) => field.fieldname === fieldname)
@@ -1639,6 +1676,13 @@ function cellValueClicked(event, column, row) {
 		emit("update:advancedFilters", cloneFilters(remaining))
 	}
 	applyQuickFilter(fieldname, standardField.fieldtype === "Date" ? dateRangeValue(value) : value)
+}
+
+/** Desk's click-to-filter: the clicked value becomes `field = value`, replacing that field's equality filter. */
+function cellValueClicked(event, column, row) {
+	if (!canClickFilter(column, row)) return
+	event.stopPropagation()
+	applyFieldFilter(column.fieldname, clickFilterValue(column, row[column.fieldname]))
 }
 
 function applyQuickFilter(fieldname, value) {
@@ -1791,7 +1835,7 @@ onBeforeUnmount(() => {
 	if (quickFilterTimer) clearTimeout(quickFilterTimer)
 })
 
-defineExpose({ refresh, clearSelection })
+defineExpose({ refresh, clearSelection, applyFieldFilter })
 </script>
 
 <style scoped>
@@ -2840,6 +2884,14 @@ defineExpose({ refresh, clearSelection })
 		white-space: nowrap;
 	}
 
+	.mobile-list-record__title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		min-width: 0;
+		gap: 4px 8px;
+	}
+
 	.mobile-list-record__identity strong {
 		color: var(--erp-accent-ink);
 		font-family: var(--erp-font-family);
@@ -3025,9 +3077,82 @@ defineExpose({ refresh, clearSelection })
 	}
 }
 
-@media (max-width: 540px) {
+@media (max-width: 640px) {
+	.mobile-list-record {
+		gap: 4px;
+		padding: 8px 12px;
+	}
+
+	.mobile-list-record > header {
+		align-items: start;
+		gap: 8px;
+	}
+
+	.mobile-list-record__select,
+	.mobile-list-record__open {
+		width: 36px;
+		height: 40px;
+		margin-block: -9px;
+	}
+
+	.mobile-list-record__select {
+		margin-left: -8px;
+	}
+
+	.mobile-list-record__open {
+		margin-right: -10px;
+	}
+
+	.mobile-list-record__select input {
+		width: 16px;
+		height: 16px;
+	}
+
+	.mobile-list-record__doctype {
+		display: none;
+	}
+
+	.mobile-list-record__identity strong {
+		overflow: visible;
+		font-size: 0.9375rem;
+		line-height: 22px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	.mobile-list-record__modified {
+		line-height: 22px;
+	}
+
 	.mobile-list-record__facts {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(2, auto);
+		justify-content: start;
+		gap: 2px 12px;
+	}
+
+	.mobile-list-record__facts > div {
+		display: flex;
+		overflow: hidden;
+		align-items: baseline;
+		gap: 5px;
+	}
+
+	.mobile-list-record__facts > div > span:first-child {
+		flex: 0 4 auto;
+		overflow: hidden;
+		min-width: 2ch;
+		font-size: var(--erp-font-size-caption);
+		font-weight: 500;
+		letter-spacing: 0;
+		text-overflow: ellipsis;
+		text-transform: none;
+		white-space: nowrap;
+	}
+
+	.mobile-list-record__facts strong {
+		flex: 0 1 auto;
+		min-width: 0;
+		line-height: 20px;
 	}
 }
 

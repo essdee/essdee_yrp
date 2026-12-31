@@ -34,6 +34,13 @@ test("display fields are read-only and never saved; posting time is saved", () =
 	for (const fieldname of PURCHASE_INVOICE_DISPLAY_FIELDS) assert.equal(fieldname in values, false, fieldname)
 })
 
+test("editor hides fields the backend marks hidden, such as an unwritable permlevel", () => {
+	const field = purchaseInvoiceEditorField("do_not_submit_invoice", { schema: { do_not_submit_invoice: { hidden: true, read_only: true } } })
+	assert.equal(field.hidden, true)
+	assert.equal(field.read_only, true)
+	assert.match(read("PurchaseInvoiceEditorPage.vue"), /\.filter\(\(field\) => !field\.hidden\)/)
+})
+
 test("editor hides empty display fields", () => {
 	assert.match(read("PurchaseInvoiceEditorPage.vue"), /!PURCHASE_INVOICE_DISPLAY_FIELDS\.includes\(fieldname\) \|\| hasValue\(form\[fieldname\]\)/)
 })

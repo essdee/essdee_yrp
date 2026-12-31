@@ -2,10 +2,16 @@
 
 import frappe
 from frappe import _
+from frappe.utils import getdate
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
 from yrp.utils import update_if_string_instance
+from yrp.yrp.doctype.yrp_process_cost import yrp_process_cost as base_process_cost
+
+from essdee_yrp.folding_lot import is_folding_lot
+
+LOT_OPTIONAL_FIELD = "sd_yrp_lot_not_mandatory_for_process_cost"
 
 
 @frappe.whitelist()
@@ -23,6 +29,8 @@ def get_item_attributes(doctype, txt, searchfield, start, page_len, filters):
 	)
 
 	ipd_name = _resolve_ipd_name(filters.item, filters.lot, filters.process)
+	if not ipd_name and is_folding_lot(filters.lot):
+		return base_process_cost.get_item_attributes(doctype, txt, searchfield, start, page_len, filters)
 	if not ipd_name:
 		return []
 	frappe.has_permission("YRP Item Production Detail", "read", doc=ipd_name, throw=True)
@@ -55,7 +63,7 @@ def get_item_attributes(doctype, txt, searchfield, start, page_len, filters):
 		item = frappe.get_cached_doc("Item", filters.item)
 		attributes = [row.attribute for row in item.get("attributes") or []]
 
-	seen = set()
+	seen = {ipd.get("dependent_attribute")}
 	return [
 		[attribute]
 		for attribute in attributes
@@ -88,8 +96,10 @@ def get_pc_attribute_values(
 	_check_process_cost_permissions(item=item, lot=lot, process_name=process_name)
 
 	ipd_name = _resolve_ipd_name(item, lot, process_name)
+	if not ipd_name and is_folding_lot(lot):
+		return base_process_cost.get_pc_attribute_values(item, attribute, for_link)
 	if not ipd_name:
-		frappe.throw(_("Lot {0} has no Item Production Detail.").format(lot))
+		frappe.throw(_("Item {0} has no Item Production Detail in Lot {1}.").format(item, lot))
 	frappe.has_permission("YRP Item Production Detail", "read", doc=ipd_name, throw=True)
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", ipd_name)
 	mapping = next(
@@ -143,26 +153,173 @@ def _check_process_cost_permissions(*, item=None, lot=None, process_name=None):
 			frappe.has_permission(doctype, "read", doc=name, throw=True)
 
 
-def _resolve_ipd_name(item, lot, process_name):
-	if process_name and frappe.db.get_value("YRP Process", process_name, "is_cloth_process"):
+def _resolve_ipd_name(item, lot, process_name=None):
+	"""IPD of the chosen (else the Lot) Item: the Lot IPD for the Lot Item, else its Lot fabric IPD."""
+	if not lot:
+		return None
+	lot_item = attribute_db.get_value("SD YRP Lot", lot, "item")
+	if not item or item == lot_item:
+		return attribute_db.get_value("SD YRP Lot", lot, "production_detail")
+	fabric_ipds = set(
+		frappe.get_all(
+			"SD YRP Lot Fabric Detail",
+			filters={"parent": lot, "parenttype": "SD YRP Lot", "cloth_item": item},
+			pluck="production_detail",
+		)
+	) - {None, ""}
+	if len(fabric_ipds) > 1 and process_name:
 		from essdee_yrp.api.work_order import _get_work_order_selection_context
 
 		context = _get_work_order_selection_context(lot, process_name, check_permission=False)
-		matches = [row for row in context["options"] if row["item"] == item]
-		if len(matches) != 1:
-			frappe.throw(_("Select a cloth Item configured for this Lot and Process."))
-		return matches[0]["production_detail"]
-	return attribute_db.get_value("SD YRP Lot", lot, "production_detail")
+		fabric_ipds = {row["production_detail"] for row in context["options"] if row["item"] == item}
+	return fabric_ipds.pop() if len(fabric_ipds) == 1 else None
+
+
+def get_lot_item_options(lot):
+	"""Items a Lot's Process Cost may price: the Lot Item and its fabric Items; None allows any enabled Item."""
+	if not lot or is_folding_lot(lot):
+		return None
+	lot_item = attribute_db.get_value("SD YRP Lot", lot, "item")
+	fabric_items = frappe.get_all(
+		"SD YRP Lot Fabric Detail",
+		filters={"parent": lot, "parenttype": "SD YRP Lot"},
+		pluck="cloth_item",
+		order_by="idx",
+	)
+	return list(dict.fromkeys(item for item in [lot_item, *fabric_items] if item))
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def get_lot_items(doctype, txt, searchfield, start, page_len, filters):
+	"""Desk Item picker: the Lot Item and the Lot's fabric Items (any enabled Item on a Folding Lot)."""
+	lot = frappe._dict(filters or {}).lot
+	if lot:
+		frappe.has_permission("SD YRP Lot", "read", doc=lot, throw=True)
+	item_filters = {"disabled": 0}
+	options = get_lot_item_options(lot)
+	if options is not None:
+		item_filters["name"] = ["in", options]
+	like = f"%{txt or ''}%"
+	return frappe.get_list(
+		"Item",
+		filters=item_filters,
+		or_filters=[["name", "like", like], ["item_name", "like", like]],
+		fields=["name", "item_name"],
+		order_by="name",
+		limit_start=start,
+		limit_page_length=page_len,
+		as_list=True,
+	)
+
+
+def validate_lot_item(item, lot):
+	options = get_lot_item_options(lot)
+	if item and options is not None and item not in options:
+		frappe.throw(_("Select the Lot Item or one of the Lot's fabric Items."))
+
+
+def validate_enabled_item(item):
+	"""A Process Cost accepts any enabled Item, template or variant."""
+	if item and frappe.db.get_value("Item", item, "disabled") != 0:
+		frappe.throw(_("Select an enabled Item."))
+
+
+def is_lot_optional(process_name):
+	"""The Process lets its Process Costs leave Lot empty."""
+	return bool(process_name and frappe.db.get_value("YRP Process", process_name, LOT_OPTIONAL_FIELD))
+
+
+def get_lot_filter(doc):
+	"""Same-Lot scope; a lot-less cost only meets other lot-less costs."""
+	return ["lot", "=", doc.lot] if doc.get("lot") else ["lot", "is", "not set"]
+
+
+def get_approved_filters():
+	"""Submitted, and Approved when the Process Cost workflow is active."""
+	filters = [["docstatus", "=", 1]]
+	workflow_state_field = base_process_cost.get_active_workflow_state_field("YRP Process Cost")
+	if workflow_state_field:
+		filters.append([workflow_state_field, "=", "Approved"])
+	return filters
+
+
+def get_latest_valid_process_cost(filters, on_date):
+	"""Latest From Date cost whose To Date is empty or on/after `on_date`."""
+	on_date = getdate(on_date)
+	for row in frappe.get_all(
+		"YRP Process Cost",
+		filters=filters,
+		fields=["name", "to_date"],
+		order_by="from_date desc, creation desc",
+	):
+		if not row.to_date or getdate(row.to_date) >= on_date:
+			return row.name
+	return None
+
+
+def get_lotless_process_cost(work_order, status_filters):
+	"""Lot-less cost of the same supplier, process and Item, for a Lot Work Order whose Process allows it."""
+	if not (work_order.get("lot") and work_order.item and work_order.wo_date):
+		return None
+	if not is_lot_optional(work_order.process_name):
+		return None
+	filters = [
+		["process_name", "=", work_order.process_name],
+		["item", "=", work_order.item],
+		["is_expired", "=", 0],
+		["is_rework", "=", 1 if work_order.get("is_rework") else 0],
+		["from_date", "<=", work_order.wo_date],
+		["lot", "is", "not set"],
+		*status_filters,
+	]
+	if work_order.supplier:
+		filters.append(["supplier", "=", work_order.supplier])
+	return get_latest_valid_process_cost(filters, work_order.wo_date)
 
 
 def before_validate(doc, method=None):
-	if not doc.get("lot") or not doc.get("process_name"):
+	if not doc.get("lot"):
+		validate_lotless(doc)
 		return
-	if frappe.db.get_value("YRP Process", doc.process_name, "is_cloth_process"):
-		_resolve_ipd_name(doc.item, doc.lot, doc.process_name)
-	else:
-		# Preserve the previous garment Lot fetch while allowing an explicit
-		# cloth Item for processes that use the Lot's separate cloth IPDs.
+	if not doc.get("process_name"):
+		return
+	if not doc.item:
 		doc.item = attribute_db.get_value("SD YRP Lot", doc.lot, "item")
-		if doc.item:
-			doc.uom = frappe.db.get_value("Item", doc.item, "stock_uom")
+	validate_enabled_item(doc.item)
+	if doc.is_new() or doc.has_value_changed("item") or doc.has_value_changed("lot"):
+		validate_lot_item(doc.item, doc.lot)
+	if doc.item:
+		doc.uom = frappe.db.get_value("Item", doc.item, "stock_uom")
+	validate_attribute(doc)
+
+
+def validate_lotless(doc):
+	if not is_lot_optional(doc.get("process_name")):
+		frappe.throw(_("Please select the lot."))
+	validate_enabled_item(doc.item)
+	if doc.item:
+		doc.uom = frappe.db.get_value("Item", doc.item, "stock_uom")
+
+
+def validate_attribute(doc):
+	"""Attributes come from the Item's IPD; billing has no price for its dependent attribute (Stage)."""
+	if not doc.get("depends_on_attribute") or not doc.get("attribute"):
+		return
+	ipd_name = _resolve_ipd_name(doc.item, doc.lot, doc.process_name)
+	if not ipd_name and is_folding_lot(doc.lot):
+		return
+	if not ipd_name:
+		frappe.throw(
+			_(
+				"Item {0} has no Item Production Detail in Lot {1}. Remove the Attribute for a flat cost."
+			).format(doc.item, doc.lot)
+		)
+	dependent_attribute = frappe.db.get_value("YRP Item Production Detail", ipd_name, "dependent_attribute")
+	if doc.attribute == dependent_attribute:
+		frappe.throw(
+			_(
+				"Process Cost cannot depend on {0}, the item's dependent attribute. "
+				"Choose another attribute or none."
+			).format(dependent_attribute)
+		)

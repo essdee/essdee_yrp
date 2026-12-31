@@ -211,7 +211,7 @@ const moreActionItems = computed(() => {
 const hasActions = computed(() => moreActionItems.value.some((item) => !item.separator))
 
 const planActions = {
-	generate: ["get_cloth1", "cutting_plan", "Cloth details generated."],
+	generate: ["get_cloth1", "cutting_plan", "Colours, quantities and cloth details refreshed from the Lot."],
 	fetch: ["fetch_received_cloth", "docname", "Received cloth refreshed."],
 	calculate: ["calculate_laysheets", "cutting_plan", ""],
 }
@@ -232,8 +232,10 @@ async function runPlanAction(action) {
 	try {
 		if (action === "calculate") await laysheetJob.run(() => callMethod(planMethod(method), args))
 		else {
-			await callMethod(planMethod(method), args)
-			showFeedback(success)
+			const result = await callMethod(planMethod(method), args)
+			const keptColours = result?.kept_colours || []
+			if (keptColours.length) showFeedback(`${success} Kept ${keptColours.join(", ")}: no longer in the Lot but already on LaySheets.`, "warn")
+			else showFeedback(success)
 			emit("refresh")
 		}
 	} catch (reason) {
@@ -541,4 +543,5 @@ function toggleMoreActions(event) {
 	.recut-form { grid-template-columns: 1fr; }
 	.table-scroll { -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%); }
 }
+@media (max-width: 640px) { :global(.action-dialog), :global(.action-dialog--small) { width: 96vw; } .plan-action-feedback { top: 60px; width: calc(100vw - 24px); } .row-checkbox { width: 20px; height: 20px; } .row-selection-footer { flex-wrap: wrap; } .recut-form__button :deep(.p-button) { width: 100%; min-height: 40px; } }
 </style>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import test from "node:test"
 import * as reportConfig from "../src/components/reports/deskReportConfig.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as reportExport from "../src/components/reports/reportExport.js"
 import { cellAlign, cellTypeClass, reconcileReportLayout, reportCellValue } from "../src/composables/reportColumns.js"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
@@ -20,10 +21,13 @@ function mountReport(sourceRows, reportKey = "purchase-order-itemwise") {
 	const report = loadComponent(resolve("frontend/src/components/reports/DeskBackedReport.vue"), {
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/button": Button, "primevue/checkbox": () => null, "primevue/inputnumber": () => null, "primevue/select": () => null,
-		"../common/DateField.vue": stub("date-field"), "../common/LinkField.vue": stub("link-field"),
+		"../common/DateField.vue": stub("date-field"), "../common/LinkField.vue": stub("link-field"), "../common/LinkMultiPickerField.vue": stub("link-multi-select-field"),
+		"../../api/frappe.js": { searchLinkQuery: async () => [] }, "../../composables/useSingleOptionAutofill.js": { getSingleLocationOptions: async () => ({}) },
 		"./ReportShell.vue": (props, { slots }) => Vue.h("report-shell", props, [slots.default?.()]),
 		"./ReportColumnPicker.vue": () => null, "./ReportRunStatus.vue": () => null,
-		"./deskReportConfig.js": reportConfig, "../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters, "./reportExport.js": reportExport,
+		"./deskReportConfig.js": reportConfig, "./reportCellLink.js": reportCellLink,
+		"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
+		"../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters, "./reportExport.js": reportExport,
 		"./reportUtils.js": { todayIso: () => "2026-10-22", stockCellValue: (value) => value },
 		"../../composables/useWebReport.js": { useWebReport: () => ({ sourceColumns, sourceRows, activeFilters: Vue.ref(null), filtersChanged() {}, generate: async () => {} }) },
 		"../../composables/useReportColumns.js": { useReportColumns: () => {
@@ -154,7 +158,8 @@ test("Report cells keep document IDs, numbers and dates on one line and let pros
 test("Desk report text cells wrap within a max width and filter inputs do not widen columns", async () => {
 	const { readFileSync } = await import("node:fs")
 	const desk = readFileSync(resolve("frontend/src/components/reports/DeskBackedReport.vue"), "utf8")
-	assert.match(desk, /\.desk-report-table td\.report-cell--text \{ max-width: 18rem; white-space: pre-line; \}/)
+	assert.match(desk, /\.desk-report-table td\.report-cell--text \{ white-space: pre-line; \}/)
+	assert.match(desk, /\.desk-report-table:not\(\.is-column-sized\) td\.report-cell--text \{ max-width: 18rem; \}/)
 	const css = readFileSync(resolve("frontend/src/styles/reportTables.css"), "utf8")
 	assert.match(css, /td\.report-cell--id \{[^}]*white-space: nowrap/)
 	assert.match(css, /\.report-table \.report-filter-row__input \{\s*width: 0;\s*min-width: max\(100%, 48px\);/)

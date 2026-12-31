@@ -11,6 +11,7 @@ MERCH_PURCHASE = {
 		"item_production_details": {"label": "Item Production Detail", "can_read": True},
 		"purchase_orders": {"label": "Purchase Orders", "can_read": True},
 		"bill_tracking": {"label": "Vendor Bill Tracking", "can_read": True},
+		"po_material_requests": {"label": "PO Material Request", "can_read": True},
 		"work_orders": {"label": "Work Order", "can_read": True},
 		"reports": {"label": "Reports", "can_read": True},
 	},
@@ -34,7 +35,7 @@ class TestMerchPdWebWorkspace(TestCase):
 
 	def test_sections_are_the_merch_pd_cards(self):
 		sections = self.get_capabilities()["sections"]
-		self.assertEqual(list(sections), ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits"])
+		self.assertEqual(list(sections), ["lots", "item_production_details", "purchase_orders", "bill_tracking", "lotwise_item_profits", "po_material_requests", "work_order_assignments"])
 		self.assertEqual(sections["lotwise_item_profits"], PD["sections"]["lotwise_item_profits"])
 
 	def test_a_section_its_source_hides_stays_hidden(self):

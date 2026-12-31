@@ -25,7 +25,7 @@
 				<template #document-actions="{ busy, dirty }">
 					<DocumentPrintButton doctype="SD YRP Cutting Plan" :name="cuttingPlanId" :docstatus="editorProbe?.record?.docstatus" :disabled="busy" />
 					<DocumentDeleteButton doctype="SD YRP Cutting Plan" document-label="Cutting Plan" :name="cuttingPlanId" :docstatus="editorProbe?.record?.docstatus" :disabled="busy || dirty" :redirect-to="backTo" />
-					<DocumentActionStrip :actions="duplicateActions" />
+					<DocumentActionStrip :actions="duplicateActions" doctype="SD YRP Cutting Plan" :docname="cuttingPlanId" />
 				</template>
 			</CuttingPlanEditor>
 		</div>
@@ -71,14 +71,25 @@
 						:formats="workspaceData.print_formats || []"
 						:disabled="workspaceLoading"
 					/>
+					<DocumentPrintButton
+						v-if="canPrintCcr"
+						doctype="SD YRP Cutting Plan"
+						:name="doc.name"
+						:formats="workspaceData.print_formats"
+						label="Print CCR"
+						:default-format="CCR_PRINT_FORMAT"
+						:default-letter-head="CCR_LETTER_HEAD"
+						:disabled="workspaceLoading"
+					/>
 					<DocumentDeleteButton doctype="SD YRP Cutting Plan" document-label="Cutting Plan" :name="doc.name" :docstatus="doc.docstatus" :disabled="workspaceLoading" :redirect-to="backTo" />
 					<DocumentShortcuts :busy="workspaceLoading || Boolean(lifecycleBusy)" :can-cancel="currentDocument?.docstatus === 1 && Boolean(editorProbe?.permissions?.can_cancel)" cancel-confirms @cancel="requestLifecycleAction('cancel')" />
 					<Button v-if="currentDocument?.docstatus === 1 && editorProbe?.permissions?.can_cancel" label="Cancel" :title="withShortcutHint('Cancel', 'cancel')" icon="pi pi-ban" severity="danger" outlined :disabled="workspaceLoading || Boolean(lifecycleBusy)" @click="requestLifecycleAction('cancel')" />
 					<Button v-if="currentDocument?.docstatus === 2 && editorProbe?.permissions?.can_amend" label="Amend" icon="pi pi-copy" severity="secondary" outlined :disabled="workspaceLoading || Boolean(lifecycleBusy)" @click="requestLifecycleAction('amend')" />
+					<CuttingPlanVerifyButton :name="doc.name" :can-verify="Boolean(workspaceData.permissions?.can_verify)" :disabled="workspaceLoading" @verified="refreshPage" />
 					<CuttingPlanActions
 						:doc="doc"
 						:data="workspaceData"
-						:extra-actions="duplicateActions"
+						:extra-actions="viewActions"
 						@refresh="refreshPage"
 						@lot-transfer-created="openLotTransfer"
 					/>
@@ -103,6 +114,8 @@
 							:data="workspaceData"
 							:loading="workspaceLoading"
 							:error="''"
+							:tab="String(route.query.tab || '')"
+							@update:tab="showTab"
 							@refresh="refreshPage"
 						/>
 					</div>
@@ -120,6 +133,7 @@
 		</div>
 		<DocumentConfirmationDialog v-model:visible="lifecycleConfirmVisible" :title="pendingLifecycleCommand === 'cancel' ? 'Cancel Cutting Plan?' : 'Amend Cutting Plan?'" :message="pendingLifecycleCommand === 'cancel' ? `Cancel ${cuttingPlanId}? This keeps the document for audit and reverses its submitted effect.` : `Create a new draft amendment from ${cuttingPlanId}?`" :confirm-label="pendingLifecycleCommand === 'cancel' ? 'Cancel Cutting Plan' : 'Create Amendment'" :busy="Boolean(lifecycleBusy)" @confirm="confirmLifecycleAction" />
 		<DocumentErrorDialog :message="lifecycleError" title="Cutting Plan action failed" @dismiss="lifecycleError = ''" />
+		<LinkedDocumentsDialog v-if="cuttingPlanId" v-model:visible="linksVisible" doctype="SD YRP Cutting Plan" :docname="cuttingPlanId" />
 	</DepartmentPage>
 </template>
 
@@ -140,6 +154,7 @@ import WorkspaceLoadError from "../components/common/WorkspaceLoadError.vue"
 import DocumentActionStrip from "../components/documents/DocumentActionStrip.vue"
 import DocumentConfirmationDialog from "../components/documents/DocumentConfirmationDialog.vue"
 import DocumentErrorDialog from "../components/documents/DocumentErrorDialog.vue"
+import LinkedDocumentsDialog from "../components/documents/LinkedDocumentsDialog.vue"
 import { useDuplicateAction } from "../composables/useDuplicateAction.js"
 import DocumentShortcuts from "../components/documents/DocumentShortcuts.vue"
 import { withShortcutHint } from "../utils/documentShortcuts.js"
@@ -149,8 +164,12 @@ import CuttingPlanActions from "./cutting/CuttingPlanActions.vue"
 import DocumentPrintButton from "./cutting/DocumentPrintButton.vue"
 import CuttingPlanSidebar from "./cutting/CuttingPlanSidebar.vue"
 import CuttingPlanTabs from "./cutting/CuttingPlanTabs.vue"
+import CuttingPlanVerifyButton from "./cutting/CuttingPlanVerifyButton.vue"
 import CuttingPlanEditor from "./cutting/plan/CuttingPlanEditor.vue"
 import { PLANNING_ROUTES } from "./planning/planningViews.js"
+
+const CCR_PRINT_FORMAT = "Essdee Cutting Plan CCR"
+const CCR_LETTER_HEAD = "Essdee Knitting Mills Private Limited"
 
 const props = defineProps({
 	backTo: { type: String, default: "/cutting/plans" },
@@ -196,7 +215,13 @@ const duplicateAction = useDuplicateAction({
 	busy: () => workspaceLoading.value || Boolean(lifecycleBusy.value),
 	router,
 })
+const canPrintCcr = computed(() => Boolean(
+	workspaceData.value.permissions?.can_print
+	&& (workspaceData.value.print_formats || []).some((option) => option.format === CCR_PRINT_FORMAT),
+))
 const duplicateActions = computed(() => duplicateAction.value ? [duplicateAction.value] : [])
+const linksVisible = ref(false)
+const viewActions = computed(() => [...duplicateActions.value, { key: "show_links", label: "Show Links", icon: "pi pi-link", command: () => { linksVisible.value = true } }])
 const showSidebar = computed(() => Boolean(
 	workspaceLoading.value
 	|| workspaceData.value.permissions?.can_read_marker
@@ -294,6 +319,10 @@ async function confirmLifecycleAction() {
 	}
 }
 
+function showTab(tab) {
+	router.replace({ query: { ...route.query, tab }, hash: route.hash, state: preserveListNavigationState() })
+}
+
 function refreshPage() {
 	formView.value?.reload({ background: true })
 }
@@ -371,7 +400,7 @@ watch(cuttingPlanId, probeEditor, { immediate: true })
 	gap: var(--erp-space-3);
 }
 
-@media (max-width: 620px) {
+@media (max-width: 640px) {
 	.cutting-plan-workspace-error { align-items: stretch; flex-direction: column; }
 }
 
@@ -569,6 +598,19 @@ watch(cuttingPlanId, probeEditor, { immediate: true })
 		flex-basis: 100%;
 		padding-left: 0;
 		border-left: 0;
+	}
+}
+
+@media (max-width: 640px) {
+	.cutting-plan-layout :deep(.form-toolbar) {
+		padding: 8px 10px;
+	}
+	.cutting-plan-main {
+		padding: 8px;
+	}
+	.cutting-plan-header-fact--lot,
+	.cutting-plan-header-fact--item {
+		max-width: 100%;
 	}
 }
 </style>

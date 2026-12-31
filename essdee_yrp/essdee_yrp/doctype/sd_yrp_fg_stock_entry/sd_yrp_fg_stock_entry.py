@@ -9,8 +9,6 @@ from frappe.model.document import Document
 from frappe.utils import cint, cstr, flt
 from yrp.stock.dimensions import apply_dimension_defaults, get_dimension_fieldnames
 from yrp.stock.uom import apply_item_uom
-from yrp.stock.utils import get_stock_balance
-from yrp.yrp.doctype.yrp_item_price.yrp_item_price import get_item_variant_price
 
 
 class SDYRPFGStockEntry(Document):
@@ -29,25 +27,16 @@ class SDYRPFGStockEntry(Document):
 		apply_item_uom(row, item_field="item_variant")
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
 		if not flt(row.rate):
-			dimensions = {fieldname: row.get(fieldname) for fieldname in get_dimension_fieldnames()}
-			row.rate = get_stock_balance(
-				row.item_variant,
-				self.warehouse,
-				posting_date=self.posting_date,
-				posting_time=self.posting_time,
-				with_valuation_rate=True,
-				uom=row.uom,
-				**dimensions,
-			)[1]
-			if not flt(row.rate):
-				row.rate = get_item_variant_price(row.item_variant, variant_uom=row.uom)
+			sle_rate = get_last_sle_valuation_rate(row.item_variant)
+			row.rate = flt(sle_rate) * (flt(row.conversion_factor) or 1)
 		if not self.consumed and flt(row.rate) <= 0 and not row.allow_zero_valuation_rate:
 			frappe.throw(
 				_("Row {0}: A positive valuation rate is required for stock receipt.").format(row.idx)
 			)
 
 	def before_submit(self):
-		_validate_warehouse_user(self.warehouse)
+		if not self.flags.ignore_permissions:
+			_validate_warehouse_user(self.warehouse)
 
 	def on_submit(self):
 		if self.yrp_stock_entry:
@@ -57,15 +46,23 @@ class SDYRPFGStockEntry(Document):
 			frappe.throw(_("The linked YRP Stock Entry is not valid for this document."))
 
 		stock_entry = self._make_yrp_stock_entry()
+		if self.flags.ignore_permissions:
+			stock_entry.flags.ignore_permissions = True
 		stock_entry.insert()
+		if self.flags.ignore_permissions:
+			stock_entry.flags.ignore_permissions = True
 		stock_entry.submit()
 		self.db_set("yrp_stock_entry", stock_entry.name, update_modified=False)
 
 	def before_cancel(self):
-		self.ignore_linked_doctypes = (
-			"YRP Stock Entry",
-			"YRP Stock Ledger Entry",
-			"YRP Repost Item Valuation",
+		self.ignore_linked_doctypes = tuple(
+			{
+				*tuple(getattr(self, "ignore_linked_doctypes", ()) or ()),
+				"YRP Stock Entry",
+				"YRP Stock Ledger Entry",
+				"YRP Repost Item Valuation",
+				"YRP Goods Received Note",
+			}
 		)
 		if self.yrp_stock_entry:
 			stock_entry = frappe.get_doc("YRP Stock Entry", self.yrp_stock_entry)
@@ -75,6 +72,8 @@ class SDYRPFGStockEntry(Document):
 				# The child Stock Entry is generated and owned by this FG voucher. Its
 				# backlink must not prevent the parent-controlled cancellation.
 				stock_entry.ignore_linked_doctypes = (self.doctype,)
+				if self.flags.ignore_permissions:
+					stock_entry.flags.ignore_permissions = True
 				stock_entry.cancel()
 			return
 
@@ -91,7 +90,8 @@ class SDYRPFGStockEntry(Document):
 			self._cancel_migrated_ledger_entries()
 
 	def _make_yrp_stock_entry(self):
-		frappe.has_permission("YRP Stock Entry", "create", throw=True)
+		if not self.flags.ignore_permissions:
+			frappe.has_permission("YRP Stock Entry", "create", throw=True)
 		doc = frappe.new_doc("YRP Stock Entry")
 		doc.purpose = "Material Consumed" if self.consumed else "Material Receipt"
 		doc.edit_posting_date_and_time = 1
@@ -108,12 +108,13 @@ class SDYRPFGStockEntry(Document):
 		detail_meta = frappe.get_meta("YRP Stock Entry Detail")
 		fg_lot = get_default_fg_lot()
 		for source in self.items:
+			rate = flt(source.rate) / (flt(source.conversion_factor) or 1)
 			values = {
 				"item": source.item_variant,
 				"qty": source.qty,
 				"uom": source.uom,
-				"rate": flt(source.rate) / (flt(source.conversion_factor) or 1),
-				"allow_zero_valuation_rate": source.allow_zero_valuation_rate,
+				"rate": rate,
+				"allow_zero_valuation_rate": 0 if rate > 0 else source.allow_zero_valuation_rate,
 			}
 			for fieldname, value in get_stock_dimensions(source, fg_lot).items():
 				if detail_meta.get_field(fieldname):
@@ -122,11 +123,12 @@ class SDYRPFGStockEntry(Document):
 		return doc
 
 	def _cancel_migrated_ledger_entries(self):
-		from yrp.stock.stock_ledger import make_sl_entries
+		from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 		entries = []
 		fg_lot = get_default_fg_lot()
 		for row in self.items:
+			effective_rate = flt(row.rate) / (flt(row.conversion_factor) or 1)
 			entry = frappe._dict(
 				item=row.item_variant,
 				warehouse=self.warehouse,
@@ -137,13 +139,59 @@ class SDYRPFGStockEntry(Document):
 				voucher_detail_no=row.name,
 				uom=row.stock_uom,
 				qty=flt(row.stock_qty) * (-1 if self.consumed else 1),
-				rate=(flt(row.rate) / (flt(row.conversion_factor) or 1)) if not self.consumed else 0,
-				outgoing_rate=(flt(row.rate) / (flt(row.conversion_factor) or 1)) if self.consumed else 0,
+				rate=effective_rate if not self.consumed else 0,
+				outgoing_rate=effective_rate if self.consumed else 0,
 			)
 			entry.update(get_stock_dimensions(row, fg_lot))
 			entries.append(entry)
 		entries.reverse()
 		make_sl_entries(entries, cancel=True)
+
+
+def get_last_sle_valuation_rate(item_variant: str) -> float:
+	"""Return the latest non-zero valuation_rate (per stock UOM) from YRP Stock Ledger Entry.
+
+	Does not filter by lot or warehouse — takes the latest positive valuation_rate
+	recorded in the stock ledger for this item (falling back to sibling variants of
+	the same Item template if this size variant has none yet), or 0.0 if none exists.
+	"""
+	if not item_variant:
+		return 0.0
+
+	row = frappe.db.sql(
+		"""
+		SELECT valuation_rate
+		FROM `tabYRP Stock Ledger Entry`
+		WHERE is_cancelled = 0
+		  AND item = %(item)s
+		  AND IFNULL(valuation_rate, 0) > 0
+		ORDER BY posting_datetime DESC, creation DESC
+		LIMIT 1
+		""",
+		{"item": item_variant},
+	)
+	if row and flt(row[0][0]) > 0:
+		return flt(row[0][0])
+
+	template = frappe.db.get_value("Item", item_variant, "variant_of")
+	if template:
+		row = frappe.db.sql(
+			"""
+			SELECT sle.valuation_rate
+			FROM `tabYRP Stock Ledger Entry` sle
+			INNER JOIN `tabItem` i ON i.name = sle.item
+			WHERE sle.is_cancelled = 0
+			  AND i.variant_of = %(template)s
+			  AND IFNULL(sle.valuation_rate, 0) > 0
+			ORDER BY sle.posting_datetime DESC, sle.creation DESC
+			LIMIT 1
+			""",
+			{"template": template},
+		)
+		if row and flt(row[0][0]) > 0:
+			return flt(row[0][0])
+
+	return 0.0
 
 
 def get_default_fg_lot() -> str:

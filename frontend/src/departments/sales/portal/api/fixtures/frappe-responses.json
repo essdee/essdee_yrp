@@ -1,0 +1,124 @@
+{
+	"validation": {
+		"status": 417,
+		"body": {
+			"exception": "frappe.exceptions.ValidationError: Enter a valid 10 digit mobile number.",
+			"exc_type": "ValidationError",
+			"_exc_source": "essdee_yrp_partner (app)",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 158, in application\\n    response = frappe.api.handle(request)\\n  File \\\"apps/frappe/frappe/api/__init__.py\\\", line 63, in handl\\n...\\nfrappe.exceptions.ValidationError: Enter a valid 10 digit mobile number.\"]",
+			"_server_messages": "[\"{\\\"message\\\":\\\"Enter a valid 10 digit mobile number.\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Invalid Mobile Number\\\",\\\"indicator\\\":\\\"red\\\",\\\"raise_exception\\\":1,\\\"__frappe_exc_id\\\":\\\"76f56b6ff1da92be078eb251a134f4eb2fbe8f0031d0218325a9ffe3\\\"}\"]"
+		}
+	},
+	"mandatory": {
+		"status": 417,
+		"body": {
+			"exception": "frappe.exceptions.MandatoryError: [ToDo, 9j2mb4mbur]: description",
+			"exc_type": "MandatoryError",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 158, in application\\n    response = frappe.api.handle(request)\\n  File \\\"apps/frappe/frappe/api/__init__.py\\\", line 63, in handl\\n...\\nfrappe.exceptions.MandatoryError: [ToDo, 9j2mb4mbur]: description\"]",
+			"_server_messages": "[\"{\\\"message\\\":\\\"Error: Value missing for ToDo: Description\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\"}\"]"
+		}
+	},
+	"permission": {
+		"status": 403,
+		"body": {
+			"exception": "frappe.exceptions.PermissionError: You are not permitted to access this resource. Login to accessFunction frappe.client.get_list is not whitelisted.",
+			"exc_type": "PermissionError",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 158, in application\\n    response = frappe.api.handle(request)\\n  File \\\"apps/frappe/frappe/api/__init__.py\\\", line 63, in handl\\n...\\nfrappe.exceptions.PermissionError: You are not permitted to access this resource. Login to accessFunction frappe.client.get_list is not whitelisted.\"]",
+			"_server_messages": "[\"{\\\"message\\\":\\\"You are not permitted to access this resource. Login to accessFunction <strong>frappe.client.get_list</strong> is not whitelisted.\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Method Not Allowed\\\",\\\"indicator\\\":\\\"red\\\",\\\"raise_exception\\\":1,\\\"__frappe_exc_id\\\":\\\"82d918c285dbfe062c67513ed39e316a7e3c9dd397d819f8ee755fdf\\\"}\"]"
+		}
+	},
+	"not_found": {
+		"status": 404,
+		"body": {
+			"exc_type": "DoesNotExistError",
+			"_server_messages": "[\"{\\\"message\\\":\\\"ToDo does-not-exist not found\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\",\\\"indicator\\\":\\\"red\\\",\\\"raise_exception\\\":1,\\\"__frappe_exc_id\\\":\\\"af3b5093db23def8f6d5112d9c01894280c1372fa939c8e5c05f336a\\\"}\"]"
+		}
+	},
+	"csrf": {
+		"status": 400,
+		"body": {
+			"exception": "frappe.exceptions.CSRFTokenError: Invalid Request",
+			"exc_type": "CSRFTokenError",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 139, in application\\n    init_request(request)\\n    ~~~~~~~~~~~~^^^^^^^^^\\n  File \\\"apps/frappe/frappe/app.py\\\", line 242, in ini\\n...\\nfrappe.exceptions.CSRFTokenError: Invalid Request\"]",
+			"_server_messages": "[\"{\\\"message\\\":\\\"Invalid Request\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\",\\\"indicator\\\":\\\"red\\\",\\\"raise_exception\\\":1,\\\"__frappe_exc_id\\\":\\\"cd8d5504a455ee54822e48813ff29f5fd6e52273cb96e0cd29ce11d4\\\"}\"]"
+		}
+	},
+	"server_error": {
+		"status": 500,
+		"body": {
+			"exception": "TypeError: 'int' object is not iterable",
+			"exc_type": "TypeError",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 158, in application\\n    response = frappe.api.handle(request)\\n  File \\\"apps/frappe/frappe/api/__init__.py\\\", line 63, in handl\\n...\\nTypeError: 'int' object is not iterable\"]"
+		}
+	},
+	"rate_limited": {
+		"status": 429,
+		"body": {
+			"exception": "frappe.exceptions.RateLimitExceededError: You hit the rate limit because of too many requests. Please try after sometime.",
+			"exc_type": "RateLimitExceededError",
+			"_exc_source": "essdee_yrp_partner (app)",
+			"exc": "[\"Traceback (most recent call last):\\n  File \\\"apps/frappe/frappe/app.py\\\", line 158, in application\\n    response = frappe.api.handle(request)\\n  File \\\"apps/frappe/frappe/api/__init__.py\\\", line 63, in handl\\n...\\nfrappe.exceptions.RateLimitExceededError: You hit the rate limit because of too many requests. Please try after sometime.\"]",
+			"_server_messages": "[\"{\\\"message\\\":\\\"You hit the rate limit because of too many requests. Please try after sometime.\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\",\\\"indicator\\\":\\\"red\\\",\\\"raise_exception\\\":1,\\\"__frappe_exc_id\\\":\\\"95e25593760159074db517264abeccd3f7631ada4a9c4ee2fa848aae\\\"}\"]"
+		}
+	},
+	"success_messages": {
+		"status": 200,
+		"body": {
+			"docs": [
+				{
+					"name": "bj2o6ch1qj",
+					"doctype": "ToDo",
+					"description": "api payload capture"
+				}
+			],
+			"docinfo": {
+				"user_info": {
+					"Administrator": {
+						"fullname": "Administrator",
+						"image": null,
+						"name": "Administrator",
+						"email": "admin@example.com",
+						"time_zone": null
+					}
+				},
+				"comments": [],
+				"shared": [],
+				"assignment_logs": [],
+				"attachment_logs": [],
+				"info_logs": [],
+				"like_logs": [],
+				"workflow_logs": [],
+				"doctype": "ToDo",
+				"name": "bj2o6ch1qj",
+				"attachments": [],
+				"communications": [],
+				"automated_messages": [],
+				"versions": [],
+				"assignments": [],
+				"permissions": {
+					"select": 1,
+					"read": 1,
+					"write": 1,
+					"create": 1,
+					"delete": 1,
+					"submit": 0,
+					"cancel": 1,
+					"amend": 1,
+					"print": 1,
+					"email": 1,
+					"report": 1,
+					"import": 0,
+					"export": 1,
+					"share": 1
+				},
+				"views": [],
+				"additional_timeline_content": [],
+				"milestones": [],
+				"is_document_followed": null,
+				"tags": "",
+				"document_email": null
+			},
+			"_server_messages": "[\"{\\\"message\\\":\\\"Saved\\\",\\\"as_table\\\":false,\\\"title\\\":\\\"Message\\\",\\\"indicator\\\":\\\"green\\\",\\\"alert\\\":1}\"]"
+		}
+	}
+}

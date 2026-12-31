@@ -28,8 +28,9 @@ from essdee_yrp.finishing.insights import (
 	get_fp_stock_balance_details,
 )
 from essdee_yrp.finishing.inward import (
-	cache_selected_size,
+	cache_print_selection,
 	get_finishing_plan_inward_details,
+	get_inward_print_options,
 	get_part_value,
 )
 from essdee_yrp.finishing.ocr import (

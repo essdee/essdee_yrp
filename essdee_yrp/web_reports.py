@@ -66,7 +66,7 @@ def get_reports() -> list[WebReport]:
 			key="planning-inhouse-quantity", kind="callable",
 			runner="essdee_yrp.planning.reports.inhouse_quantity.run",
 			access="essdee_yrp.planning.reports.inhouse_quantity.require_access",
-			filters={"lot": ("Link", "SD YRP Lot"), "process": ("Link", "YRP Process")},
+			filters={"lot": ("Link", "SD YRP Lot"), "process": ("Link", "YRP Process"), "supplier": ("Link", "Supplier")},
 			permission_doctypes=("YRP Work Order", "SD YRP Lot"),
 			dependency_doctypes="essdee_yrp.planning.reports.inhouse_quantity.dependency_doctypes", background="never",
 		),
@@ -181,11 +181,80 @@ def get_reports() -> list[WebReport]:
 				"missing_bound": "background",
 			},
 		),
+		WebReport(
+			key="planning-target-tracking",
+			kind="callable",
+			runner="essdee_yrp.planning.reports.target_tracking.run",
+			access="essdee_yrp.planning.reports.target_tracking.require_access",
+			filters={"mode": "Select", "date": "Date"},
+			permission_doctypes=("SD YRP Target Tracking",),
+			dependency_doctypes="essdee_yrp.planning.reports.target_tracking.dependency_doctypes",
+			background="never",
+		),
+		WebReport(
+			key="planning-target-tracking-range",
+			kind="callable",
+			runner="essdee_yrp.planning.reports.target_tracking.run",
+			access="essdee_yrp.planning.reports.target_tracking.require_access",
+			filters={"mode": "Select", "from_date": "Date", "to_date": "Date"},
+			permission_doctypes=("SD YRP Target Tracking",),
+			dependency_doctypes="essdee_yrp.planning.reports.target_tracking.dependency_doctypes",
+			background="always",
+		),
+		WebReport(
+			key="cutting-work-entry-daily",
+			kind="callable",
+			runner="essdee_yrp.hr.work_entry_report.run_cutting_daily",
+			access="essdee_yrp.hr.work_entry_report.require_cutting_access",
+			filters={"date": "Date", "employee": "Data", "employees": "JSON"},
+			permission_doctypes=("SD YRP Work Entry",),
+			dependency_doctypes="essdee_yrp.hr.work_entry_report.work_entry_report_dependency_doctypes",
+			background="never",
+		),
+		WebReport(
+			key="cutting-work-entry-range",
+			kind="callable",
+			runner="essdee_yrp.hr.work_entry_report.run_cutting_range",
+			access="essdee_yrp.hr.work_entry_report.require_cutting_access",
+			filters={"from_date": "Date", "to_date": "Date", "employee": "Data", "employees": "JSON"},
+			permission_doctypes=("SD YRP Work Entry",),
+			dependency_doctypes="essdee_yrp.hr.work_entry_report.work_entry_report_dependency_doctypes",
+			background="always",
+		),
+		WebReport(
+			key="finishing-work-entry-daily",
+			kind="callable",
+			runner="essdee_yrp.hr.work_entry_report.run_finishing_daily",
+			access="essdee_yrp.hr.work_entry_report.require_finishing_access",
+			filters={"date": "Date", "employee": "Data", "employees": "JSON"},
+			permission_doctypes=("SD YRP Work Entry",),
+			dependency_doctypes="essdee_yrp.hr.work_entry_report.work_entry_report_dependency_doctypes",
+			background="never",
+		),
+		WebReport(
+			key="finishing-work-entry-range",
+			kind="callable",
+			runner="essdee_yrp.hr.work_entry_report.run_finishing_range",
+			access="essdee_yrp.hr.work_entry_report.require_finishing_access",
+			filters={"from_date": "Date", "to_date": "Date", "employee": "Data", "employees": "JSON"},
+			permission_doctypes=("SD YRP Work Entry",),
+			dependency_doctypes="essdee_yrp.hr.work_entry_report.work_entry_report_dependency_doctypes",
+			background="always",
+		),
 	]
 
 
 def purchase_order_dependency_doctypes(filters=None) -> list[str]:
-	return ["Item", "Purchase Order", "Purchase Order Item", "SD YRP Lot", "Supplier", "UOM", "User"]
+	return [
+		"Item",
+		"Purchase Order",
+		"Purchase Order Item",
+		"SD YRP Lot",
+		"SD YRP Purchase Order Production Order",
+		"Supplier",
+		"UOM",
+		"User",
+	]
 
 
 def finishing_plan_dependency_doctypes(filters=None) -> list[str]:

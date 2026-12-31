@@ -23,15 +23,43 @@ frappe.ui.form.on("SD YRP Cut Panel Movement", {
 			}
 		}
 		if (frm.doc.docstatus === 1) {
-			const active = frm.doc.__onload?.active_root_transactions || [];
-			const unexpected = active.filter(
+			const submitted = frm.doc.__onload?.submitted_root_transactions || [];
+			const unexpected = submitted.filter(
 				(row) => row.doctype !== frm.doc.against || row.name !== frm.doc.against_id,
 			);
-			if (unexpected.length || (!frm.doc.against_id && active.length)) {
-				show_active_transaction_warning(frm, active);
+			if (unexpected.length) {
+				show_submitted_transaction_warning(frm, submitted);
 			} else if (!frm.doc.against_id) {
 				add_create_buttons(frm);
 			}
+		}
+	},
+
+	cutting_plan(frm) {
+		if (frm.doc.docstatus !== 0 || frm.is_new() || !frm.cutting_movement) {
+			return;
+		}
+		if (frm.doc.from_warehouse && frm.doc.lot && (!frm.doc.movement_from_cutting || frm.doc.cutting_plan)) {
+			fetch_panels(frm);
+		} else {
+			frm.cutting_movement.load_data({});
+			frm.doc.movement_data = JSON.stringify({});
+		}
+	},
+
+	movement_from_cutting(frm) {
+		if (!frm.doc.movement_from_cutting && frm.doc.cutting_plan) {
+			frm.set_value("cutting_plan", "");
+			return;
+		}
+		if (frm.doc.docstatus !== 0 || frm.is_new() || !frm.cutting_movement) {
+			return;
+		}
+		if (frm.doc.movement_from_cutting && !frm.doc.cutting_plan) {
+			frm.cutting_movement.load_data({});
+			frm.doc.movement_data = JSON.stringify({});
+		} else if (frm.doc.from_warehouse && frm.doc.lot) {
+			fetch_panels(frm);
 		}
 	},
 
@@ -42,18 +70,16 @@ frappe.ui.form.on("SD YRP Cut Panel Movement", {
 	},
 });
 
-function show_active_transaction_warning(frm, active) {
-	const references = active
-		.map((row) => `${row.doctype} ${row.name} (${row.docstatus ? __("Submitted") : __("Draft")})`)
-		.join(", ");
+function show_submitted_transaction_warning(frm, submitted) {
+	const references = submitted.map((row) => `${row.doctype} ${row.name}`).join(", ");
 	frm.dashboard.set_headline(
-		__("This Cut Panel Movement already has active transaction(s): {0}. Resolve them before creating another transaction.", [references]),
+		__("This Cut Panel Movement is already moved by submitted transaction(s): {0}.", [references]),
 	);
-	for (const row of active) {
+	for (const row of submitted) {
 		frm.add_custom_button(
 			__("Open {0}", [row.name]),
 			() => frappe.set_route("Form", row.doctype, row.name),
-			__("Active Transactions"),
+			__("Submitted Transactions"),
 		);
 	}
 }
@@ -88,7 +114,9 @@ function fetch_panels(frm) {
 	if (!frm.doc.from_warehouse || !frm.doc.lot) {
 		frappe.throw(__("Set From Warehouse and Lot before fetching panels."));
 	}
-	frm.cutting_movement.load_data({});
+	if (frm.cutting_movement) {
+		frm.cutting_movement.load_data({});
+	}
 	frappe.call({
 		method: `${CPM_METHOD}.get_cut_bundle_unmoved_data`,
 		args: {
@@ -97,7 +125,7 @@ function fetch_panels(frm) {
 			posting_date: frm.doc.posting_date,
 			posting_time: frm.doc.posting_time,
 			movement_from_cutting: frm.doc.movement_from_cutting,
-			cutting_plan: frm.doc.cutting_plan,
+			cutting_plan: frm.doc.movement_from_cutting ? frm.doc.cutting_plan : null,
 			// Frappe form calls serialise booleans as text; cint("true") is 0.
 			// Send the numeric flag so collapsed ledger rows reach the rendered UI.
 			get_collapsed: 1,
@@ -105,7 +133,9 @@ function fetch_panels(frm) {
 		freeze: true,
 		freeze_message: __("Fetching available bundles..."),
 		callback(r) {
-			frm.cutting_movement.load_data(r.message || {});
+			if (frm.cutting_movement) {
+				frm.cutting_movement.load_data(r.message || {});
+			}
 			frm.doc.movement_data = JSON.stringify(r.message || {});
 			frm.dirty();
 		},
@@ -207,6 +237,7 @@ function open_new_transaction(doctype, values) {
 	frappe.model.with_doctype(doctype, () => {
 		const doc = frappe.model.get_new_doc(doctype);
 		const prepared_item_details = values?.item_details || [];
+		const prepared_correction_item_details = values?.correction_item_details || [];
 		const ignored = new Set(["items", "correction_items", "correction_item_details"]);
 		for (const [fieldname, value] of Object.entries(values || {})) {
 			if (ignored.has(fieldname)) continue;
@@ -217,6 +248,9 @@ function open_new_transaction(doctype, values) {
 			if (frappe.meta.has_field(doctype, fieldname)) {
 				doc[fieldname] = value;
 			}
+		}
+		if (doctype === "YRP Delivery Challan") {
+			doc.correction_item_details = JSON.stringify(prepared_correction_item_details);
 		}
 		if (!doc.posting_date) doc.posting_date = frappe.datetime.nowdate();
 		if (!doc.posting_time) {
@@ -235,6 +269,14 @@ function open_new_transaction(doctype, values) {
 				cur_frm.doc.item_details = JSON.stringify(prepared_item_details);
 				if (cur_frm.itemEditor) {
 					cur_frm.itemEditor.load_data(prepared_item_details);
+				}
+				if (doctype === "YRP Delivery Challan") {
+					cur_frm.clear_table("correction_items");
+					cur_frm.refresh_field("correction_items");
+					cur_frm.doc.correction_item_details = JSON.stringify(prepared_correction_item_details);
+					if (cur_frm.correctionEditor) {
+						cur_frm.correctionEditor.load_data(prepared_correction_item_details);
+					}
 				}
 				cur_frm.dirty();
 			});

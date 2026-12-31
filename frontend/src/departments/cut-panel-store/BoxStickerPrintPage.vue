@@ -14,7 +14,7 @@
 				<div v-if="!loading" class="box-sticker-page__actions">
 					<DocumentDeleteButton v-if="record?.name" doctype="SD YRP Box Sticker Print" :name="record.name" :docstatus="record.docstatus" :disabled="busy" :redirect-to="backTo" @deleted="documentDeleted" />
 					<DocumentPrintButton v-if="record?.name" doctype="SD YRP Box Sticker Print" :name="record.name" :docstatus="record.docstatus" :disabled="busy" />
-					<DocumentActionStrip v-if="actions.length" class="erp-page-header__actions" :actions="actions" />
+					<DocumentActionStrip class="erp-page-header__actions" :actions="actions" doctype="SD YRP Box Sticker Print" :docname="record?.name || ''" />
 				</div>
 			</header>
 
@@ -95,7 +95,10 @@
 			<section class="box-sticker-rows" aria-label="Box Sticker size rows">
 				<header class="box-sticker-section-head">
 					<div><h3>Box Sticker Print Details</h3></div>
-					<strong>{{ rows.length }} {{ rows.length === 1 ? "size" : "sizes" }}</strong>
+					<div>
+						<strong>{{ rows.length }} {{ rows.length === 1 ? "size" : "sizes" }}</strong>
+						<Button v-if="canEdit" label="Add Row" icon="pi pi-plus" size="small" severity="secondary" outlined :disabled="busy" @click="addRow" />
+					</div>
 				</header>
 
 				<div v-if="rows.length" ref="tableWrap" class="box-sticker-table-wrap" tabindex="0" role="region" aria-label="Box Sticker quantities">
@@ -111,11 +114,27 @@
 								<th>Allowed</th>
 								<th>Remaining</th>
 								<th :class="{ 'box-sticker-print-column': canPrint }">Print Quantity</th>
+								<th v-if="canEdit"><span class="p-hidden-accessible">Remove</span></th>
 							</tr>
 						</thead>
 						<tbody>
 							<tr v-for="(row, index) in rows" :key="row.name || `${row.size}-${index}`">
-								<td><strong>{{ row.size || "Not set" }}</strong></td>
+								<td>
+									<LinkField
+										v-if="canEdit && !row.name"
+										v-model="row.size"
+										doctype="YRP Item Attribute Value"
+										placeholder="Search Size…"
+										:search-handler="searchSizes"
+										create-value-field="attribute_value"
+										:create-values="{ attribute_name: 'Size' }"
+										:show-open-button="false"
+										:aria-label="`Size for row ${index + 1}`"
+										:disabled="busy"
+										@update:model-value="markDirty"
+									/>
+									<strong v-else>{{ row.size || "Not set" }}</strong>
+								</td>
 								<td class="box-sticker-number-cell">
 									<InputNumber
 										v-if="canEdit"
@@ -165,8 +184,8 @@
 									/>
 									<span v-else>{{ number(row.allow_excess_percentage) }}%</span>
 								</td>
-								<td class="box-sticker-number-cell"><span>{{ authoritativeNumber(row.allowed_quantity) }}</span></td>
-								<td class="box-sticker-number-cell"><span>{{ authoritativeNumber(row.remaining_quantity) }}</span></td>
+								<td class="box-sticker-number-cell"><span>{{ authoritativeNumber(allowedQuantity(row)) }}</span></td>
+								<td class="box-sticker-number-cell"><span>{{ authoritativeNumber(remainingQuantity(row)) }}</span></td>
 								<td class="box-sticker-print-quantity">
 									<InputNumber
 										v-model="row.print_quantity"
@@ -178,6 +197,9 @@
 										fluid
 										@update:model-value="printHint = ''"
 									/>
+								</td>
+								<td v-if="canEdit">
+									<Button icon="pi pi-trash" severity="danger" text size="small" :aria-label="`Remove row ${index + 1}`" :disabled="busy" @click="removeRow(index)" />
 								</td>
 							</tr>
 						</tbody>
@@ -249,6 +271,7 @@
 <script setup>
 import DocumentPrintButton from "../../components/documents/DocumentPrintButton.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"
+import { callMethod } from "../../api/frappe.js"
 import Button from "primevue/button"
 import Checkbox from "primevue/checkbox"
 import InputNumber from "primevue/inputnumber"
@@ -559,6 +582,34 @@ async function loadSourceRows(values = sourcePreviewValues()) {
 function documentValueChanged() {
 	markDirty()
 	revokePreviewUrl()
+}
+
+function addRow() {
+	rows.value.push(...normaliseRows([{ size: "", allow_excess_percentage: 5 }]))
+	markDirty()
+}
+
+/** Size choices as plain values, the same form the fetched rows use. */
+async function searchSizes(text) {
+	const values = await callMethod("yrp.yrp.doctype.yrp_item.yrp_item.search_item_attribute_values", { txt: text, attribute: "Size", page_len: 20 })
+	return (values || []).map((value) => ({ name: value, label: value }))
+}
+
+/** Mirrors the server's allowed quantity: unlimited when excess is allowed, else quantity plus the excess percentage. */
+function allowedQuantity(row) {
+	if (row.allow_excess_quantity) return null
+	const quantity = Number(row.quantity || 0)
+	return quantity + Math.ceil(quantity * Number(row.allow_excess_percentage || 0) / 100)
+}
+
+function remainingQuantity(row) {
+	const allowed = allowedQuantity(row)
+	return allowed === null ? null : Math.max(allowed - Number(row.printed_quantity || 0), 0)
+}
+
+function removeRow(index) {
+	rows.value.splice(index, 1)
+	markDirty()
 }
 
 function markDirty() {
@@ -1077,5 +1128,5 @@ function clone(value) {
 .box-sticker-page__loading,.box-sticker-page__body{display:grid;gap:12px}.box-sticker-document,.box-sticker-rows,.box-sticker-preview{min-width:0;overflow:hidden;border:1px solid var(--erp-border);border-radius:var(--erp-panel-radius);background:var(--erp-surface)}.box-sticker-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:43px;padding:9px 12px;border-bottom:1px solid var(--erp-border);background:var(--erp-surface-soft)}.box-sticker-section-head>div{display:flex;align-items:center;gap:9px;min-width:0}.box-sticker-section-head h3{margin:0;color:var(--erp-text);font-size:.95rem}.box-sticker-section-head>strong,.box-sticker-section-head>em{color:var(--erp-text-muted);font-size:var(--erp-font-size-caption);font-style:normal}.box-sticker-document__status--1{color:var(--erp-accent-hover)!important}.box-sticker-document__status--2{color:var(--erp-danger)!important}.box-sticker-document__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:12px;padding:12px}.box-sticker-field,.box-sticker-context{display:grid;gap:7px}.box-sticker-context strong{display:block;min-height:auto;padding:2px 0 7px;border:0;border-bottom:1px solid var(--erp-border);border-radius:0;background:transparent;color:var(--erp-text);font-size:13px;font-weight:750}.box-sticker-check{display:flex;align-items:center;gap:9px;min-height:40px;padding:8px 10px;border:1px solid var(--erp-border);border-radius:var(--erp-control-radius);background:var(--erp-surface-soft);cursor:pointer}.box-sticker-check>span{display:grid;gap:2px}.box-sticker-check strong{color:var(--erp-text);font-size:var(--erp-font-size-caption)}.box-sticker-check small{color:var(--erp-text-muted);font-size:var(--erp-font-size-min);line-height:1.3}.box-sticker-table-wrap{max-width:100%;overflow:auto}.box-sticker-table-wrap table{width:100%;min-width:900px;border-collapse:collapse}.box-sticker-table-wrap th{padding:8px 9px;border-bottom:1px solid var(--erp-border);background:var(--erp-surface-muted);color:var(--erp-text-muted);font-size:var(--erp-font-size-min);line-height:1.3;text-align:center;text-transform:uppercase;vertical-align:middle}.box-sticker-table-wrap th.box-sticker-print-column{background:color-mix(in srgb,var(--erp-accent) 14%,var(--erp-surface-muted));color:var(--erp-accent-hover)}.box-sticker-table-wrap td{height:52px;padding:7px 9px;border-bottom:1px solid var(--erp-border-subtle);color:var(--erp-text-secondary);font-size:12px;text-align:center;vertical-align:middle}.box-sticker-table-wrap tbody tr:last-child td{border-bottom:0}.box-sticker-table-wrap td>strong{color:var(--erp-text)}.box-sticker-number-cell{min-width:90px}.box-sticker-print-quantity{min-width:110px}.box-sticker-print-hint{color:var(--erp-warning)!important;font-weight:700}.box-sticker-empty{display:grid;min-height:250px;padding:32px;color:var(--erp-text-muted);text-align:center;place-content:center;justify-items:center}.box-sticker-empty i{margin-bottom:11px;color:var(--erp-accent);font-size:24px}.box-sticker-empty strong{margin-bottom:4px;color:var(--erp-text);font-size:14px}.box-sticker-empty span{max-width:360px;font-size:12px;line-height:1.5}.box-sticker-preview__canvas{display:grid;min-height:180px;padding:14px;background:color-mix(in srgb,var(--erp-surface-muted) 65%,var(--erp-surface));place-items:center}.box-sticker-preview__canvas img{display:block;width:auto;max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--erp-border-strong);border-radius:var(--erp-control-radius);background:white;box-shadow:0 9px 24px color-mix(in srgb,var(--erp-accent-hover) 10%,transparent)}.box-sticker-preview__message{display:grid;max-width:280px;justify-items:center;color:var(--erp-text-muted);text-align:center}.box-sticker-preview__message i{margin-bottom:10px;color:var(--erp-border-strong);font-size:27px}.box-sticker-preview__message strong{margin-bottom:5px;color:var(--erp-text);font-size:13px}.box-sticker-preview__message span{font-size:12px;line-height:1.5}.box-sticker-preview__message--error i{color:var(--erp-danger)}.box-sticker-preview>footer{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--erp-border);color:var(--erp-text-muted);font-size:var(--erp-font-size-min)}.box-sticker-table-wrap :deep(.p-inputnumber-input){min-width:64px;padding:7px 8px;font-size:12px;text-align:center}
 .box-sticker-table-wrap td:first-child,.box-sticker-table-wrap th:first-child{position:sticky;left:0;z-index:1;white-space:nowrap;background:var(--erp-surface);box-shadow:1px 0 0 var(--erp-border-subtle)}.box-sticker-table-wrap th:first-child{background:var(--erp-surface-muted)}
 @media(max-width:1050px){.box-sticker-document__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.box-sticker-document__grid{grid-template-columns:1fr}.box-sticker-page__header{align-items:flex-start;flex-direction:column}.box-sticker-preview__canvas{min-height:180px;padding:12px}.box-sticker-preview__canvas img{max-height:220px}.box-sticker-empty{min-height:160px;padding:22px}}
+@media(max-width:640px){.box-sticker-document__grid{grid-template-columns:1fr}.box-sticker-page__header{align-items:flex-start;flex-direction:column}.box-sticker-preview__canvas{min-height:180px;padding:12px}.box-sticker-preview__canvas img{max-height:220px}.box-sticker-empty{min-height:160px;padding:22px}}
 </style>

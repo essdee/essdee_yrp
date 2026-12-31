@@ -22,7 +22,9 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot.sd_yrp_lot import get_panel_colour_combination
 from essdee_yrp.fabric_requirement import (
 	calculate_accessory,
+	calculate_cloth,
 	get_cloth_combination,
+	get_fabric_type,
 	get_stich_details,
 	get_stitching_combination,
 )
@@ -36,6 +38,56 @@ from essdee_yrp.garment_bom_matrix import (
 	regenerate_garment_bom_matrices,
 )
 from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+
+
+def _regenerate_garment_ipd_matrices(ipd, *, throw_on_no_variants=True):
+	variants = _garment_reference_variants(ipd)
+	if not variants:
+		if throw_on_no_variants:
+			frappe.throw(
+				_("No {0} Item Variants are available for IPD {1}.").format(
+					_attribute_value(ipd.get("pack_in_stage")) or "finished-stage", ipd.name
+				)
+			)
+		return {"count": 0, "processes": [], "skipped": []}
+	if not ipd.cutting_process:
+		return {"count": 0, "processes": [], "skipped": []}
+	skipped = get_unbuildable_variants(ipd, variants)
+	skipped_variants = {row["item_variant"] for row in skipped}
+	valid_variants = [variant for variant in variants if variant not in skipped_variants]
+	_delete_generated_matrices(ipd.name, ipd.cutting_process, variants)
+	if valid_variants:
+		regenerate_garment_bom_matrices(ipd.name, valid_variants)
+	matrices = frappe.get_all(
+		"YRP IPD Process Matrix",
+		filters={
+			"ipd": ipd.name,
+			"process_name": ipd.cutting_process,
+			"docstatus": ["<", 2],
+		},
+		fields=["name", "process_name"],
+		order_by="process_name asc, name asc",
+	)
+	return {
+		"count": len(matrices),
+		"processes": list(dict.fromkeys(row.process_name for row in matrices)),
+		"skipped": skipped,
+	}
+
+
+def regenerate_approved_ipd_matrices_on_update(doc, method=None):
+	"""IPD on_update: automatically rebuild garment process matrices after saving an Approved IPD edit."""
+	if any(frappe.flags.get(flag) for flag in ("in_patch", "in_migrate", "in_install")):
+		return
+	if doc.approval_status != "Approved" or _is_cloth_ipd(doc):
+		return
+	before = doc.get_doc_before_save()
+	if not before or before.approval_status != "Approved":
+		return
+	frappe.clear_document_cache("YRP Item Production Detail", doc.name)
+	doc.flags.approved_matrix_regeneration = _regenerate_garment_ipd_matrices(
+		doc, throw_on_no_variants=False
+	)
 
 
 @frappe.whitelist()
@@ -53,39 +105,19 @@ def regenerate_ipd_process_matrices(ipd_name):
 		from essdee_yrp.fabric_ipd import sync_fabric_process_matrices
 
 		sync_fabric_process_matrices(ipd)
-		skipped = []
-		matrix_filters = {"ipd": ipd.name, "docstatus": ["<", 2]}
-	else:
-		variants = _garment_reference_variants(ipd)
-		if not variants:
-			frappe.throw(
-				_("No {0} Item Variants are available for IPD {1}.").format(
-					_attribute_value(ipd.get("pack_in_stage")) or "finished-stage", ipd.name
-				)
-			)
-		skipped = get_unbuildable_variants(ipd, variants)
-		skipped_variants = {row["item_variant"] for row in skipped}
-		valid_variants = [variant for variant in variants if variant not in skipped_variants]
-		_delete_generated_matrices(ipd.name, ipd.cutting_process, variants)
-		if valid_variants:
-			regenerate_garment_bom_matrices(ipd.name, valid_variants)
-		matrix_filters = {
-			"ipd": ipd.name,
-			"process_name": ipd.cutting_process,
-			"docstatus": ["<", 2],
+		matrices = frappe.get_all(
+			"YRP IPD Process Matrix",
+			filters={"ipd": ipd.name, "docstatus": ["<", 2]},
+			fields=["name", "process_name"],
+			order_by="process_name asc, name asc",
+		)
+		return {
+			"count": len(matrices),
+			"processes": list(dict.fromkeys(row.process_name for row in matrices)),
+			"skipped": [],
 		}
 
-	matrices = frappe.get_all(
-		"YRP IPD Process Matrix",
-		filters=matrix_filters,
-		fields=["name", "process_name"],
-		order_by="process_name asc, name asc",
-	)
-	return {
-		"count": len(matrices),
-		"processes": list(dict.fromkeys(row.process_name for row in matrices)),
-		"skipped": skipped,
-	}
+	return _regenerate_garment_ipd_matrices(ipd, throw_on_no_variants=True)
 
 
 @frappe.whitelist()
@@ -93,6 +125,11 @@ def get_garment_work_order_context(work_order):
 	"""Return the editable Lot quantities for the legacy ``Calculate Items`` dialog."""
 	wo = frappe.get_doc("YRP Work Order", work_order)
 	wo.check_permission("read")
+	return get_garment_calculate_context(wo)
+
+
+def get_garment_calculate_context(wo):
+	"""Calculate Items context for a Work Order doc; an unsaved doc works too."""
 	_validate_garment_work_order(wo)
 	lot = frappe.get_doc("SD YRP Lot", wo.lot)
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", wo.production_detail)
@@ -210,23 +247,7 @@ def calculate_garment_work_order(work_order, rows, modified=None):
 
 	wo.set("deliverables", [])
 	for index, row in enumerate(deliverables):
-		qty = flt(row["qty"], 3)
-		wo.append(
-			"deliverables",
-			_filter_child_fields(
-				"YRP Work Order Deliverables",
-				{
-					**row,
-					"qty": qty,
-					"pending_quantity": qty,
-					"received_type": default_received_type,
-					"is_calculated": 1,
-					"lot": lot.name,
-					"table_index": row.get("table_index", index),
-					"row_index": cstr(row.get("row_index", index)),
-				},
-			),
-		)
+		wo.append("deliverables", get_deliverable_row_values(row, index, lot.name, default_received_type))
 
 	wo.set("receivables", [])
 	for index, row in enumerate(receivables):
@@ -284,6 +305,24 @@ def calculate_garment_work_order(work_order, rows, modified=None):
 		"receivables": len(receivables),
 		"calculated_items": len(demands),
 	}
+
+
+def get_deliverable_row_values(row, index, lot_name, received_type):
+	"""Return a calculated Work Order Deliverables row for one IPD output row."""
+	qty = flt(row["qty"], 3)
+	return _filter_child_fields(
+		"YRP Work Order Deliverables",
+		{
+			**row,
+			"qty": qty,
+			"pending_quantity": qty,
+			"received_type": received_type,
+			"is_calculated": 1,
+			"lot": lot_name,
+			"table_index": row.get("table_index", index),
+			"row_index": cstr(row.get("row_index", index)),
+		},
+	)
 
 
 def calculate_garment_process_rows(ipd, lot, process_name, demands):
@@ -501,16 +540,100 @@ def _cutting_inputs(ipd, process_name, demands):
 		[{"item_variant": row["item_variant"], "qty": row["qty"]} for row in demands],
 		process_names=[process_name],
 	)
-	return [
-		{
-			"item_variant": row["item_variant"],
-			"qty": flt(row["required_qty"], 3),
-			"uom": row.get("uom"),
-			"set_combination": "{}",
-		}
-		for row in calculated
-		if flt(row.get("required_qty")) > 0
-	]
+	cloth_splits = _cutting_cloth_fabric_type_splits(ipd, demands)
+	main_label = get_fabric_type("cloth")
+	rows = []
+	for row in calculated:
+		required_qty = flt(row.get("required_qty"), 3)
+		if required_qty <= 0:
+			continue
+		variant = row["item_variant"]
+		splits = cloth_splits.get(variant)
+		if not splits:
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": required_qty,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+				}
+			)
+			continue
+		ordered_types = sorted(splits.items(), key=lambda item: (item[0] != main_label, item[0]))
+		total_weight = sum(flt(w) for _ft, w in ordered_types)
+		if len(ordered_types) == 1 or total_weight <= 0:
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": required_qty,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+					"fabric_type": ordered_types[0][0],
+				}
+			)
+			continue
+		remaining = required_qty
+		for idx, (fabric_type, weight) in enumerate(ordered_types):
+			if idx == len(ordered_types) - 1:
+				share = flt(remaining, 3)
+			else:
+				share = flt(required_qty * flt(weight) / total_weight, 3)
+				remaining = flt(remaining - share, 3)
+			if share <= 0:
+				continue
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": share,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+					"fabric_type": fabric_type,
+				}
+			)
+	return rows
+
+
+def _cutting_cloth_fabric_type_splits(ipd, demands):
+	"""Return {cloth_variant: {fabric_type: weight}} for Cutting deliverables."""
+	if not (ipd.get("cutting_items_json") and ipd.get("cloth_detail")):
+		return {}
+	if not all(demand.get("attrs") for demand in demands):
+		return {}
+	cloth_items = {row.name1: row.cloth for row in ipd.get("cloth_detail") or [] if row.name1 and row.cloth}
+	if not cloth_items:
+		return {}
+	try:
+		cloth_combination = get_cloth_combination(ipd)
+		stitching_combination = get_stitching_combination(ipd)
+	except Exception:
+		return {}
+	splits = {}
+	for demand in demands:
+		attrs = {key: value for key, value in demand["attrs"].items() if key != ipd.dependent_attribute}
+		qty = flt(demand.get("qty"))
+		if qty <= 0:
+			continue
+		try:
+			cloth_rows = calculate_cloth(ipd, attrs, qty, cloth_combination, stitching_combination)
+		except Exception:
+			return {}
+		for req in cloth_rows:
+			cloth_item = cloth_items.get(req.get("cloth_type"))
+			if not cloth_item or flt(req.get("quantity")) <= 0:
+				continue
+			variant = get_or_create_variant(
+				cloth_item,
+				{
+					ipd.packing_attribute: _attribute_value(req["colour"]),
+					get_dia_attribute(): _attribute_value(req["dia"]),
+				},
+			)
+			fabric_type = get_fabric_type(
+				req.get("type") or req.get("requirement_type"), req.get("accessory_name")
+			)
+			by_type = splits.setdefault(variant, {})
+			by_type[fabric_type] = by_type.get(fabric_type, 0.0) + flt(req["quantity"])
+	return splits
 
 
 def _cutting_accessory_outputs(ipd, demands, precision=3):
@@ -554,16 +677,18 @@ def _cutting_accessory_outputs(ipd, demands, precision=3):
 					"table_index": demand["table_index"],
 					"row_index": demand["row_index"],
 					"is_accessory": 1,
+					"fabric_type": get_fabric_type("accessory", requirement.get("accessory_name")),
 				}
 			)
 	return rows
 
 
 def _stitching_cloth_accessory_deliverables(ipd, demands):
-	"""Return one cloth accessory row per variant, like Production API's Stitching calculation."""
+	"""Return one cloth accessory row per (variant, fabric_type), like Production API's Stitching calculation."""
 	totals = {}
 	for row in _cutting_accessory_outputs(ipd, demands, precision=None):
-		total = totals.setdefault(row["item_variant"], {**row, "qty": 0})
+		key = (row["item_variant"], row.get("fabric_type") or "")
+		total = totals.setdefault(key, {**row, "qty": 0})
 		total["qty"] += flt(row["qty"])
 	return [{**row, "qty": flt(row["qty"], 3)} for row in totals.values()]
 
@@ -683,7 +808,8 @@ def _packing_rows(ipd, lot, demands):
 				"qty": quantity,
 				"set_combination": "{}",
 				"table_index": 0,
-				"row_index": demand["row_index"],
+				# Packed output has no colour, so every colour's share of a size is one receivable.
+				"row_index": 0,
 			}
 		)
 	return rows
@@ -736,6 +862,7 @@ def _aggregate_rows(rows):
 			row.get("uom"),
 			row.get("table_index"),
 			cstr(row.get("row_index")),
+			row.get("fabric_type") or "",
 		)
 		if key not in aggregated:
 			aggregated[key] = {

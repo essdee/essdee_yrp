@@ -1,5 +1,6 @@
 import { extractServerMessage } from "./errorMessages.js"
 import { announceServerMessages } from "./serverMessages.js"
+import { playDocumentSound } from "../utils/documentSound.js"
 
 const pendingReads = new Map()
 const metadata = new Map()
@@ -92,7 +93,9 @@ export async function callMethod(method, args = {}, requestOptions = {}) {
 	// Generic methods may write. Keep only the explicitly shared readers in one generation.
 	invalidatePendingReads()
 	try {
-		return await invokeMethod(method, args, requestOptions)
+		const message = await invokeMethod(method, args, requestOptions)
+		playDocumentSound(method, args)
+		return message
 	} finally {
 		invalidatePendingReads()
 	}
@@ -341,6 +344,21 @@ export function getDuplicateValues(doctype, name) {
 	return callMethod("essdee_yrp.api.duplicate.get_duplicate_values", { doctype, name })
 }
 
+/** Queues the rename like Desk (`enqueue: 1`); poll getRenameStatus for the result. */
+export function renameDoc(doctype, name, newName, merge = false) {
+	return callMethod("frappe.model.rename_doc.update_document_title", { doctype, docname: name, name: newName, merge: merge ? 1 : 0, enqueue: 1 })
+}
+
+/** `{ status: "running" | "done" | "failed", name?, error?, checked_at }` for a queued rename. */
+export function getRenameStatus(doctype, name, newName, since = null) {
+	return callRead("essdee_yrp.api.rename.get_rename_status", { doctype, old_name: name, new_name: newName, since })
+}
+
+/** Desk's Links data: `{ doctype: { docs, hidden_count } }`, limited to what the user may read. */
+export function getLinkedDocuments(doctype, name) {
+	return callRead("frappe.desk.form.linked_with.get", { doctype, docname: name })
+}
+
 export async function getList(
 	doctype,
 	{ fields = ["name"], filters = [], orderBy = "modified desc", start = 0, pageLength = 20, groupBy } = {},
@@ -400,6 +418,14 @@ export async function searchLink(
 		...(allowVariants ? { allow_variants: 1 } : {}),
 	})
 	return Array.isArray(rows) ? rows : []
+}
+
+/** Link options from a whitelisted Desk get_query method, as Desk's search_link returns them. */
+export async function searchLinkQuery(doctype, text, query, filters = {}, pageLength = 20) {
+	const rows = await linkRead("frappe.desk.search.search_link", { doctype, txt: text || "", query, filters, page_length: pageLength })
+	return (Array.isArray(rows) ? rows : []).map(row => ({
+		name: row.value, label: row.label || row.value, ...(row.description ? { description: row.description } : {}),
+	}))
 }
 
 export async function searchLinkedDocument(

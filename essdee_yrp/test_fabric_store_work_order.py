@@ -319,6 +319,29 @@ class TestFabricStoreWorkOrder(TestCase):
 
 		self.assertEqual([dimension["fieldname"] for dimension in editor["dimensions"]], ["lot"])
 
+	def test_editor_loads_when_garment_context_fails_and_defers_the_error_to_calculate(self):
+		doc = self.make_document()
+		message = "Mention process Yolk Fusing in Item Production Detail IPD-1."
+
+		def failing_context(name):
+			frappe.throw(message)
+
+		frappe.clear_messages()
+		with (
+			patch("essdee_yrp.fabric_store.documents.work_order._get_work_order", return_value=doc),
+			patch("essdee_yrp.fabric_store.documents.work_order.frappe.has_permission", return_value=True),
+			patch("essdee_yrp.fabric_store.documents.work_order.group_items_for_ui", side_effect=[[], []]),
+			patch("essdee_yrp.fabric_store.documents.work_order.get_stock_dimensions_for_ui", return_value=[]),
+			patch("essdee_yrp.fabric_store.documents.work_order.get_work_order_selection_context", return_value={
+				"process_is_cloth_process": False,
+			}),
+			patch("essdee_yrp.fabric_store.documents.work_order.get_garment_work_order_context", side_effect=failing_context),
+		):
+			editor = get_work_order_editor(doc.name)
+
+		self.assertEqual(editor["calculation_contexts"], {"garment": {"error": message}})
+		self.assertEqual(frappe.local.message_log, [])
+
 	def test_editor_returns_authoritative_fabric_context_unchanged(self):
 		doc = self.make_document()
 		fabric_context = {"is_fabric_process": True, "kind": "dyeing", "rows": [{"fabric_row": "FAB-1"}]}
@@ -789,3 +812,30 @@ class TestFabricStoreWorkOrderControllerSave(IntegrationTestCase):
 		cleared = frappe.get_doc("YRP Work Order", name)
 		self.assertEqual(cleared.deliverables, [])
 		self.assertEqual(cleared.receivables, [])
+
+	def test_editor_save_refreshes_stale_party_names(self):
+		name = frappe.db.get_value(
+			"YRP Work Order",
+			{"docstatus": 0, "supplier": ["is", "set"], "delivery_location": ["is", "set"]},
+			"name",
+		)
+		if not name:
+			self.skipTest("No Draft Work Order with a supplier and delivery location")
+		frappe.db.set_value(
+			"YRP Work Order",
+			name,
+			{"supplier_name": "STALE SUPPLIER", "delivery_location_name": "STALE LOCATION"},
+			update_modified=False,
+		)
+		doc = frappe.get_doc("YRP Work Order", name)
+
+		save_work_order_document({}, name=name, expected_modified=doc.modified)
+
+		saved = frappe.get_doc("YRP Work Order", name)
+		self.assertEqual(
+			saved.supplier_name, frappe.db.get_value("Supplier", saved.supplier, "supplier_name")
+		)
+		self.assertEqual(
+			saved.delivery_location_name,
+			frappe.db.get_value("Supplier", saved.delivery_location, "supplier_name"),
+		)

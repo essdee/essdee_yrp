@@ -6,23 +6,81 @@ const IPD_LAYOUT_FIELDTYPES = new Set([
 ]);
 
 const APPROVED_IPD_HTML_LOCK_CLASS = "essdee-approved-ipd-html-locked";
-// Approved IPDs still accept new process rows and embellishment panel changes.
-const APPROVED_IPD_EDITABLE_FIELDS = new Set(["ipd_processes", "emblishment_details_html"]);
+// Approved garment IPDs allow editing only IPD Processes, Embellishment,
+// and Packing ("Based on Other Attribute Mapping" & its table + Packing Combo)
+// (mirrors essdee_yrp.ipd_approved_edits).
+const APPROVED_IPD_EDITABLE_FIELDS = new Set([
+	"ipd_processes",
+	"emblishment_details_html",
+	"based_on_other_attribute_mapping",
+	"packing_mode",
+	"packing_size_details",
+	"packing_assortment_attributes",
+	"get_packing_combination",
+	"packing_assortment_html",
+	"packing_assortment_json",
+	"packing_attribute_details",
+	"packing_combo",
+]);
+
+function is_packing_combo_derived(doc) {
+	return !doc.based_on_other_attribute_mapping
+		? !doc.auto_calculate
+		: ["Size Ratio Packing", "Size Wise Packing"].includes(doc.packing_mode);
+}
+
+function sync_approved_packing_combo_lock(frm) {
+	if (!is_approved_ipd(frm) || frm.doc.is_cloth_item || !can_write_ipd(frm)) return;
+	frm.set_df_property("packing_combo", "read_only", is_packing_combo_derived(frm.doc) ? 1 : 0);
+}
+
+function sync_derived_packing_combo(frm) {
+	if (!is_packing_combo_derived(frm.doc)) return;
+	let total = 0;
+	if (!frm.doc.based_on_other_attribute_mapping) {
+		total = (frm.doc.packing_attribute_details || []).reduce(
+			(sum, row) => sum + flt(row.quantity),
+			0,
+		);
+	} else if (frm.doc.packing_mode === "Size Wise Packing") {
+		total = 1;
+	} else if (frm.doc.packing_mode === "Size Ratio Packing") {
+		total = (frm.doc.packing_size_details || []).reduce(
+			(sum, row) => sum + flt(row.quantity),
+			0,
+		);
+	}
+	if (flt(frm.doc.packing_combo) !== flt(total)) {
+		frm.set_value("packing_combo", total);
+	}
+}
+
+function set_packing_attribute_quantity_only(frm, locked) {
+	const grid = frm.fields_dict.packing_attribute_details?.grid;
+	if (!grid) return;
+	grid.df.cannot_add_rows = locked;
+	grid.df.cannot_delete_rows = locked;
+	grid.update_docfield_property("attribute_value", "read_only", locked ? 1 : 0);
+	grid.update_docfield_property("quantity", "read_only", locked && frm.doc.auto_calculate ? 1 : 0);
+	grid.refresh();
+}
 
 function is_approved_ipd(frm) {
 	return !frm.is_new() && frm.doc.approval_status === "Approved";
 }
 
-function set_saved_process_rows_read_only(frm, rows, read_only) {
-	for (const name of rows) {
-		for (const df of frappe.meta.get_docfields("YRP IPD Process", name)) {
-			df.read_only = read_only;
-		}
-	}
-	const grid = frm.fields_dict.ipd_processes?.grid;
-	if (!grid) return;
-	grid.df.cannot_delete_rows = read_only;
-	grid.refresh();
+function can_write_ipd(frm) {
+	return frm.is_new() || frappe.perm.has_perm(frm.doctype, 0, "write", frm.doc);
+}
+
+// Approved IPDs and users without write permission get view-only cloth editors.
+function is_locked_ipd(frm) {
+	return is_approved_ipd(frm) || !can_write_ipd(frm);
+}
+
+// Combination and panel-wise widgets are locked on Approved IPDs.
+function is_combination_locked(frm) {
+	return is_locked_ipd(frm);
 }
 
 function ensure_approved_ipd_lock_styles() {
@@ -64,7 +122,9 @@ function restore_approved_ipd_lock(frm) {
 			"opacity": values.opacity,
 		}).removeClass(APPROVED_IPD_HTML_LOCK_CLASS);
 	}
-	set_saved_process_rows_read_only(frm, state.process_rows, 0);
+	if (state.packing_quantity_only) {
+		set_packing_attribute_quantity_only(frm, false);
+	}
 	frm._essdee_approved_ipd_lock_state = null;
 	if (frm.doc.docstatus === 0 && (frm.perm || []).some((permission) => permission.write)) {
 		frm.enable_save();
@@ -72,13 +132,13 @@ function restore_approved_ipd_lock(frm) {
 }
 
 function apply_approved_ipd_lock(frm) {
-	if (!is_approved_ipd(frm)) return;
+	if (!is_locked_ipd(frm)) return;
 	ensure_approved_ipd_lock_styles();
 
 	const cloth = Boolean(frm.doc.is_cloth_item);
-	const editable = cloth ? new Set() : APPROVED_IPD_EDITABLE_FIELDS;
-	const process_rows = cloth ? [] : (frm.doc.ipd_processes || []).filter((row) => !row.__islocal).map((row) => row.name);
-	const state = { fields: {}, html: {}, process_rows };
+	const view_only = cloth || !can_write_ipd(frm);
+	const editable = view_only ? new Set() : APPROVED_IPD_EDITABLE_FIELDS;
+	const state = { fields: {}, html: {}, packing_quantity_only: false };
 	for (const df of frm.meta.fields || []) {
 		if (!df.fieldname || IPD_LAYOUT_FIELDTYPES.has(df.fieldtype) || editable.has(df.fieldname)) continue;
 		state.fields[df.fieldname] = {
@@ -109,12 +169,116 @@ function apply_approved_ipd_lock(frm) {
 			.css({ "pointer-events": "none", "opacity": "1" });
 	}
 
-	frm._essdee_approved_ipd_lock_state = state;
-	if (cloth) {
-		frm.disable_save();
-		return;
+	if (!view_only) {
+		const comboDf = frm.meta.fields?.find((field) => field.fieldname === "packing_combo");
+		if (comboDf) {
+			state.fields.packing_combo = {
+				read_only: Number(Boolean(comboDf.read_only)),
+				hidden: Number(Boolean(comboDf.hidden)),
+			};
+		}
+		set_packing_attribute_quantity_only(frm, true);
+		state.packing_quantity_only = true;
+		sync_approved_packing_combo_lock(frm);
 	}
-	set_saved_process_rows_read_only(frm, process_rows, 1);
+
+	frm._essdee_approved_ipd_lock_state = state;
+	if (view_only) {
+		frm.disable_save();
+	}
+}
+
+// Write the packing, combination and panel-wise widgets back into their stored fields.
+function serialise_combination_widgets(frm) {
+	if(frm.doc.enable_panel_wise_consumption_matrix && frm.panel_wise_consumption_matrix){
+		let matrix = frm.panel_wise_consumption_matrix.get_data()
+		if(matrix){
+			frm.doc.panel_wise_consumption_matrix_json = matrix
+		}
+	}
+	if(frm.doc.enable_panel_wise_consumption_matrix && frm.panel_wise_cloth_mapping){
+		let matrix = frm.panel_wise_cloth_mapping.get_data()
+		if(matrix){
+			frm.doc.panel_wise_cloth_mapping_json = matrix
+		}
+	}
+	if(frm.set_item && frm.doc.is_set_item){
+		let item_details = frm.set_item.get_data()
+		frm.doc['set_item_detail'] = JSON.stringify(item_details);
+	}
+
+	if(frm.stiching_item){
+		let item_details = frm.stiching_item.get_data()
+		if(item_details['values'].length > 0){
+			frm.doc['stiching_item_detail'] = JSON.stringify(item_details);
+		}
+	}
+
+	if(frm.select_attrs_multicheck){
+		let cutting_attr_list = []
+		let get_checked_attributes = frm.select_attrs_multicheck.get_checked_options()
+		for(let i = 0 ; i< get_checked_attributes.length; i++){
+			cutting_attr_list.push({'attribute':get_checked_attributes[i]})
+		}
+		frm.set_value('cutting_attributes',cutting_attr_list)
+	}
+
+	if(frm.select_cloth_attrs_multicheck){
+		let cutting_attr_list = []
+		let get_checked_attributes = frm.select_cloth_attrs_multicheck.get_checked_options()
+		for(let i = 0 ; i< get_checked_attributes.length; i++){
+			cutting_attr_list.push({'attribute':get_checked_attributes[i]})
+		}
+		frm.set_value('cloth_attributes',cutting_attr_list)
+	}
+
+	if(frm.select_cloth_accessory_multicheck){
+		let cloth_accessories_list = []
+		let get_checked_attributes = frm.select_cloth_accessory_multicheck.get_checked_options()
+		for(let i = 0 ; i< get_checked_attributes.length; i++){
+			cloth_accessories_list.push({'attribute':get_checked_attributes[i]})
+		}
+		frm.set_value('accessory_attributes',cloth_accessories_list)
+	}
+
+	// Only overwrite each tab's stored JSON when its widget actually rendered
+	// and returned rows. When get_data()/get_items() is null (tab never opened,
+	// e.g. on a freshly-synced doc) PRESERVE the stored value — wiping it to {}
+	// here was destroying synced Cutting / Cloth-Accessory data on the first save.
+	if(frm.cutting_item && !frm.doc.enable_panel_wise_consumption_matrix){
+		let item_details = frm.cutting_item.get_data()
+		if(item_details && item_details.items && item_details.items.length > 0){
+			frm.doc.cutting_items_json = item_details
+		}
+	}
+
+	if(frm.cloth_item){
+		let item_details = frm.cloth_item.get_data()
+		if(item_details && item_details.items && item_details.items.length > 0){
+			frm.doc.cutting_cloths_json = item_details
+		}
+	}
+
+	if(frm.cloth_accessories){
+		let item_details = frm.cloth_accessories.get_data()
+		if(item_details && item_details.items && item_details.items.length > 0){
+			frm.doc.cloth_accessory_json = item_details
+		}
+	}
+
+	if(frm.stiching_accessory){
+		let item_details = frm.stiching_accessory.get_data()
+		if(item_details && item_details.items && item_details.items.length > 0){
+			frm.doc.stiching_accessory_json = item_details
+		}
+	}
+
+	if(frm.accessory_clothtype){
+		let item_details = frm.accessory_clothtype.get_data()
+		if(item_details != null){
+			frm.doc.accessory_clothtype_json = item_details
+		}
+	}
 }
 
 function add_ipd_process_matrix_button(frm) {
@@ -162,6 +326,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 		frm.set_query("to_dia", "compacting_dia_details", () => ({ filters: { attribute_name: essdee_yrp.get_dia_attribute() } }));
 		frm.set_query("colour", "colour_yarn_recipes", () => ({ filters: { attribute_name: essdee_yrp.get_colour_attribute() } }));
 		frm.set_query("yarn_colour", "colour_yarn_recipes", () => ({ filters: { attribute_name: essdee_yrp.get_colour_attribute() } }));
+		frm.set_query("cloth", "cloth_detail", () => ({ filters: { is_cloth_item: 1, disabled: 0 } }));
 		frm.set_query("cloth_item", "colour_yarn_recipes", () => {
 			const cloths = frm.doc.is_cloth_item
 				? [frm.doc.item]
@@ -357,7 +522,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 				let allowed = settings || [];
 				if (allowed.some(role => frappe.user_roles.includes(role))) {
 					if (frm.doc.approval_status !== "Approved") {
-						frm.add_custom_button(__("Approve"), () => {
+						frm.add_custom_button(__("Approve"), () => essdee_yrp.ipd.show_approve_dialog(frm, () => {
 							frappe.call({
 								method: "essdee_yrp.ipd_ui.approve_ipd",
 								args: { doc_name: frm.doc.name, approval_type: "Approved" },
@@ -366,7 +531,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 									frm.reload_doc();
 								}
 							});
-						});
+						}));
 						frm.change_custom_button_type(__("Approve"), null, "success");
 					}
 					if (frm.doc.approval_status && frm.doc.approval_status !== "Not Approved") {
@@ -403,6 +568,15 @@ frappe.ui.form.on("YRP Item Production Detail", {
 			"select_attributes_html", "select_cloth_accessory_html", "bundle_group_html",
 			"panel_wise_consumption_matrix_html", "colour_yarn_recipe_editor"
 		])
+		// Reset mounted widget refs before async refresh work so a previous IPD's
+		// widget (or an empty {} default) can never be serialised onto this doc.
+		frm.accessory_clothtype = null
+		frm.cloth_accessories = null
+		frm.stiching_accessory = null
+		frm.cutting_item = null
+		frm.cloth_item = null
+		frm.panel_wise_consumption_matrix = null
+		frm.panel_wise_cloth_mapping = null
 		if(frappe.yrp.attribute_value(frm.doc.stiching_in_stage) && frm.doc.dependent_attribute){
 			frm.cutting_attrs = await get_stich_in_attributes(frm.doc.dependent_attribute_mapping,frappe.yrp.attribute_value(frm.doc.stiching_in_stage), frm.doc.item)
 			if(frm.doc.is_set_item){
@@ -647,14 +821,12 @@ frappe.ui.form.on("YRP Item Production Detail", {
 	async make_clothtype_accessory_combination(frm){
 		$(frm.fields_dict['accessory_clothtype_combination_html'].wrapper).html("");
 		frm.accessory_clothtype = new frappe.production.ui.AccessoryItems(frm.fields_dict['accessory_clothtype_combination_html'].wrapper);
-		if(frm.doc.accessory_clothtype_json) {
-			await frm.accessory_clothtype.load_data(frm.doc.accessory_clothtype_json);
-		}
+		await frm.accessory_clothtype.load_data(parse_json_value(frm.doc.accessory_clothtype_json, {}));
 	},
 	emblishment_details(frm){
 		$(frm.fields_dict['emblishment_details_html'].wrapper).html("");
 		frm.emblishment = new frappe.production.ui.EmblishmentDetails(frm.fields_dict['emblishment_details_html'].wrapper);
-		frm.emblishment.set_panels_only(is_approved_ipd(frm))
+		frm.emblishment.set_panels_only(false)
 		if(frm.doc.emblishment_details_json){
 			frm.emblishment.load_data(frm.doc.emblishment_details_json)
 		}
@@ -706,102 +878,16 @@ frappe.ui.form.on("YRP Item Production Detail", {
 	},
 	validate:async function(frm){
 		if(is_approved_ipd(frm)){
-			// Other widgets are locked; re-serialising them would look like an edit.
+			// Locked widgets are not re-serialised; only allowed approved edits are.
 			if(frm.emblishment){
 				frm.doc.emblishment_details_json = frm.emblishment.get_items()
 			}
+			delete frm.doc.set_item_detail
+			delete frm.doc.stiching_item_detail
 			return
 		}
 		if(!frm.doc.__islocal){
-			if(frm.doc.enable_panel_wise_consumption_matrix && frm.panel_wise_consumption_matrix){
-				let matrix = frm.panel_wise_consumption_matrix.get_data()
-				if(matrix){
-					frm.doc.panel_wise_consumption_matrix_json = matrix
-				}
-			}
-			if(frm.doc.enable_panel_wise_consumption_matrix && frm.panel_wise_cloth_mapping){
-				let matrix = frm.panel_wise_cloth_mapping.get_data()
-				if(matrix){
-					frm.doc.panel_wise_cloth_mapping_json = matrix
-				}
-			}
-			if(frm.set_item && frm.doc.is_set_item){
-				let item_details = frm.set_item.get_data()
-				frm.doc['set_item_detail'] = JSON.stringify(item_details);
-			}
-
-			if(frm.stiching_item){
-				let item_details = frm.stiching_item.get_data()
-				if(item_details['values'].length > 0){
-					frm.doc['stiching_item_detail'] = JSON.stringify(item_details);
-				}
-			}
-
-			if(frm.select_attrs_multicheck){
-				let cutting_attr_list = []
-				let get_checked_attributes = frm.select_attrs_multicheck.get_checked_options()
-				for(let i = 0 ; i< get_checked_attributes.length; i++){
-					cutting_attr_list.push({'attribute':get_checked_attributes[i]})
-				}
-				frm.set_value('cutting_attributes',cutting_attr_list)
-			}
-
-			if(frm.select_cloth_attrs_multicheck){
-				let cutting_attr_list = []
-				let get_checked_attributes = frm.select_cloth_attrs_multicheck.get_checked_options()
-				for(let i = 0 ; i< get_checked_attributes.length; i++){
-					cutting_attr_list.push({'attribute':get_checked_attributes[i]})
-				}
-				frm.set_value('cloth_attributes',cutting_attr_list)
-			}
-
-			if(frm.select_cloth_accessory_multicheck){
-				let cloth_accessories_list = []
-				let get_checked_attributes = frm.select_cloth_accessory_multicheck.get_checked_options()
-				for(let i = 0 ; i< get_checked_attributes.length; i++){
-					cloth_accessories_list.push({'attribute':get_checked_attributes[i]})
-				}
-				frm.set_value('accessory_attributes',cloth_accessories_list)
-			}
-
-			// Only overwrite each tab's stored JSON when its widget actually rendered
-			// and returned rows. When get_data()/get_items() is null (tab never opened,
-			// e.g. on a freshly-synced doc) PRESERVE the stored value — wiping it to {}
-			// here was destroying synced Cutting / Cloth-Accessory data on the first save.
-			if(frm.cutting_item && !frm.doc.enable_panel_wise_consumption_matrix){
-				let item_details = frm.cutting_item.get_data()
-				if(item_details && item_details.items && item_details.items.length > 0){
-					frm.doc.cutting_items_json = item_details
-				}
-			}
-
-			if(frm.cloth_item){
-				let item_details = frm.cloth_item.get_data()
-				if(item_details && item_details.items && item_details.items.length > 0){
-					frm.doc.cutting_cloths_json = item_details
-				}
-			}
-
-			if(frm.cloth_accessories){
-				let item_details = frm.cloth_accessories.get_data()
-				if(item_details && item_details.items && item_details.items.length > 0){
-					frm.doc.cloth_accessory_json = item_details
-				}
-			}
-
-			if(frm.stiching_accessory){
-				let item_details = frm.stiching_accessory.get_data()
-				if(item_details && item_details.items && item_details.items.length > 0){
-					frm.doc.stiching_accessory_json = item_details
-				}
-			}
-
-			if(frm.accessory_clothtype){
-				let item_details = frm.accessory_clothtype.get_data()
-				if(item_details != null){
-					frm.doc.accessory_clothtype_json = item_details
-				}
-			}
+			serialise_combination_widgets(frm)
 			if(frm.emblishment){
 				let items = frm.emblishment.get_items()
 				if(items){
@@ -922,7 +1008,12 @@ frappe.ui.form.on("YRP Item Production Detail", {
 	make_packing_assortment(frm){
 		render_packing_assortment(frm)
 	},
+	based_on_other_attribute_mapping(frm){
+		sync_approved_packing_combo_lock(frm)
+		sync_derived_packing_combo(frm)
+	},
 	packing_mode(frm){
+		sync_approved_packing_combo_lock(frm)
 		if(!frm.doc.based_on_other_attribute_mapping || !frm.doc.packing_mode){
 			return
 		}
@@ -952,6 +1043,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 					row.quantity = existing[size] || 0
 				})
 				frm.refresh_field('packing_size_details')
+				sync_derived_packing_combo(frm)
 				frm.dirty()
 				if(dropped.length){
 					frappe.msgprint("These sizes are no longer valid for this item; their quantities were cleared: " + dropped.join(', '))
@@ -1115,7 +1207,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 		frm.panel_wise_consumption_matrix = new frappe.production.ui.PanelWiseConsumptionMatrix(field.wrapper)
 		frm.panel_wise_consumption_matrix.load_data(
 			payload,
-			!frm.is_new() && frm.doc.approval_status === "Approved"
+			is_combination_locked(frm)
 		)
 	},
 	async render_panel_wise_cloth_mapping(frm){
@@ -1148,7 +1240,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 		frm.panel_wise_cloth_mapping = new frappe.production.ui.PanelWiseClothMappingMatrix(field.wrapper)
 		frm.panel_wise_cloth_mapping.load_data(
 			payload,
-			!frm.is_new() && frm.doc.approval_status === "Approved"
+			is_combination_locked(frm)
 		)
 	}
 });
@@ -1642,7 +1734,7 @@ frappe.ui.form.on("YRP Item Production Detail", {
 			() => fill_selected_compacting_dia(frm),
 			"top",
 		);
-		const editable = frm.doc.approval_status !== "Approved";
+		const editable = !is_locked_ipd(frm);
 		button.toggle(editable);
 		fill_button.toggle(editable);
 	},
@@ -1694,7 +1786,7 @@ function fabric_swap_widget_data(frm, cfg) {
 		value_label: cfg.value_label,
 		pin_attribute: cfg.pin_attribute,
 		value_attribute: cfg.value_attribute,
-		locked: !frm.is_new() && frm.doc.approval_status === "Approved",
+		locked: is_locked_ipd(frm),
 		groups: [...groups.entries()].map(([pin, pairs]) => ({ pin, pairs })),
 	};
 }
@@ -1815,7 +1907,7 @@ async function fabric_processes_catalog() {
 }
 
 function fabric_processes_payload(frm, all_processes) {
-	const editable = frm.is_new() || frm.doc.approval_status !== "Approved";
+	const editable = !is_locked_ipd(frm);
 	return {
 		editable,
 		item: frm.doc.item || null,
@@ -1921,3 +2013,21 @@ function colour_yarn_recipe_write_back(frm, payload) {
 	colour_yarn_recipe_toggle_grid(frm);
 	frm.dirty();
 }
+
+frappe.ui.form.on("SD YRP Item Production Detail Packing Attribute Detail", {
+	quantity(frm) {
+		if (frm.doc.based_on_other_attribute_mapping || frm.doc.auto_calculate) return;
+		sync_derived_packing_combo(frm);
+	},
+});
+
+frappe.ui.form.on("SD YRP Item Production Detail Packing Size Detail", {
+	quantity(frm) {
+		if (!frm.doc.based_on_other_attribute_mapping || frm.doc.packing_mode !== "Size Ratio Packing") return;
+		sync_derived_packing_combo(frm);
+	},
+	packing_size_details_remove(frm) {
+		if (!frm.doc.based_on_other_attribute_mapping || frm.doc.packing_mode !== "Size Ratio Packing") return;
+		sync_derived_packing_combo(frm);
+	},
+});

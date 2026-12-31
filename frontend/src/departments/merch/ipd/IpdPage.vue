@@ -1,5 +1,5 @@
 <template>
-	<DepartmentPage title="Item Production Detail" back-to="/merch/item-production-details" back-label="Item Production Details" :show-title="false" flat full-width inline-navigation>
+	<DepartmentPage title="Item Production Detail" :back-to="ipdRoutes.listPath" back-label="Item Production Details" :show-title="false" flat full-width inline-navigation>
 		<section class="merch-ipd-frame">
 			<FabricDocumentWorkspace
 				doctype="YRP Item Production Detail"
@@ -23,7 +23,7 @@
 						:heading-id="headingId"
 					/>
 				</template>
-				<template #header-actions><DocumentActionStrip class="ipd-actions" :actions="stripActions" /></template>
+				<template #header-actions><DocumentActionStrip class="ipd-actions" :actions="stripActions" doctype="YRP Item Production Detail" :docname="record.name || ipdId" /></template>
 				<template #matrix>
 					<IpdSections ref="frame" :tabs="IPD_TABS" :doc="values" readonly>
 						<template #before>
@@ -39,6 +39,7 @@
 		</section>
 		<IpdChangesDialog v-model:visible="changesVisible" :source="record.copied_from || ''" :changes="changes || []" :loading="changesLoading" :error="changesError" />
 		<IpdCopyDialog v-model:visible="copyVisible" :source="record.name || ipdId" @copied="openCopied" />
+		<IpdApprovalDialog v-model:visible="approvalVisible" :name="record.name || ''" :busy="acting === 'approve'" @confirm="runCommand('approve')" />
 		<DocumentConfirmationDialog
 			v-model:visible="revertVisible"
 			title="Revert approval?"
@@ -73,13 +74,14 @@ import DocumentConfirmationDialog from "../../../components/documents/DocumentCo
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import { preserveListNavigationState } from "../../../router/listDocumentNavigation.js"
 import FabricDocumentWorkspace from "../../fabric-store/FabricDocumentWorkspace.vue"
-import { MERCH_ROUTES, ipdEditRoute } from "../merchViews.js"
+import { MERCH_IPD_ROUTES, ipdEditRoute } from "../merchViews.js"
 import IpdChecksRail from "./IpdChecksRail.vue"
 import IpdCopyDialog from "./IpdCopyDialog.vue"
 import IpdIdentity from "./IpdIdentity.vue"
 import IpdSections from "./IpdSections.vue"
 import IpdCopyBanner from "./IpdCopyBanner.vue"
 import IpdChangesDialog from "./IpdChangesDialog.vue"
+import IpdApprovalDialog from "./approval/IpdApprovalDialog.vue"
 import { IPD_TABS } from "./ipdTabs.js"
 import { createFocusRegistry, goToProblem } from "./ipdFocus.js"
 import { gridErrors, isStaleWriteError, problemsFor, recordActions, sectionStates, sectionsFor } from "./ipdEditor.js"
@@ -89,7 +91,7 @@ import { ipdCommandSuccess } from "./ipdCommandSuccess.js"
 import { revertReasonPayload } from "./ipdRevertReason.js"
 import "./ipd.css"
 
-const props = defineProps({ ipdId: { type: String, required: true } })
+const props = defineProps({ ipdId: { type: String, required: true }, ipdRoutes: { type: Object, default: () => MERCH_IPD_ROUTES } })
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -102,6 +104,7 @@ const checks = ref(null)
 const checksRunning = ref(false)
 const copyVisible = ref(false)
 const revertVisible = ref(false)
+const approvalVisible = ref(false)
 const revertReason = ref("")
 const revertPayload = computed(() => revertReasonPayload(revertReason.value))
 const frame = ref(null)
@@ -139,7 +142,7 @@ const approval = computed(() => record.value.name ? { status: record.value.appro
 const lockNote = computed(() => {
 	if (approved.value) {
 		const by = approval.value?.approvedBy ? `Approved by ${approval.value.approvedBy}. ` : "Approved. "
-		const extra = capabilities.value.approved_edits?.allowed ? " You can still add processes and change embellishment panels." : ""
+		const extra = capabilities.value.approved_edits?.allowed ? " You can still edit IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment." : ""
 		return by + (capabilities.value.revert_approval?.allowed ? "Revert approval to edit." : "Create a new version to change it.") + extra
 	}
 	return workspace.value.permissions?.can_write ? "" : "You can view this IPD. Editing needs write permission."
@@ -151,7 +154,7 @@ const revertMessage = computed(() => lots.value.length
 
 const readOnlyApi = reactive({
 	draft: computed(() => readonly(values.value)), context: computed(() => workspace.value.context || {}),
-	grids: {}, gridDrift: {}, fields: computed(() => workspace.value.fields || {}), record, checks, isNew: false, sections, states, readonly: true,
+	grids: {}, gridDrift: {}, fields: computed(() => workspace.value.fields || {}), record, checks, isNew: false, sections, states, readonly: true, canEdit: () => false, canEditMappings: false,
 	problemsFor: (sectionKey) => problemsFor(checks.value, sectionKey),
 	cellError: (field, rowKey, column) => gridErrors(checks.value, field)?.[rowKey]?.[column ?? ""] || "",
 	gridErrors: (field) => gridErrors(checks.value, field),
@@ -164,7 +167,7 @@ provide(IPD_EDITOR_KEY, readOnlyApi)
 
 const handlers = {
 	edit: openEditor,
-	approve: () => runCommand("approve"),
+	approve: () => { approvalVisible.value = true },
 	revert_approval: () => { revertReason.value = ""; revertVisible.value = true },
 	run_checks: runChecks,
 	new_version: () => { copyVisible.value = true },
@@ -172,7 +175,7 @@ const handlers = {
 }
 const duplicateAction = useDuplicateAction({
 	canCreate: () => workspace.value.permissions?.can_create,
-	newRouteName: MERCH_ROUTES.ipdNew,
+	newRouteName: props.ipdRoutes.new,
 	name: () => workspace.value.record?.name,
 	busy: acting,
 	router,
@@ -219,20 +222,22 @@ async function runCommand(command, payload = null) {
 	try {
 		workspace.value = await executeIpdCommand(record.value.name, command, { payload, expectedModified: record.value.modified })
 		revertVisible.value = false
+		approvalVisible.value = false
 		checks.value = null
 		toast.add(ipdCommandSuccess(command, record.value.name))
 	} catch (reason) {
 		actionError.value = reason?.message || "Unable to complete this action."
 		revertVisible.value = false
+		approvalVisible.value = false
 	} finally {
 		acting.value = ""
 	}
 }
 function openEditor() {
-	return router.push(ipdEditRoute(record.value.name, { hash: route.hash, state: preserveListNavigationState(record.value.name, record.value.modified) }))
+	return router.push(ipdEditRoute(record.value.name, { hash: route.hash, state: preserveListNavigationState(record.value.name, record.value.modified) }, props.ipdRoutes))
 }
 function openCopied(name) {
-	return router.push(ipdEditRoute(name))
+	return router.push(ipdEditRoute(name, {}, props.ipdRoutes))
 }
 async function goTo(problem) {
 	return goToProblem(problem, frame.value, focusProblem)

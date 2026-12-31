@@ -7,14 +7,19 @@ ENTRY_FIELDS = {
 		# round-trip when a Cut Panel Movement creates a Stock Entry.
 		"set_combination",
 	),
+	"Purchase Order": ("production_order",),
 	"YRP Work Order Deliverables": (
 		"fabric_reference_variant",
 		"fabric_reference_allocations",
+		"fabric_type",
 	),
 	"YRP Work Order Receivables": (
 		"fabric_reference_variant",
 		"fabric_reference_allocations",
+		"fabric_type",
 	),
+	"YRP Delivery Challan": ("fabric_type",),
+	"YRP Goods Received Note": ("fabric_type",),
 }
 
 

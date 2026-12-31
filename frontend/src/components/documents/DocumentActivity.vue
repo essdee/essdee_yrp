@@ -73,6 +73,8 @@ const props = defineProps({
 	pageLength: { type: Number, default: 10 },
 	// First page (start 0, pageLength) delivered with the document payload; used once per payload object.
 	initialPage: { type: Object, default: null },
+	// Optional custom page loader `({ start, pageLength }) => Promise<activityPage>` for remote documents.
+	loader: { type: Function, default: null },
 })
 
 const isSaved = computed(() => Boolean(props.doctype) && isSavedDocumentName(props.name))
@@ -96,6 +98,7 @@ const lastModifiedRelative = useRelativeTime(lastModifiedAt)
 const countLabel = computed(() => activity.value ? `${entries.value.length}${hasMore.value ? "+" : ""}` : "")
 
 async function fetchPage(start) {
+	if (props.loader) return props.loader({ start, pageLength: props.pageLength })
 	return getDocumentActivity(props.doctype, props.name, { start, pageLength: props.pageLength })
 }
 

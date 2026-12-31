@@ -8,12 +8,14 @@ carry the physical input Colour in their knitting matrix combinations.
 Fixtures follow test_cloth_program's pattern — everything created inside the
 rolled-back test transaction, no frappe.db.commit()."""
 
+import json
 from unittest import TestCase
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, nowdate
+from yrp.attribute_links import value as _attribute_value
 
 from essdee_yrp.api import cloth_program
 from essdee_yrp.api.cloth_program import build_cloth_programs
@@ -24,8 +26,11 @@ from essdee_yrp.api.test_cloth_program import (
 	_reset_cpd,
 )
 from essdee_yrp.api.work_order import (
+	_apply_cloth_program_fill,
+	_apply_dyeing_receivable_fill,
 	_consolidate_default_knitting_rows,
 	_consolidate_fabric_rows,
+	_dyeing_source_process,
 	_execution_parameters,
 	_fabric_execution_key,
 	_guard_untransacted_fabric_calculation,
@@ -40,6 +45,11 @@ from essdee_yrp.api.work_order import (
 	get_work_order_selection_context,
 )
 from essdee_yrp.cloth_execution import get_row_execution_parameters
+from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import (
+	get_colour_attribute,
+	get_dia_attribute,
+)
+from essdee_yrp.fabric_grn import calculate_consumption_plan
 from essdee_yrp.fabric_reference import (
 	get_reference_allocations,
 	scale_reference_allocations,
@@ -408,46 +418,114 @@ class TestFabricSourceContext(TestCase):
 	def setUp(self):
 		self.enterContext(patch("frappe.get_system_settings", return_value="Banker's Rounding"))
 
-	def test_empty_source_is_unavailable_only_when_allowed(self):
+	def test_empty_source_returns_unavailable_context(self):
 		selected = {"value": "1::Dyeing", "process_name": "Dyeing", "label": "Dyeing"}
 		availability = {
 			"net": {"cloth": 0},
 			"received": {"cloth": 20},
 			"reserved": {"cloth": 20},
-			"source_mode": "none",
 		}
-		for versioned in (False, True):
-			with (
-				self.subTest(versioned=versioned),
-				patch("essdee_yrp.fabric_source.resolve_source_process", return_value=selected),
-				patch("essdee_yrp.fabric_source._uses_exact_source_pool", return_value=versioned),
-				patch("essdee_yrp.fabric_source.get_source_availability", return_value=availability),
-				patch("essdee_yrp.fabric_source._", side_effect=lambda message: message),
-			):
-				rows = [{"prefill": 30}, {"prefill": 10}]
-				arguments = {
-					"lot": "LOT-1",
-					"ipd": frappe._dict(name="IPD-1", item="cloth"),
-					"current_process": "Washing",
-					"current_work_order": "WO-1",
-					"source_process": selected["value"],
-				}
-				context = fill_from_source_grns(rows, **arguments, allow_empty=True)
-				self.assertEqual(
-					context,
-					{
-						**selected,
-						"received": 20,
-						"reserved": 20,
-						"available": 0,
-						"unavailable": True,
-						"unmatched": [],
-						"sources": [],
-					},
+		with (
+			patch("essdee_yrp.fabric_source.resolve_source_process", return_value=selected),
+			patch("essdee_yrp.fabric_source.get_source_availability", return_value=availability),
+		):
+			rows = [{"prefill": 30}, {"prefill": 10}]
+			arguments = {
+				"lot": "LOT-1",
+				"ipd": frappe._dict(name="IPD-1", item="cloth"),
+				"current_process": "Washing",
+				"current_work_order": "WO-1",
+				"source_process": selected["value"],
+			}
+			context = fill_from_source_grns(rows, **arguments)
+			self.assertEqual(
+				context,
+				{
+					**selected,
+					"received": 20,
+					"reserved": 20,
+					"available": 0,
+					"unavailable": True,
+					"unmatched": [],
+				},
+			)
+			self.assertEqual(rows, [{"prefill": 0, "source_available": 0}] * 2)
+
+	def test_dyeing_fill_from_knitting_uses_the_cloth_program(self):
+		lot = frappe._dict(
+			lot_fabric_programs=[
+				frappe._dict(
+					cloth_item="Cloth", dia="12 Dia", colour="Black", weight=46, reference_item_variant="Cloth-12-Black"
 				)
-				self.assertEqual(rows, [{"prefill": 0, "source_available": 0}] * 2)
-				with self.assertRaisesRegex(frappe.ValidationError, "No unallocated submitted GRN"):
-					fill_from_source_grns(rows, **arguments)
+			]
+		)
+		knitting = {"process_name": "Knitting"}
+		cases = (
+			("dyeing", knitting, 46),
+			("dyeing", {"process_name": "Dyeing"}, 5),
+			("identity", knitting, 5),
+		)
+		for kind, source, expected in cases:
+			with (
+				self.subTest(kind=kind, source=source),
+				patch(
+					"essdee_yrp.api.work_order._is_default_knitting_process",
+					side_effect=lambda name: name == "Knitting",
+				),
+				patch("essdee_yrp.api.work_order.get_dia_attribute", return_value="Dia"),
+				patch("essdee_yrp.api.work_order.get_colour_attribute", return_value="Colour"),
+			):
+				rows = [
+					{
+						"out_attrs": {"Dia": "12 Dia", "Colour": "Black"},
+						"reference_item_variant": "Cloth-12-Black",
+						"source_available": 10,
+						"prefill": 5,
+					}
+				]
+				_apply_cloth_program_fill(rows, kind, source, lot, "Cloth")
+				self.assertEqual(rows[0]["prefill"], expected)
+
+	def test_only_rows_after_a_dyeing_source_fill_from_dyeing_receivables(self):
+		options = [{"value": "1::Dyeing", "process_name": "Dyeing"}, {"value": "0::Knitting", "process_name": "Knitting"}]
+		kinds = {"Dyeing": "dyeing", "Knitting": "knitting"}
+		cases = (
+			("compacting", "1::Dyeing", "Dyeing"),
+			("identity", "1::Dyeing", "Dyeing"),
+			("compacting", "0::Knitting", None),
+			("dyeing", "1::Dyeing", None),
+			("compacting", None, None),
+		)
+		for kind, step, expected in cases:
+			with (
+				self.subTest(kind=kind, step=step),
+				patch(
+					"essdee_yrp.api.work_order._source_step_kind",
+					side_effect=lambda _ipd, process: kinds[process],
+				),
+			):
+				self.assertEqual(_dyeing_source_process(frappe._dict(), kind, options, step), expected)
+
+	def test_fill_after_dyeing_puts_the_full_dyeing_receivables(self):
+		with (
+			patch(
+				"essdee_yrp.api.work_order.get_submitted_receivables_by_reference",
+				return_value={("", "30 Dia", "Black"): 1.4},
+			) as receivables,
+			patch("essdee_yrp.api.work_order.get_dia_attribute", return_value="Dia"),
+			patch("essdee_yrp.api.work_order.get_colour_attribute", return_value="Colour"),
+		):
+			rows = [
+				{
+					"in_attrs": {"Dia": "30 Dia", "Colour": "Black"},
+					"out_attrs": {"Dia": "32 Dia", "Colour": "Black"},
+					"prefill": 0.3,
+				}
+			]
+			with patch("essdee_yrp.api.work_order._variant_dia_colours", return_value={}):
+				_apply_dyeing_receivable_fill(rows, "Dyeing", "LOT-1", "Cloth")
+			self.assertEqual(rows[0]["prefill"], 1.4)
+			receivables.assert_called_with("LOT-1", "Dyeing", "Cloth")
 
 	def test_any_unavailable_fabric_blocks_the_merged_context(self):
 		available = {"value": "1::Dyeing", "available": 20}
@@ -515,17 +593,12 @@ class TestFabricExecutionContract(TestCase):
 		parameters = _execution_parameters(
 			execution_key,
 			"YRP-IPD-PROCESS-MATRIX-WITH-A-NAME-LONGER-THAN-THE-DATA-FIELD:" + "9" * 80,
-			"fabric-source-123456789012345678901234",
 		)
 		parsed = get_row_execution_parameters(frappe._dict(additional_parameters=parameters))
 
 		self.assertLessEqual(len(parameters), 140)
 		self.assertEqual(parsed["fabric_execution_key"], execution_key)
 		self.assertTrue(parsed["matrix_key"].startswith("matrix-"))
-		self.assertEqual(
-			parsed["source_bucket_key"],
-			"fabric-source-123456789012345678901234",
-		)
 
 	def test_recalculation_is_blocked_after_deliverable_or_receivable_movement(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "already moved"):
@@ -762,6 +835,9 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		_reset_cpd(self.cloth)
 		self.k_proc = _ensure_process("_Test Knit CPD", is_item_conversion=1)
 		self.d_proc = _ensure_process("_Test Dye CPD")
+		old_dyeing = frappe.db.get_single_value("SD YRP IPD Settings", "default_dyeing_process")
+		frappe.db.set_single_value("SD YRP IPD Settings", "default_dyeing_process", self.d_proc)
+		self.addCleanup(frappe.db.set_single_value, "SD YRP IPD Settings", "default_dyeing_process", old_dyeing)
 		frappe.db.set_value("YRP Process", self.k_proc, "is_cloth_process", 1)
 		frappe.db.set_value("YRP Process", self.d_proc, "is_cloth_process", 1)
 		_ensure_default_received_type()
@@ -1097,6 +1173,42 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 			self.assertEqual(flt(row.cost), 7.5)
 			self.assertEqual(flt(row.total_cost), round(7.5 * flt(row.qty), 2))
 
+	def test_cloth_work_order_needs_no_approved_ipd(self):
+		self.wo.reload()
+		status = frappe.db.get_value(
+			"YRP Item Production Detail", self.wo.production_detail, "approval_status"
+		)
+		self.assertEqual(status, "Not Approved")
+		self.assertEqual(self._calculate()["receivables"], 1)
+		wo = frappe.get_doc("YRP Work Order", self.wo.name)
+		with patch.object(type(wo), "get_process_cost_readiness_issues", return_value=[]):
+			self.assertEqual(wo.get_submit_readiness_issues(), [])
+
+	def test_garment_work_order_still_requires_approved_ipd(self):
+		garment = frappe.get_doc(
+			{
+				"doctype": "YRP Item Production Detail",
+				"item": _ensure_item("_Test Garment Approval WOCalc"),
+				"based_on_other_attribute_mapping": 1,
+				"packing_mode": "Size Wise Packing",
+			}
+		)
+		garment.flags.skip_ipd_settings_defaults = True
+		garment.insert(ignore_permissions=True)
+		wo = frappe.get_doc(
+			{
+				"doctype": "YRP Work Order",
+				"production_detail": garment.name,
+				"deliverables": [{"item_variant": self.yarn, "qty": 1}],
+				"receivables": [{"item_variant": self.cloth, "qty": 1}],
+			}
+		)
+		with patch.object(type(wo), "get_process_cost_readiness_issues", return_value=[]):
+			issues = wo.get_submit_readiness_issues()
+		self.assertEqual(
+			issues, [f"Item Production Detail {garment.name} is not Approved (status: Not Approved)."]
+		)
+
 	def test_resolve_variant_keeps_declared_drops_undeclared(self):
 		"""_resolve_variant: attrs the Item DECLARES are always kept (full-set
 		path); attrs it does NOT declare are dropped instead of poisoning the
@@ -1125,6 +1237,61 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		)
 		self.assertEqual(doc.item_tuple_attribute, str(tuple(sorted({"Colour": self.red}.items()))))
 		self.assertEqual(_resolve_variant(self.cloth, {"Colour": self.red}), v)
+
+	def test_same_colour_step_is_a_real_work_order_step(self):
+		"""Grey Melange -> Grey Melange on Bleaching (the IPD's colour process,
+		not the default Dyeing Process) is real work: the chain keeps the step, a
+		matrix is built and the WO offers the cloth."""
+		from essdee_yrp.fabric_chain import get_fabric_steps
+
+		suffix = frappe.generate_hash(length=6)
+		melange = _ensure_iav("Colour", f"_Test Same Melange {suffix}")
+		yarn = _ensure_attributed_item(f"_Test Same Yarn {suffix}", ["Colour"])
+		cloth = _ensure_attributed_item(f"_Test Same Cloth {suffix}", ["Dia", "Colour"])
+		frappe.db.set_value("Item", cloth, "is_cloth_item", 1)
+		_reset_cpd(cloth)
+		bleaching = _ensure_process(f"_Test Same Bleaching {suffix}")
+		frappe.db.set_value("YRP Process", bleaching, "is_cloth_process", 1)
+		lot = frappe.get_doc({"doctype": "SD YRP Lot", "lot_name": f"_Test Same Lot {suffix}"}).insert()
+		selection = {
+			"cloth_item": cloth,
+			"yarn_item": yarn,
+			"knitting_process": self.k_proc,
+			"dyeing_process": bleaching,
+			"compacting_process": None,
+			"cloth_per_kg_yarn": 1,
+			"colour_yarn_recipes": [
+				{"colour": melange, "yarn_item": yarn, "yarn_colour": melange, "ratio": 100}
+			],
+			"fabric_routes": [
+				{
+					"finished_colour": melange,
+					"finished_dia": self.dia,
+					"knitting_output_colour": melange,
+					"knitting_output_dia": self.dia,
+				}
+			],
+		}
+		with patch.object(
+			cloth_program, "compute_cloth_demand", return_value={(cloth, self.dia, melange): 12}
+		):
+			build_cloth_programs(lot.name, [selection])
+		lot.reload()
+		ipd = frappe.get_doc("YRP Item Production Detail", lot.lot_fabric_details[0].production_detail)
+		same_value = [
+			m
+			for m in ipd.fabric_value_mappings
+			if m.role == "Change" and m.from_value == m.to_value == _attribute_value(melange)
+		]
+		self.assertTrue(same_value)
+		self.assertEqual(ipd.dyeing_process, bleaching)
+
+		self.assertIn(bleaching, [step["process_name"] for step in get_fabric_steps(ipd)])
+		self.assertTrue(
+			frappe.db.exists("YRP IPD Process Matrix", {"ipd": ipd.name, "process_name": bleaching})
+		)
+		context = get_work_order_selection_context(lot.name, bleaching)
+		self.assertEqual(context["item_options"], [cloth])
 
 	def test_identity_washing_keeps_routes_that_bypass_dyeing(self):
 		"""Mixed yarn routes at two dias survive before/after Dyeing without
@@ -1422,8 +1589,8 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		}
 		self.assertEqual(delivered_templates, {yarn_a, yarn_b})
 
-		# A later draft pre-fills only the remaining balance, which the
-		# already-calculated first WO has used up.
+		# A later draft still pre-fills the full program; the first WO shows as
+		# ordered info and a zero balance, never as a subtraction.
 		next_work_order = frappe.get_doc(
 			{
 				"doctype": "YRP Work Order",
@@ -1441,10 +1608,11 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		next_routes = {
 			qty_row["target_attrs"]["Colour"]: qty_row for qty_row in next_context["rows"][0]["qty_rows"]
 		}
+		self.assertEqual(next_routes[self.red]["ordered"], 30)
 		self.assertEqual(next_routes[self.red]["balance"], 0)
-		self.assertEqual(next_routes[self.red]["prefill"], 0)
+		self.assertEqual(next_routes[self.red]["prefill"], 30)
 		self.assertEqual(next_routes[grey_melange]["balance"], 0)
-		self.assertEqual(next_routes[grey_melange]["prefill"], 0)
+		self.assertEqual(next_routes[grey_melange]["prefill"], 20)
 
 		# The direct GMEL route is absent from the Dyeing popup entirely. Only
 		# the Greige -> Red route needs a dyeing Work Order.
@@ -1463,6 +1631,10 @@ class TestCalculateFabricDeliverables(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 		dye_context = get_fabric_deliverable_context(dye_work_order.name)
 		self.assertEqual(dye_context["kind"], "dyeing")
+		self.assertEqual(
+			dye_context["attributes"],
+			{"colour": get_colour_attribute(), "dia": get_dia_attribute()},
+		)
 		dye_rows = dye_context["rows"][0]["qty_rows"]
 		self.assertEqual(len(dye_rows), 1)
 		self.assertEqual(
@@ -1700,26 +1872,97 @@ class TestMultiYarnClothIPD(IntegrationTestCase):
 			frappe.db.set_single_value("SD YRP IPD Settings", "default_knitting_process", old_knitting)
 			frappe.clear_cache(doctype="SD YRP IPD Settings")
 
-	def test_versioned_dyeing_and_washing_keep_exact_grn_row_lineage(self):
-		from essdee_yrp.cloth_execution import (
-			get_row_execution_parameters,
-			get_supported_execution_route,
-		)
-		from essdee_yrp.fabric_chain import get_fabric_steps
-		from essdee_yrp.fabric_source import _execution_key
-		from essdee_yrp.fabric_substitution import (
-			get_actual_dia_factors,
-			get_planned_knitting_output_totals,
+	def test_legacy_dyeing_delivers_knitting_actual_dia_receipt(self):
+		ipd, v = self._make_ipd()
+		actual_dia = _ensure_iav("Dia", f"_Test MY Actual Dia {frappe.generate_hash(length=6)}")
+		planned_greige = _resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["greige"]})
+		actual_greige = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]})
+		dye_wo = self._make_work_order(ipd, v, v["dyeing"])
+		dye_wo.db_set("cloth_execution_version", 0, update_modified=False)
+		source_process = get_fabric_deliverable_context(dye_wo.name)["source_process"]
+
+		knit_wo = frappe.copy_doc(dye_wo)
+		knit_wo.process_name = source_process["process_name"]
+		knit_wo.set("deliverables", [])
+		knit_wo.append("receivables", {"item_variant": planned_greige, "qty": 30, "pending_quantity": 30, "uom": "Kg"})
+		knit_wo.insert(ignore_permissions=True)
+		knit_wo.db_set("cloth_execution_version", 0, update_modified=False)
+		_insert_submitted_receipt(
+			knit_wo, knit_wo.receivables[0], 30, frappe.generate_hash(length=8), item_variant=actual_greige
 		)
 
+		context = get_fabric_deliverable_context(dye_wo.name)
+		self.assertEqual(context["warnings"], [])
+		fabric = context["rows"][0]
+		qty_row = next(row for row in fabric["qty_rows"] if row.get("source_item_variant") == actual_greige)
+		self.assertIn(f"{actual_dia} (actual, for {v['dia']})", qty_row["label"])
+		self.assertEqual(qty_row["source_available"], 30)
+
+		def calculate(qty, fields=("key", "matrix_key", "out_attrs", "source_item_variant")):
+			entry = {key: qty_row[key] for key in fields}
+			return calculate_fabric_deliverables(
+				dye_wo.name,
+				[{"fabric_row": fabric["fabric_row"], "entries": [{**entry, "qty": qty}]}],
+				source_process=context["source_process"]["value"],
+			)
+
+		calculate(31)
+		dye_wo.reload()
+		self.assertEqual([(row.item_variant, flt(row.qty)) for row in dye_wo.deliverables], [(actual_greige, 31)])
+		# A browser still running the pre-fix bundle sends only the row key.
+		calculate(25, fields=("key", "matrix_key", "out_attrs"))
+		dye_wo.reload()
+		self.assertEqual([(row.item_variant, flt(row.qty)) for row in dye_wo.deliverables], [(actual_greige, 25)])
+		self.assertEqual(
+			[row.item_variant for row in dye_wo.receivables],
+			[_resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["red"]})],
+		)
+
+	def test_dyeing_grn_on_actual_dia_receivable_consumes_actual_greige(self):
+		"""Prod YRP-GRN-2026-02042: 26 Dia output booked on the 24 Dia route, received over plan."""
 		ipd, v = self._make_ipd()
+		actual_dia = _ensure_iav("Dia", f"_Test MY Actual Dia {frappe.generate_hash(length=6)}")
+		planned_red = _resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["red"]})
+		actual_red = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["red"]})
+		actual_greige = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]})
+		dye_wo = self._make_work_order(ipd, v, v["dyeing"])
+		dye_wo.db_set("cloth_execution_version", 0, update_modified=False)
+		route = {"fabric_reference_variant": planned_red, "fabric_reference_allocations": json.dumps({planned_red: 74})}
+		dye_wo.append(
+			"deliverables", {"item_variant": actual_greige, "qty": 74, "uom": "Kg", "is_calculated": 1, **route}
+		)
+		dye_wo.append(
+			"receivables", {"item_variant": actual_red, "qty": 74, "pending_quantity": 74, "uom": "Kg", **route}
+		)
+		dye_wo.save(ignore_permissions=True)
+		receivable = dye_wo.receivables[0]
+
+		for received in (74, 92.7):
+			grn = frappe._dict(
+				against="YRP Work Order",
+				against_id=dye_wo.name,
+				flags=frappe._dict(),
+				from_warehouse="_Test Supplier Warehouse",
+				items=[
+					frappe._dict(
+						name="LOCAL-TEST-GRN-ROW",
+						item_variant=actual_red,
+						quantity=received,
+						ref_docname=receivable.name,
+					)
+				],
+			)
+			with patch("essdee_yrp.fabric_grn._supplier_stock", return_value=(294, 0)):
+				plan = calculate_consumption_plan(grn, dye_wo)
+			self.assertEqual(
+				{row["item_variant"]: flt(row["quantity"], 3) for row in plan}, {actual_greige: received}
+			)
+
+	def _use_supported_route(self, ipd, v):
+		"""Rebuild the IPD as Knitting -> colour Dyeing -> identity Washing."""
 		ipd.set(
 			"ipd_processes",
-			[
-				row
-				for row in ipd.get("ipd_processes") or []
-				if row.get("process_name") != v["washing"]
-			],
+			[row for row in ipd.get("ipd_processes") or [] if row.get("process_name") != v["washing"]],
 		)
 		ipd.set("fabric_processes", [])
 		ipd.set("fabric_value_mappings", [])
@@ -1739,13 +1982,7 @@ class TestMultiYarnClothIPD(IntegrationTestCase):
 				},
 			)
 		for values in (
-			{
-				"sequence": 10,
-				"mapping_index": 0,
-				"attribute": "Dia",
-				"role": "Introduce",
-				"to_value": v["dia"],
-			},
+			{"sequence": 10, "mapping_index": 0, "attribute": "Dia", "role": "Introduce", "to_value": v["dia"]},
 			{
 				"sequence": 20,
 				"mapping_index": 0,
@@ -1765,273 +2002,234 @@ class TestMultiYarnClothIPD(IntegrationTestCase):
 		):
 			ipd.append("fabric_value_mappings", values)
 		frappe.db.set_value(
-			"YRP Item Production Detail",
-			ipd.name,
-			"approval_status",
-			"Not Approved",
-			update_modified=False,
+			"YRP Item Production Detail", ipd.name, "approval_status", "Not Approved", update_modified=False
 		)
 		ipd.save(ignore_permissions=True)
 		ipd.reload()
-		settings = frappe.get_single("SD YRP IPD Settings")
-		old_knitting = settings.get("default_knitting_process")
-		old_dyeing = settings.get("default_dyeing_process")
-		frappe.db.set_single_value(
-			"SD YRP IPD Settings", "default_knitting_process", v["knitting"]
-		)
-		frappe.db.set_single_value(
-			"SD YRP IPD Settings", "default_dyeing_process", v["dyeing"]
-		)
+		for fieldname, process in (
+			("default_knitting_process", v["knitting"]),
+			("default_dyeing_process", v["dyeing"]),
+		):
+			old_value = frappe.db.get_single_value("SD YRP IPD Settings", fieldname)
+			frappe.db.set_single_value("SD YRP IPD Settings", fieldname, process)
+			self.addCleanup(frappe.db.set_single_value, "SD YRP IPD Settings", fieldname, old_value)
 		frappe.clear_cache(doctype="SD YRP IPD Settings")
-		try:
-			self.assertIsNotNone(
-				get_supported_execution_route(ipd),
-				get_fabric_steps(ipd),
-			)
-			knit_wo = self._make_work_order(ipd, v, v["knitting"])
-			self.assertEqual(knit_wo.cloth_execution_version, 1)
-			lot = frappe.get_doc("SD YRP Lot", knit_wo.lot)
-			final_reference = _resolve_variant(
-				v["cloth"], {"Dia": v["dia"], "Colour": v["red"]}
-			)
-			actual_dia = _ensure_iav(
-				"Dia", f"_Test MY Actual Dia {frappe.generate_hash(length=6)}"
-			)
-			actual_knitting_item = _resolve_variant(
-				v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]}
-			)
-			actual_dyed_item = _resolve_variant(
-				v["cloth"], {"Dia": actual_dia, "Colour": v["red"]}
-			)
-			program = frappe.new_doc("SD YRP Lot Fabric Program")
-			program.parent = lot.name
-			program.parenttype = "SD YRP Lot"
-			program.parentfield = "lot_fabric_programs"
-			program.cloth_item = v["cloth"]
-			program.colour = v["red"]
-			program.dia = v["dia"]
-			program.reference_item_variant = final_reference
-			program.weight = 30
-			program.db_insert()
+		self.addCleanup(frappe.clear_cache, doctype="SD YRP IPD Settings")
 
-			knit_context = get_fabric_deliverable_context(knit_wo.name)
-			knit_row = knit_context["rows"][0]
-			knit_qty_row = knit_row["qty_rows"][0]
-			self.assertTrue(knit_row["manual_io"])
-			calculate_fabric_deliverables(
-				knit_wo.name,
-				[
-					{
-						"fabric_row": knit_row["fabric_row"],
-						"colour": v["greige"],
-						"entries": [
-							{
-								"key": knit_qty_row["key"],
-								"matrix_key": knit_qty_row["key"],
-								"qty": 30,
-								"inputs": [
-									{"key": option["key"], "qty": 30 * option["qty_per_output"]}
-									for option in knit_qty_row["knitting_inputs"]
-								],
-							}
-						],
-					}
-				],
-			)
-			knit_wo.reload()
-			knit_receivable = knit_wo.receivables[0]
-			self.assertTrue(
-				get_row_execution_parameters(knit_receivable).get("fabric_execution_key")
-			)
-			knit_grn, knit_grn_item = _insert_submitted_receipt(
-				knit_wo,
-				knit_receivable,
-				30,
-				frappe.generate_hash(length=8),
-				item_variant=actual_knitting_item,
-			)
-
-			conversion = frappe.new_doc("SD YRP Lot Fabric Conversion")
-			conversion.parent = lot.name
-			conversion.parenttype = "SD YRP Lot"
-			conversion.parentfield = "lot_fabric_conversions"
-			conversion.process_name = v["knitting"]
-			conversion.process_stage_index = 0
-			conversion.production_detail = ipd.name
-			conversion.route_item = final_reference
-			conversion.planned_item = knit_receivable.item_variant
-			conversion.actual_item = actual_knitting_item
-			conversion.knitting_planned_item = knit_receivable.item_variant
-			conversion.knitting_actual_item = knit_receivable.item_variant
-			conversion.actual_quantity = 30
-			conversion.received_type = frappe.db.get_single_value(
-				"YRP Stock Settings", "default_received_type"
-			)
-			conversion.stock_uom = knit_receivable.uom
-			conversion.source_grn_count = 1
-			conversion.db_insert()
-			fresh_lot = frappe.get_doc("SD YRP Lot", lot.name)
-			self.assertEqual(
-				get_planned_knitting_output_totals(
-					fresh_lot, ipd.name, v["cloth"]
-				),
-				{knit_receivable.item_variant: 30},
-			)
-			self.assertEqual(
-				get_actual_dia_factors(
-					fresh_lot, ipd.name, knit_receivable.item_variant
-				),
-				[
-					{
-						"actual_item": actual_knitting_item,
-						"actual_quantity": 30,
-						"factor": 1,
-					}
-				],
-			)
-			for process in (v["dyeing"], v["washing"]):
-				ledger = frappe.new_doc("SD YRP Lot Fabric Step Ledger")
-				ledger.parent = lot.name
-				ledger.parenttype = "SD YRP Lot"
-				ledger.parentfield = "lot_fabric_step_ledger"
-				ledger.cloth_item = v["cloth"]
-				ledger.process_name = process
-				ledger.side = "Output"
-				ledger.dia = v["dia"]
-				ledger.colour = v["red"]
-				ledger.planned_weight = 30
-				ledger.db_insert()
-
-			dye_wo = self._make_work_order(ipd, v, v["dyeing"])
-			dye_context = get_fabric_deliverable_context(dye_wo.name)
-			dye_row = dye_context["rows"][0]
-			dye_qty_row = dye_row["qty_rows"][0]
-			self.assertEqual(dye_qty_row["source_grn_item"], knit_grn_item.name)
-			self.assertEqual(dye_qty_row["source_item_variant"], actual_knitting_item)
-			calculate_fabric_deliverables(
-				dye_wo.name,
-				[
-					{
-						"fabric_row": dye_row["fabric_row"],
-						"entries": [
-							{
-								"key": dye_qty_row["key"],
-								"matrix_key": dye_qty_row["matrix_key"],
-								"source_bucket_key": dye_qty_row["source_bucket_key"],
-								"qty": 25,
-							}
-						],
-					}
-				],
-				source_process=dye_context["source_process"]["value"],
-			)
-			dye_wo.reload()
-			dye_input = next(row for row in dye_wo.deliverables if row.source_grn_item)
-			dye_output = dye_wo.receivables[0]
-			self.assertEqual(dye_input.source_grn, knit_grn.name)
-			self.assertEqual(dye_input.source_grn_item, knit_grn_item.name)
-			self.assertEqual(dye_input.item_variant, actual_knitting_item)
-			self.assertEqual(dye_input.fabric_reference_variant, final_reference)
-			self.assertEqual(dye_output.item_variant, actual_dyed_item)
-			self.assertEqual(dye_output.fabric_reference_variant, final_reference)
-			self.assertEqual(
-				get_row_execution_parameters(dye_input)["fabric_execution_key"],
-				get_row_execution_parameters(dye_output)["fabric_execution_key"],
-			)
-			self.assertEqual(
-				get_row_execution_parameters(dye_input)["fabric_execution_key"],
-				_execution_key(
-					dye_qty_row["source_bucket_key"],
-					dye_qty_row["matrix_key"],
-					None,
-				),
-			)
-
-			dye_grn, dye_grn_item = _insert_submitted_receipt(
-				dye_wo, dye_output, 20, frappe.generate_hash(length=8)
-			)
-			wash_wo = self._make_work_order(ipd, v, v["washing"])
-			wash_context = get_fabric_deliverable_context(wash_wo.name)
-			wash_row = wash_context["rows"][0]
-			wash_qty_row = next(
-				row
-				for row in wash_row["qty_rows"]
-				if row.get("source_grn_item") == dye_grn_item.name
-			)
-			calculate_fabric_deliverables(
-				wash_wo.name,
-				[
-					{
-						"fabric_row": wash_row["fabric_row"],
-						"entries": [
-							{
-								"key": wash_qty_row["key"],
-								"matrix_key": wash_qty_row["matrix_key"],
-								"source_bucket_key": wash_qty_row["source_bucket_key"],
-								"out_attrs": wash_qty_row["out_attrs"],
-								"qty": 20,
-							}
-						],
-					}
-				],
-				source_process=wash_context["source_process"]["value"],
-			)
-			wash_wo.reload()
-			wash_input = next(row for row in wash_wo.deliverables if row.source_grn_item)
-			wash_output = wash_wo.receivables[0]
-			self.assertEqual(wash_input.source_grn, dye_grn.name)
-			self.assertEqual(wash_input.source_grn_item, dye_grn_item.name)
-			self.assertEqual(wash_input.item_variant, dye_output.item_variant)
-			self.assertEqual(wash_output.item_variant, dye_output.item_variant)
-			self.assertEqual(wash_input.fabric_reference_variant, final_reference)
-			self.assertEqual(wash_output.fabric_reference_variant, final_reference)
-			wash_wo.db_set("docstatus", 1, update_modified=False)
-			wash_input.db_set("docstatus", 1, update_modified=False)
-			wash_input.db_set("pending_quantity", 0, update_modified=False)
-			second_wash = self._make_work_order(ipd, v, v["washing"])
-			self.assertEqual(second_wash.cloth_execution_version, 1)
-			unavailable = get_fabric_deliverable_context(second_wash.name)
-			self.assertTrue(unavailable["source_process"]["unavailable"])
-			self.assertEqual(unavailable["source_process"]["available"], 0)
-			self.assertEqual(unavailable["source_process"]["unmatched"], [])
-			self.assertEqual(unavailable["source_process"]["sources"], [])
-			self.assertTrue(unavailable["rows"][0]["qty_rows"])
-			for row in unavailable["rows"][0]["qty_rows"]:
-				self.assertEqual(row["prefill"], 0)
-				self.assertEqual(row["source_available"], 0)
-			source_process = unavailable["source_process"]["value"]
-			with self.assertRaisesRegex(frappe.ValidationError, "No unallocated submitted GRN"):
-				get_fabric_deliverable_context(second_wash.name, source_process=source_process)
-			with self.assertRaisesRegex(frappe.ValidationError, "no longer available|only 0"):
-				calculate_fabric_deliverables(
-					second_wash.name,
-					[
+	def _receive_keyed_knitting_at_actual_dia(self, ipd, v, actual_dia):
+		"""Calculate a versioned Knitting WO for 30 Kg and receive it all at the actual Dia."""
+		knit_wo = self._make_work_order(ipd, v, v["knitting"])
+		self.assertEqual(knit_wo.cloth_execution_version, 1)
+		program = frappe.new_doc("SD YRP Lot Fabric Program")
+		program.parent = knit_wo.lot
+		program.parenttype = "SD YRP Lot"
+		program.parentfield = "lot_fabric_programs"
+		program.cloth_item = v["cloth"]
+		program.colour = v["red"]
+		program.dia = v["dia"]
+		program.reference_item_variant = _resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["red"]})
+		program.weight = 30
+		program.db_insert()
+		knit_row = get_fabric_deliverable_context(knit_wo.name)["rows"][0]
+		knit_qty_row = knit_row["qty_rows"][0]
+		calculate_fabric_deliverables(
+			knit_wo.name,
+			[
+				{
+					"fabric_row": knit_row["fabric_row"],
+					"colour": v["greige"],
+					"entries": [
 						{
-							"fabric_row": unavailable["rows"][0]["fabric_row"],
-							"entries": [
-								{
-									"key": wash_qty_row["key"],
-									"matrix_key": wash_qty_row["matrix_key"],
-									"source_bucket_key": wash_qty_row["source_bucket_key"],
-									"out_attrs": wash_qty_row["out_attrs"],
-									"qty": 1,
-								}
+							"key": knit_qty_row["key"],
+							"matrix_key": knit_qty_row["key"],
+							"qty": 30,
+							"inputs": [
+								{"key": option["key"], "qty": 30 * option["qty_per_output"]}
+								for option in knit_qty_row["knitting_inputs"]
 							],
 						}
 					],
-					source_process=source_process,
+				}
+			],
+		)
+		knit_wo.reload()
+		receivable = knit_wo.receivables[0]
+		self.assertTrue(get_row_execution_parameters(receivable).get("fabric_execution_key"))
+		actual_item = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]})
+		_insert_submitted_receipt(
+			knit_wo, receivable, 30, frappe.generate_hash(length=8), item_variant=actual_item
+		)
+		return knit_wo, receivable
+
+	def test_actual_dia_knitting_receipt_maps_to_the_lot(self):
+		from essdee_yrp.fabric_substitution import _rebuild_lot_fabric_conversions
+
+		ipd, v = self._make_ipd()
+		self._use_supported_route(ipd, v)
+		actual_dia = _ensure_iav("Dia", f"_Test MY Actual Dia {frappe.generate_hash(length=6)}")
+		knit_wo, receivable = self._receive_keyed_knitting_at_actual_dia(ipd, v, actual_dia)
+
+		_rebuild_lot_fabric_conversions(knit_wo.lot)
+
+		conversions = {
+			(row.process_name, row.planned_item, row.actual_item, flt(row.actual_quantity))
+			for row in frappe.get_doc("SD YRP Lot", knit_wo.lot).lot_fabric_conversions
+		}
+		self.assertIn(
+			(
+				v["knitting"],
+				receivable.item_variant,
+				_resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]}),
+				30,
+			),
+			conversions,
+		)
+		self.assertIn(
+			(
+				v["dyeing"],
+				_resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["red"]}),
+				_resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["red"]}),
+				30,
+			),
+			conversions,
+		)
+
+	def test_dyeing_after_keyed_knitting_uses_item_and_lot_stock(self):
+		ipd, v = self._make_ipd()
+		self._use_supported_route(ipd, v)
+		actual_dia = _ensure_iav("Dia", f"_Test MY Actual Dia {frappe.generate_hash(length=6)}")
+		self._receive_keyed_knitting_at_actual_dia(ipd, v, actual_dia)
+		planned_greige = _resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["greige"]})
+		actual_greige = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["greige"]})
+
+		dye_wo = self._make_work_order(ipd, v, v["dyeing"])
+		self.assertFalse(dye_wo.cloth_execution_version)
+		dye_wo.db_set("cloth_execution_version", 1, update_modified=False)
+		context = get_fabric_deliverable_context(dye_wo.name)
+		fabric = context["rows"][0]
+		planned_row = next(row for row in fabric["qty_rows"] if not row.get("source_item_variant"))
+		actual_row = next(
+			row for row in fabric["qty_rows"] if row.get("source_item_variant") == actual_greige
+		)
+		self.assertEqual(planned_row["source_available"], 0)
+		self.assertEqual(actual_row["source_available"], 30)
+		self.assertIn(f"{actual_dia} (actual, for {v['dia']})", actual_row["label"])
+
+		calculate_fabric_deliverables(
+			dye_wo.name,
+			[
+				{
+					"fabric_row": fabric["fabric_row"],
+					"entries": [
+						{
+							**{key: row.get(key) for key in ("key", "matrix_key", "out_attrs", "source_item_variant")},
+							"qty": qty,
+						}
+						for row, qty in ((planned_row, 10), (actual_row, 25))
+					],
+				}
+			],
+			source_process=context["source_process"]["value"],
+		)
+
+		dye_wo.reload()
+		self.assertFalse(dye_wo.cloth_execution_version)
+		self.assertEqual(
+			{row.item_variant: flt(row.qty) for row in dye_wo.deliverables if row.is_calculated},
+			{planned_greige: 10, actual_greige: 25},
+		)
+		self.assertEqual(
+			{row.item_variant for row in dye_wo.receivables},
+			{
+				_resolve_variant(v["cloth"], {"Dia": v["dia"], "Colour": v["red"]}),
+				_resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["red"]}),
+			},
+		)
+		for row in [*dye_wo.deliverables, *dye_wo.receivables]:
+			self.assertFalse(row.get("source_grn") or row.get("source_grn_item"))
+			self.assertFalse(get_row_execution_parameters(row).get("source_bucket_key"))
+
+		actual_red = _resolve_variant(v["cloth"], {"Dia": actual_dia, "Colour": v["red"]})
+		actual_output = next(row for row in dye_wo.receivables if row.item_variant == actual_red)
+		grn = frappe._dict(
+			against="YRP Work Order",
+			against_id=dye_wo.name,
+			flags=frappe._dict(skip_input_stock_check=True),
+			items=[
+				frappe._dict(
+					name="LOCAL-TEST-GRN-ROW",
+					item_variant=actual_red,
+					quantity=5,
+					ref_docname=actual_output.name,
 				)
-			second_wash.reload()
-			self.assertFalse(second_wash.deliverables)
-			self.assertFalse(second_wash.receivables)
-		finally:
-			frappe.db.set_single_value(
-				"SD YRP IPD Settings", "default_knitting_process", old_knitting
-			)
-			frappe.db.set_single_value(
-				"SD YRP IPD Settings", "default_dyeing_process", old_dyeing
-			)
-			frappe.clear_cache(doctype="SD YRP IPD Settings")
+			],
+		)
+		plan = calculate_consumption_plan(grn, dye_wo)
+		self.assertEqual(
+			{row["item_variant"]: flt(row["quantity"], 3) for row in plan}, {actual_greige: 5}
+		)
+
+		planned_input = next(row for row in dye_wo.deliverables if row.item_variant == planned_greige)
+		dye_wo.db_set("docstatus", 1, update_modified=False)
+		dc = self._delivery_challan(dye_wo, planned_input, 10)
+		with self.assertRaisesRegex(frappe.ValidationError, "(?i)stock|insufficient|short"):
+			dc.validate_stock_available()
+		self._receive_stock(dc, planned_input, 10)
+		dc.validate_stock_available()
+
+	def _delivery_challan(self, work_order, deliverable, qty):
+		warehouse = frappe.db.get_value("Warehouse", {"is_group": 0, "disabled": 0}, "name")
+		received_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
+		dc = frappe.new_doc("YRP Delivery Challan")
+		dc.work_order = work_order.name
+		dc.from_warehouse = warehouse
+		dc.posting_date = nowdate()
+		dc.posting_time = "23:59:59"
+		dc.lot = work_order.lot
+		dc.append(
+			"items",
+			{
+				"item_variant": deliverable.item_variant,
+				"qty": qty,
+				"delivered_quantity": qty,
+				"uom": deliverable.uom,
+				"stock_uom": deliverable.uom,
+				"conversion_factor": 1,
+				"ref_doctype": "YRP Work Order Deliverables",
+				"ref_docname": deliverable.name,
+				"lot": work_order.lot,
+				"received_type": received_type,
+			},
+		)
+		return dc
+
+	def _receive_stock(self, dc, deliverable, qty):
+		row = dc.items[0]
+		template = frappe.db.get_value("Item", deliverable.item_variant, "variant_of")
+		frappe.db.set_value("Item", template or deliverable.item_variant, "is_stock_item", 1)
+		entry = frappe.get_doc(
+			{
+				"doctype": "YRP Stock Entry",
+				"purpose": "Material Receipt",
+				"posting_date": nowdate(),
+				"posting_time": "00:00:01",
+				"to_warehouse": dc.from_warehouse,
+				"items": [
+					{
+						"item": deliverable.item_variant,
+						"qty": qty,
+						"uom": deliverable.uom,
+						"conversion_factor": 1,
+						"rate": 10,
+						"lot": row.lot,
+						"received_type": row.received_type,
+					}
+				],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+
 
 	def test_multi_yarn_matrices_and_three_work_order_processes(self):
 		ipd, v = self._make_ipd()
@@ -2350,14 +2548,13 @@ class TestFabricSourceContextMerge(TestCase):
 		from essdee_yrp.api.work_order import _merge_source_context
 
 		first = {"value": "1:Knitting", "received": 10, "reserved": 2, "available": 8,
-			"sources": ["LOCAL-TEST-GRN-1"], "unmatched": ["LOCAL-TEST-OTHER"]}
+			"unmatched": ["LOCAL-TEST-OTHER"]}
 		second = {"value": "1:Knitting", "received": 5, "reserved": 5, "available": 0,
-			"sources": ["LOCAL-TEST-GRN-2"], "unavailable": True, "unmatched": ["LOCAL-TEST-OTHER"]}
+			"unavailable": True, "unmatched": ["LOCAL-TEST-OTHER"]}
 		for left, right in ((first, second), (second, first)):
 			result = _merge_source_context(left, right)
 			self.assertEqual([result[key] for key in ("received", "reserved", "available")], [15, 7, 8])
 			self.assertTrue(result["unavailable"])
-			self.assertEqual(set(result["sources"]), {"LOCAL-TEST-GRN-1", "LOCAL-TEST-GRN-2"})
 			self.assertEqual(result["unmatched"], ["LOCAL-TEST-OTHER"])
 		self.assertNotIn("unavailable", first)
 

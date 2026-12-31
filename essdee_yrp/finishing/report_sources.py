@@ -403,6 +403,7 @@ def build_ironing_report(challans, ipds, colour_attr, default_part_attr, variant
 				"date": str(challan["actual_date"]),
 				"lot": challan["lot"],
 				"item": challan["item"],
+				"primary_attribute": ipd.get("primary_item_attribute") or "Size",
 				"primary_attributes": sizes,
 				"rows": {},
 			},
@@ -476,6 +477,7 @@ def _read_get_ironing_dpr(date=None, lot=None, item=None, dc_name=None, from_dat
 		filters=ironing_filters(date, dc_name, from_date, to_date, summary, lot, item),
 		fields=["name", "actual_date", "lot", "item"],
 		order_by="actual_date asc, lot asc, name asc",
+		limit_page_length=0,
 	)
 	items = {}
 	for row in frappe.get_all(

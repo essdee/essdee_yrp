@@ -105,10 +105,20 @@ def build_erp_invoice_payload(invoice):
 	return data
 
 
+def _erp_item_tax(tax_slab):
+	if isinstance(tax_slab, str):
+		tax_slab = tax_slab.strip()
+	if not tax_slab:
+		return 0
+	tax_rate = flt(_get_tax_rate(tax_slab))
+	if tax_rate == 0:
+		# Send "0" (not int 0) so essdee._create maps an explicit 0% slab
+		# instead of treating it as unset tax.
+		return "0"
+	return int(tax_rate) if tax_rate.is_integer() else tax_rate
+
+
 def _erp_item(row):
-	tax_rate = flt(_get_tax_rate(row.get("tax")))
-	if tax_rate.is_integer():
-		tax_rate = int(tax_rate)
 	return {
 		"item": row.get("item"),
 		"lot": row.get("lot"),
@@ -121,7 +131,7 @@ def _erp_item(row):
 		# ERP's existing endpoint expects the percentage, while F16 stores a
 		# Link to Tax Slab. Essdee's migrated Tax Slab names are numeric, but
 		# resolving the percentage keeps this correct for future named slabs.
-		"tax": tax_rate,
+		"tax": _erp_item_tax(row.get("tax")),
 	}
 
 

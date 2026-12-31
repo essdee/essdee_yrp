@@ -28,7 +28,7 @@
 					<article v-for="entry in mapped" :key="entry.key" class="ipd-chip-card">
 						<header>
 							<h3>{{ entry.item }} Mapping</h3>
-							<Button v-if="entry.canEdit" :label="editor.readonly ? 'View' : 'Edit'" size="small" text @click="openMapping(entry)" />
+							<Button v-if="entry.canEdit" :label="editor.canEditMappings ? 'Edit' : 'View'" size="small" text @click="openMapping(entry)" />
 						</header>
 						<p v-for="(line, index) in entry.lines" :key="index" class="erp-help-text bom-mapping-line">{{ line }}</p>
 						<small v-if="entry.total > entry.lines.length" class="erp-help-text">+{{ entry.total - entry.lines.length }} more</small>
@@ -46,19 +46,23 @@
 					:rows="accessoryNames.rows"
 					:columns="accessoryNames.columns"
 					:model-value="accessoryNames.model"
-					:readonly="editor.readonly"
+					:readonly="!editor.canEdit('accessory_clothtype_json')"
 					:toolbar="[]"
 					:fill-shortcuts="false"
-					:removable-rows="!editor.readonly"
+					:removable-rows="editor.canEdit('accessory_clothtype_json')"
 					@update:model-value="updateAccessoryParts"
 					@remove-row="removeAccessory"
 				/>
-				<div v-if="!editor.readonly" class="ipd-inline-add">
+				<div v-if="editor.canEdit('accessory_clothtype_json')" class="ipd-inline-add">
 					<InputText v-model="newAccessory" placeholder="Accessory name" aria-label="Accessory name" @keydown.enter.prevent="addAccessory" />
 					<Select v-if="isSet" v-model="newPart" :options="setParts" :placeholder="draft.set_item_attribute || 'Part'" :aria-label="draft.set_item_attribute || 'Part'" />
 					<Button label="Add accessory" icon="pi pi-plus" size="small" outlined :disabled="!canAddAccessory" @click="addAccessory" />
 				</div>
-				<IpdChoiceChips v-if="accessoryNames.rows.length" label="Accessory attributes" :choices="accessoryChoices" :selected="draft.accessory_attributes || []" :readonly="editor.readonly" @toggle="toggleAccessoryAttribute" />
+				<IpdChoiceChips v-if="accessoryNames.rows.length" label="Accessory attributes" :choices="accessoryChoices" :selected="draft.accessory_attributes || []" :readonly="!editor.canEdit('accessory_attributes')" @toggle="toggleAccessoryAttribute" />
+				<p v-if="unlistedAccessories.consumption.length" class="ipd-grid-notice ipd-grid-notice--error" role="alert">
+					<i class="pi pi-exclamation-circle" aria-hidden="true" />
+					<span>Accessory {{ unlistedAccessories.consumption.join(", ") }} is missing from Accessory names, so Cutting Plan and fabric demand will fail. Re-add it in Accessory names or clear these rows.</span>
+				</p>
 				<IpdGridNotice grid-key="cloth_accessory" :empty="!clothAccessory.rows.length" section="accessories" field="cloth_accessory_json" :detail="clothAccessoryValidation.summary" />
 				<EntryGrid
 					v-if="clothAccessory.rows.length"
@@ -68,7 +72,7 @@
 					:rows="clothAccessory.rows"
 					:columns="clothAccessory.columns"
 					:model-value="clothAccessory.model"
-					:readonly="editor.readonly"
+					:readonly="!editor.canEdit('cloth_accessory_json')"
 					:errors="clothAccessoryValidation.errors"
 					:toolbar="[]"
 					:fill-shortcuts="false"
@@ -77,6 +81,10 @@
 			</template>
 			<template v-if="part === 'stitching'">
 				<p v-if="!stitchingAccessory.rows.length" class="erp-help-text">Accessory colours appear after accessory items are added.</p>
+				<p v-if="unlistedAccessories.stitching.length" class="ipd-grid-notice ipd-grid-notice--error" role="alert">
+					<i class="pi pi-exclamation-circle" aria-hidden="true" />
+					<span>Accessory {{ unlistedAccessories.stitching.join(", ") }} is missing from Accessory names. Re-add it in Accessory names or clear these rows.</span>
+				</p>
 				<IpdGridNotice grid-key="stiching_accessory" :empty="!stitchingAccessory.rows.length" section="accessories" field="stiching_accessory_json" :detail="stitchingAccessoryValidation.summary" />
 				<EntryGrid
 					v-if="stitchingAccessory.rows.length"
@@ -86,7 +94,7 @@
 					:rows="stitchingAccessory.rows"
 					:columns="stitchingAccessory.columns"
 					:model-value="stitchingAccessory.model"
-					:readonly="editor.readonly"
+					:readonly="!editor.canEdit('stiching_accessory_json')"
 					:errors="stitchingAccessoryValidation.errors"
 					:toolbar="[]"
 					:fill-shortcuts="false"
@@ -94,7 +102,7 @@
 				/>
 			</template>
 		</div>
-		<BomMappingDialog v-model:visible="mappingVisible" :bom-row="mappingRow" :item-name="mappingItem" :readonly="editor.readonly" />
+		<BomMappingDialog v-model:visible="mappingVisible" :bom-row="mappingRow" :item-name="mappingItem" :readonly="!editor.canEditMappings" />
 	</IpdSection>
 </template>
 
@@ -116,12 +124,14 @@ import {
 	itemsFromModel,
 	itemsGrid,
 	missingCellErrors,
+	removeAccessoryChanges,
 	removeTableRow,
 	stitchingAccessoryFromModel,
 	stitchingAccessoryGrid,
 	tableFromModel,
 	tableGrid,
 	toggleChoice,
+	unlistedGridAccessories,
 } from "./garmentGrids.js"
 import IpdChoiceChips from "./IpdChoiceChips.vue"
 import IpdGridNotice from "./IpdGridNotice.vue"
@@ -164,7 +174,7 @@ const bomColumns = computed(() => [
 const mapped = computed(() => (draft.value.item_bom || []).filter((row) => Number(row.based_on_attribute_mapping)).map((row, index) => {
 	const detail = row.name ? editor.context?.bom_mappings?.[row.name] : null
 	const note = !detail ? "Save the IPD to create this mapping" : detail.is_shared ? "Shared with another document" : ""
-	return { key: row.name || `new:${index}`, name: row.name, item: row.item || "New row", ...mappingCardLines(detail), canEdit: Boolean(detail) && (!detail.is_shared || editor.readonly), note }
+	return { key: row.name || `new:${index}`, name: row.name, item: row.item || "New row", ...mappingCardLines(detail), canEdit: Boolean(detail) && (!detail.is_shared || !editor.canEditMappings), note }
 }))
 const accessoryNames = computed(() => {
 	const entries = Object.entries(draft.value.accessory_clothtype_json || {})
@@ -176,6 +186,7 @@ const accessoryNames = computed(() => {
 })
 const canAddAccessory = computed(() => Boolean(newAccessory.value) && !(newAccessory.value in (draft.value.accessory_clothtype_json || {})) && (!isSet.value || Boolean(newPart.value)))
 const accessoryChoices = computed(() => choiceList(editor.context?.cutting_attribute_choices || [], draft.value.accessory_attributes))
+const unlistedAccessories = computed(() => unlistedGridAccessories(draft.value))
 const clothAccessory = computed(() => itemsGrid(draft.value.cloth_accessory_json, ACCESSORY_CARRY, { attributeColumns: true, diaOptions: editor.context?.cutting?.dia_values || [] }))
 const clothAccessoryValidation = computed(() => missingCellErrors(clothAccessory.value, editor.gridErrors("cloth_accessory_json")))
 const stitchingAccessory = computed(() => stitchingAccessoryGrid(draft.value.stiching_accessory_json, {
@@ -220,7 +231,7 @@ function addAccessory() {
 	newPart.value = null
 }
 function removeAccessory(name) {
-	editor.setValue("accessory_clothtype_json", Object.fromEntries(Object.entries(draft.value.accessory_clothtype_json || {}).filter(([key]) => key !== name)))
+	editor.setValues(removeAccessoryChanges(draft.value, name))
 }
 function updateAccessoryParts(model) {
 	editor.setValue("accessory_clothtype_json", Object.fromEntries(Object.entries(draft.value.accessory_clothtype_json || {}).map(([name, part]) => [name, name in model ? model[name]?.part ?? null : part])))

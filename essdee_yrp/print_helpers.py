@@ -111,7 +111,7 @@ def _work_order_lot(rows):
 
 
 def _group_items(rows, parent_doctype, *, lot=None):
-	from yrp.stock.save_stock_items import group_items_for_ui
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	groups = group_items_for_ui(rows or [], parent_doctype)
 	for group in groups:
@@ -119,6 +119,7 @@ def _group_items(rows, parent_doctype, *, lot=None):
 		for item in group.get("items") or []:
 			dimensions = item.get("dimensions") or {}
 			item["lot"] = dimensions.get("lot") or item.get("lot") or lot or ""
+			item["fabric_type"] = (item.get("fabric_type") or "").strip()
 			group_lot = group_lot or item["lot"]
 			item_comments = item.get("comments") or ""
 			for detail in (item.get("values") or {}).values():
@@ -133,8 +134,68 @@ def _group_items(rows, parent_doctype, *, lot=None):
 				detail.setdefault("rate", flt(detail.get("rate")))
 				detail.setdefault("comments", item_comments)
 				item["secondary_uom"] = item.get("secondary_uom") or detail.get("secondary_uom") or ""
+			set_secondary_print_text(item)
 		group["lot"] = group_lot
 	return groups
+
+
+def set_secondary_print_text(item):
+	"""Each size cell's and the row's secondary quantities as print text, every UOM on its own."""
+	cells = (item.get("values") or {}).values()
+	for detail in cells:
+		totals = get_secondary_totals([detail], item)
+		detail["secondary_text"] = format_secondary_totals(totals) if totals else ""
+	item["secondary_totals"] = get_secondary_totals(cells, item)
+	item["total_secondary_text"] = format_secondary_totals(item["secondary_totals"])
+	item["total_secondary_qty"] = get_secondary_qty(item)
+	return item
+
+
+def get_secondary_qty(item):
+	"""Sum of an item row's secondary quantity across its size cells, in any UOM; only says whether there is one."""
+	return sum((item.get("secondary_totals") or {}).values()) or sum(
+		flt(detail.get("secondary_qty")) for detail in (item.get("values") or {}).values()
+	)
+
+
+def get_secondary_totals(cells, item=None):
+	"""{UOM: qty} over the cells, reading every secondary UOM each cell holds; zero UOMs are left out."""
+	from essdee_yrp.secondary_uom.rule import get_stored_secondary_quantities
+
+	totals = OrderedDict()
+	for cell in cells:
+		entries = get_stored_secondary_quantities(cell)
+		uom = cell.get("secondary_uom") or (item or {}).get("secondary_uom")
+		if not entries and uom:
+			entries = [{"uom": uom, "qty": flt(cell.get("secondary_qty"))}]
+		for entry in entries:
+			if flt(entry["qty"]):
+				totals[entry["uom"]] = totals.get(entry["uom"], 0) + flt(entry["qty"])
+	return totals
+
+
+def add_secondary_totals(target, totals):
+	for uom, qty in (totals or {}).items():
+		target[uom] = target.get(uom, 0) + flt(qty)
+	return target
+
+
+def format_secondary_totals(totals):
+	"""'Roll: 3, Bag: 1' for the print, like the Standard print and Stock Balance; '-' when nothing is left."""
+	return ", ".join(f"{uom}: {flt(qty, 3):g}" for uom, qty in (totals or {}).items() if flt(qty, 3)) or "-"
+
+
+def get_document_secondary_text(doc, table="items"):
+	"""A document's secondary quantities over all rows of a table, each UOM totalled on its own."""
+	return format_secondary_totals(get_secondary_totals(doc.get(table) or []))
+
+
+def get_secondary_total_text(items):
+	"""A print table's footer: each secondary UOM totalled on its own, never added across UOMs."""
+	totals = OrderedDict()
+	for item in items or []:
+		add_secondary_totals(totals, item.get("secondary_totals"))
+	return format_secondary_totals(totals)
 
 
 def fetch_stock_entry_items(items, ipd=None):
@@ -229,8 +290,9 @@ def fetch_item_details(items, include_id=False):
 	Rows are ordered and grouped like MRP: ``row_index`` sorted as text, and a
 	size-wise item only shares a table with earlier rows of the same item.
 	"""
-	from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
 	from yrp.yrp.doctype.yrp_purchase_order.yrp_purchase_order import get_item_group_index
+
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	delivery_dates = {}
 	for row in items or []:
@@ -256,7 +318,37 @@ def fetch_item_details(items, include_id=False):
 			groups.append({**details, "items": [item]})
 		else:
 			groups[index]["items"].append(item)
+	for group in groups:
+		set_purchase_order_print_totals(group)
 	return groups
+
+
+def set_purchase_order_print_totals(group):
+	"""Set each row's discounted ``print_amount`` and the table's per-UOM total row."""
+	quantities, secondary_quantities = OrderedDict(), OrderedDict()
+	group["total_amount"] = 0
+	for item in group["items"]:
+		amount = 0
+		for detail in (item.get("values") or {}).values():
+			amount += flt(detail.get("qty")) * flt(detail.get("rate"))
+			uom = item.get("default_uom") or ""
+			quantities[uom] = quantities.get(uom, 0) + flt(detail.get("qty"))
+			if flt(detail.get("secondary_qty")):
+				secondary_uom = item.get("secondary_uom") or ""
+				secondary_quantities[secondary_uom] = secondary_quantities.get(secondary_uom, 0) + flt(
+					detail.get("secondary_qty")
+				)
+		item["print_amount"] = amount * (1 - flt(item.get("discount_percentage")) / 100)
+		group["total_amount"] += item["print_amount"]
+	group["total_quantity"] = _format_quantities(quantities)
+	group["total_secondary_quantity"] = _format_quantities(secondary_quantities)
+
+
+def _format_quantities(quantities):
+	return ", ".join(
+		f"{flt(qty, 3):.3f}".rstrip("0").rstrip(".") + (f" {uom}" if uom else "")
+		for uom, qty in quantities.items()
+	)
 
 
 def get_cloth_program_print_data(lot):
@@ -279,8 +371,9 @@ def get_cloth_program_print_data(lot):
 def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 	"""Cloth Program print/popup matrix for ``program_rows`` split by fabric type."""
 	from essdee_yrp.api.cloth_program import _program_final_route
-	from essdee_yrp.fabric_program import split_program_weight
+	from essdee_yrp.fabric_program import get_program_addition_cells, split_program_weight
 
+	edited = get_program_addition_cells(lot_doc)
 	grouped = OrderedDict()
 	for row in program_rows:
 		cloth = grouped.setdefault(
@@ -311,6 +404,16 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"routes": OrderedDict(),
 					"colour_totals": {colour: 0 for colour in colours},
 					"additions": {colour: 0 for colour in colours},
+					"edited_colours": [
+						colour
+						for colour in colours
+						if (
+							cloth["cloth_item"],
+							row["fabric_type"],
+							None if colour == "No Colour" else colour,
+						)
+						in edited
+					],
 				},
 			)
 			route = fabric["routes"].setdefault(
@@ -319,10 +422,12 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 					"fabric_type": row["fabric_type"],
 					"dia": row["dia"],
 					"weights": {colour: 0 for colour in colours},
+					"additions": {},
 					"total": 0,
 				},
 			)
 			route["weights"][row["colour"]] += row["weight"]
+			route["additions"][row["colour"]] = route["additions"].get(row["colour"], 0) + row["addition"]
 			route["total"] += row["weight"]
 			fabric["colour_totals"][row["colour"]] += row["weight"]
 			fabric["additions"][row["colour"]] += row["addition"]
@@ -379,14 +484,173 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 	}
 
 
+def _format_uom_totals(uom_totals):
+	parts = []
+	for uom, qty in (uom_totals or {}).items():
+		rounded_qty = flt(qty, 3)
+		if not rounded_qty:
+			continue
+		text = f"{rounded_qty:.3f}".rstrip("0").rstrip(".")
+		parts.append(f"{text} {uom}" if uom else text)
+	return ", ".join(parts) or "0"
+
+
+def _add_uom_qty(target, uom, qty):
+	value = flt(qty)
+	if not value:
+		return
+	key = uom or ""
+	target[key] = flt(target.get(key, 0.0) + value, 6)
+
+
+def _item_print_quantities(item, primary_attribute, primary_values, *, mode):
+	"""Return (uom_totals, primary_uom_totals) for one grouped DC/WO/GRN item."""
+	uom = item.get("default_uom") or ""
+	uom_totals = OrderedDict()
+	primary_uom_totals = {attr: OrderedDict() for attr in (primary_values or [])}
+	values = item.get("values") or {}
+	if mode == "grn":
+		types = item.get("types") or []
+		if primary_attribute:
+			for attr in primary_values or []:
+				detail = values.get(attr) or {}
+				type_map = detail.get("types") or {}
+				for t in types:
+					qty = flt(type_map.get(t))
+					if qty > 0:
+						_add_uom_qty(primary_uom_totals[attr], uom, qty)
+						_add_uom_qty(uom_totals, uom, qty)
+		else:
+			type_map = (values.get("default") or {}).get("types") or {}
+			for t in types:
+				qty = flt(type_map.get(t))
+				if qty > 0:
+					_add_uom_qty(uom_totals, uom, qty)
+	else:
+		if primary_attribute:
+			for attr in primary_values or []:
+				detail = values.get(attr) or {}
+				qty = flt(detail.get("delivered_quantity"))
+				if qty > 0:
+					_add_uom_qty(primary_uom_totals[attr], uom, qty)
+					_add_uom_qty(uom_totals, uom, qty)
+		else:
+			qty = flt((values.get("default") or {}).get("delivered_quantity"))
+			if qty > 0:
+				_add_uom_qty(uom_totals, uom, qty)
+	return uom_totals, primary_uom_totals
+
+
+def enrich_fabric_print_groups(groups, *, mode="dc"):
+	"""Group items by Fabric Type (Main Fabric first) and attach per-fabric and overall per-UOM totals.
+
+	Groups where no item carries ``fabric_type`` are left untouched so old/yarn/garment prints
+	keep their exact existing layout and ordering.
+	"""
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
+	main_label = get_fabric_type("cloth")
+	for group in groups or []:
+		items = group.get("items") or []
+		has_fabric_type = any((item.get("fabric_type") or "").strip() for item in items)
+		group["has_fabric_type"] = has_fabric_type
+		if not has_fabric_type:
+			group["fabric_sections"] = []
+			continue
+
+		ordered = sorted(
+			enumerate(items),
+			key=lambda pair: (
+				(pair[1].get("fabric_type") or "").strip() != main_label,
+				(pair[1].get("fabric_type") or "").strip() == "",
+				(pair[1].get("fabric_type") or "").strip(),
+				pair[0],
+			),
+		)
+		sorted_items = [item for _idx, item in ordered]
+		group["items"] = sorted_items
+
+		primary_attribute = group.get("primary_attribute")
+		primary_values = list(group.get("primary_attribute_values") or [])
+
+		sections_map = OrderedDict()
+		for item in sorted_items:
+			ft = (item.get("fabric_type") or "").strip()
+			sections_map.setdefault(ft, []).append(item)
+
+		fabric_sections = []
+		overall_uom_totals = OrderedDict()
+		overall_primary_totals = {attr: OrderedDict() for attr in primary_values}
+		overall_secondary_totals = OrderedDict()
+
+		for ft, section_items in sections_map.items():
+			sec_uom_totals = OrderedDict()
+			sec_primary_totals = {attr: OrderedDict() for attr in primary_values}
+			sec_secondary_totals = OrderedDict()
+			for item in section_items:
+				item_uoms, item_primary = _item_print_quantities(
+					item, primary_attribute, primary_values, mode=mode
+				)
+				for uom, qty in item_uoms.items():
+					_add_uom_qty(sec_uom_totals, uom, qty)
+					_add_uom_qty(overall_uom_totals, uom, qty)
+				for attr in primary_values:
+					for uom, qty in item_primary[attr].items():
+						_add_uom_qty(sec_primary_totals[attr], uom, qty)
+						_add_uom_qty(overall_primary_totals[attr], uom, qty)
+				add_secondary_totals(sec_secondary_totals, item.get("secondary_totals"))
+				add_secondary_totals(overall_secondary_totals, item.get("secondary_totals"))
+
+			fabric_sections.append(
+				{
+					"fabric_type": ft,
+					"total_label": f"{ft} Total" if ft else "Total",
+					"items": section_items,
+					"uom_totals": OrderedDict((u, flt(q, 3)) for u, q in sec_uom_totals.items()),
+					"total_text": _format_uom_totals(sec_uom_totals),
+					"primary_uom_totals": {
+						attr: OrderedDict((u, flt(q, 3)) for u, q in uoms.items())
+						for attr, uoms in sec_primary_totals.items()
+					},
+					"primary_total_text": {
+						attr: _format_uom_totals(uoms)
+						for attr, uoms in sec_primary_totals.items()
+					},
+					"secondary_totals": OrderedDict(
+						(u, flt(q, 3)) for u, q in sec_secondary_totals.items()
+					),
+					"secondary_total_text": format_secondary_totals(sec_secondary_totals),
+				}
+			)
+
+		group["fabric_sections"] = fabric_sections
+		group["uom_totals"] = OrderedDict((u, flt(q, 3)) for u, q in overall_uom_totals.items())
+		group["total_text"] = _format_uom_totals(overall_uom_totals)
+		group["primary_uom_totals"] = {
+			attr: OrderedDict((u, flt(q, 3)) for u, q in uoms.items())
+			for attr, uoms in overall_primary_totals.items()
+		}
+		group["primary_total_text"] = {
+			attr: _format_uom_totals(uoms)
+			for attr, uoms in overall_primary_totals.items()
+		}
+		group["secondary_totals"] = OrderedDict(
+			(u, flt(q, 3)) for u, q in overall_secondary_totals.items()
+		)
+		group["secondary_total_text"] = format_secondary_totals(overall_secondary_totals)
+	return groups
+
+
 def get_dc_structure(doc_name):
 	doc = frappe.get_doc("YRP Delivery Challan", doc_name)
 	lot = frappe.db.get_value("YRP Work Order", doc.work_order, "lot") if doc.get("work_order") else None
-	items = _group_items(doc.get("items") or [], "YRP Delivery Challan", lot=lot)
+	rows = with_correction_rows(doc.get("items"), doc.get("correction_items"))
+	items = _group_items(rows, "YRP Delivery Challan", lot=lot)
 	if sum(len(group.get("items") or []) for group in items) > 1:
 		# F15's get_item_group_index sorted attribute lists in place once a second row was grouped.
 		for group in items:
 			group["attributes"] = sorted(group.get("attributes") or [])
+	enrich_fabric_print_groups(items, mode="dc")
 	expected_delivery_date = (
 		frappe.db.get_value(
 			"YRP Work Order",
@@ -399,31 +663,60 @@ def get_dc_structure(doc_name):
 	return items, expected_delivery_date
 
 
+def with_correction_rows(rows, correction_rows):
+	"""Rows followed by Work Order Correction rows, re-keyed so a correction row never shares a main row's row_index."""
+	output = list(rows or [])
+	for row in correction_rows or []:
+		row = row.as_dict() if callable(getattr(row, "as_dict", None)) else dict(row)
+		if row.get("row_index") not in (None, ""):
+			correction = row.get("work_order_correction") or row.get("parent")
+			row["row_index"] = f"correction:{correction}:{row['row_index']}"
+		output.append(row)
+	return output
+
+
 WORK_ORDER_CHALLAN_TABLES = {
 	"deliverables": "YRP Work Order Deliverables",
 	"receivables": "YRP Work Order Receivables",
 }
 
 
-def get_work_order_challan_items(doc, table):
-	"""A Work Order's deliverables or receivables in the Delivery Challan print's grouped shape."""
+def get_work_order_correction_rows(doc, table):
+	"""The ``table`` rows of a Work Order's submitted corrections, oldest correction first."""
 	if table not in WORK_ORDER_CHALLAN_TABLES:
 		frappe.throw(f"Work Order challan print cannot show {table}")
-	groups = _group_items(doc.get(table) or [], WORK_ORDER_CHALLAN_TABLES[table], lot=doc.get("lot"))
-	return sort_grouped_attributes(groups)
+	corrections = frappe.get_all(
+		"YRP Work Order Correction",
+		filters={"work_order": doc.name, "docstatus": 1},
+		pluck="name",
+		order_by="correction_date asc, creation asc",
+	)
+	return [
+		row
+		for name in corrections
+		for row in frappe.get_doc("YRP Work Order Correction", name).get(table) or []
+	]
+
+
+def get_work_order_challan_items(doc, table):
+	"""A Work Order's deliverables or receivables, plus its submitted corrections' rows, in the Delivery Challan print's grouped shape."""
+	rows = with_correction_rows(doc.get(table), get_work_order_correction_rows(doc, table))
+	groups = _group_items(rows, WORK_ORDER_CHALLAN_TABLES[table], lot=doc.get("lot"))
+	return enrich_fabric_print_groups(sort_grouped_attributes(groups), mode="dc")
 
 
 def get_grn_structure(doc_name):
 	"""Group GRN rows like MRP's Work Order GRN print: one row per item and received type."""
 	doc = frappe.get_doc("YRP Goods Received Note", doc_name)
-	rows = doc.get("items") or []
+	rows = with_correction_rows(doc.get("items"), doc.get("correction_items"))
+	rows.extend(doc.get("sd_loose_piece_items") or [])
 	type_positions = {}
 	for position, row in enumerate(rows):
 		type_positions.setdefault((str(row.get("row_index") or ""), row.get("received_type") or ""), position)
 	groups = _group_items(rows, "YRP Goods Received Note", lot=doc.get("lot"))
 	for group in groups:
 		group["items"] = merge_received_types(group.get("items") or [], type_positions)
-	return sort_grouped_attributes(groups)
+	return enrich_fabric_print_groups(sort_grouped_attributes(groups), mode="grn")
 
 
 def merge_received_types(items, type_positions=None):
@@ -440,10 +733,32 @@ def merge_received_types(items, type_positions=None):
 			item.get("name"),
 			frappe.as_json(item.get("attributes")),
 			str(item.get("set_combination") or ""),
+			(item.get("fabric_type") or "").strip(),
 		)
 		target = merged.setdefault(
-			key, {**item, "types": [], "values": {}, "type_positions": {}, "type_comments": {}}
+			key,
+			{
+				**item,
+				"types": [],
+				"values": {},
+				"type_positions": {},
+				"type_comments": {},
+				"type_secondary_qty": {},
+				"type_secondary_totals": {},
+				"secondary_totals": OrderedDict(),
+			},
 		)
+		item_totals = item.get("secondary_totals")
+		if item_totals is None:
+			item_totals = get_secondary_totals((item.get("values") or {}).values(), item)
+		secondary_qty = target["type_secondary_qty"]
+		secondary_qty[received_type] = secondary_qty.get(received_type, 0.0) + (
+			sum(item_totals.values()) or get_secondary_qty(item)
+		)
+		add_secondary_totals(
+			target["type_secondary_totals"].setdefault(received_type, OrderedDict()), item_totals
+		)
+		add_secondary_totals(target["secondary_totals"], item_totals)
 		position = type_positions.get((str(item.get("row_index") or ""), received_type), len(type_positions))
 		if received_type not in target["types"]:
 			target["types"].append(received_type)
@@ -460,8 +775,18 @@ def merge_received_types(items, type_positions=None):
 				cell["types"][received_type] = cell["types"].get(received_type, 0.0) + flt(
 					detail.get("received")
 				)
+			add_secondary_totals(
+				cell.setdefault("type_secondary_totals", {}).setdefault(received_type, OrderedDict()),
+				get_secondary_totals([detail], item),
+			)
 	for target in merged.values():
 		positions = target.pop("type_positions")
+		target["total_secondary_qty"] = sum(target["type_secondary_qty"].values())
+		target["total_secondary_text"] = format_secondary_totals(target["secondary_totals"])
+		target["type_secondary_text"] = {
+			received_type: format_secondary_totals(totals)
+			for received_type, totals in target["type_secondary_totals"].items()
+		}
 		target["types"].sort(key=positions.get)
 		target["type_comments"] = {
 			received_type: "\n".join(comments) for received_type, comments in target["type_comments"].items()
@@ -469,6 +794,11 @@ def merge_received_types(items, type_positions=None):
 		for cell in target["values"].values():
 			cell["types"] = {
 				received_type: cell["types"].get(received_type, 0.0) for received_type in target["types"]
+			}
+			cell["type_secondary_text"] = {
+				received_type: format_secondary_totals(totals)
+				for received_type, totals in cell.pop("type_secondary_totals", {}).items()
+				if totals
 			}
 	return list(merged.values())
 
@@ -481,7 +811,7 @@ def _generic_work_order_items(items):
 	item variants and quantities, so the print adapter groups those rows
 	directly without inventing a garment IPD.
 	"""
-	from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	rows = [row.as_dict() if callable(getattr(row, "as_dict", None)) else dict(row) for row in (items or [])]
 	if not rows:
@@ -588,7 +918,11 @@ def set_attribute_display_values(doc):
 
 def get_dc_grn_letter_head(doc):
 	"""The DC's own letter head, else MRP's DC/GRN letter head, which F15 stamped on submit."""
-	return doc.get("letter_head") or frappe.db.get_single_value("SD YRP MRP Settings", "dc_grn_letter_head") or ""
+	return (
+		doc.get("letter_head")
+		or frappe.db.get_single_value("SD YRP MRP Settings", "dc_grn_letter_head")
+		or ""
+	)
 
 
 MRP_ADDRESS_TEMPLATE = (
@@ -712,17 +1046,17 @@ def prepare_print_document(doc, method=None, settings=None):
 			doc.get("delivery_location")
 		)
 		if not doc.get("production_detail") and not doc.get("work_order_calculated_items"):
-			doc.work_order_calculated_items = [
-				frappe._dict(
-					item_variant=row.item_variant,
-					quantity=row.qty,
-					row_index=row.row_index,
-					table_index=row.table_index,
-					parent=doc.name,
-				)
-				for row in (doc.get("receivables") or [])
-				if row.get("item_variant") and flt(row.get("qty")) > 0
-			]
+			for row in doc.get("receivables") or []:
+				if row.get("item_variant") and flt(row.get("qty")) > 0:
+					doc.append(
+						"work_order_calculated_items",
+						{
+							"item_variant": row.item_variant,
+							"quantity": row.qty,
+							"row_index": row.row_index,
+							"table_index": row.table_index,
+						},
+					)
 	elif doc.doctype == "YRP Stock Entry":
 		prepare_stock_entry_print(doc)
 		doc.transfer_supplier = (

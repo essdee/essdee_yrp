@@ -18,7 +18,7 @@
 				</dl>
 				<DocumentDeleteButton doctype="Item" :name="itemId" :docstatus="values.docstatus" :disabled="loading || acting" redirect-to="/purchase/items" />
 					<DocumentPrintButton doctype="Item" :name="itemId" :docstatus="values.docstatus" :disabled="loading || acting" />
-					<DocumentActionStrip class="erp-page-header__actions" v-if="actions.length" :actions="actions" />
+					<DocumentActionStrip class="erp-page-header__actions" :actions="actions" doctype="Item" :docname="workspace.values ? itemId : ''" />
 			</header>
 
 			<div v-if="loading" class="purchase-record__loading"><Skeleton height="180px" /><Skeleton height="300px" /></div>
@@ -34,6 +34,7 @@
 					<ItemDependentAttributeTable v-if="values.dependent_attribute && dependentRows.length" :dependent-attribute="values.dependent_attribute" :rows="dependentRows" :attributes="combinationAttributes" :problems="stageProblems" />
 				</section>
 				<ItemUomConversions :values="values" :field="workspace.fields?.uoms" />
+				<ItemSecondaryUoms :values="values" :stages="values.dependent_attribute ? dependentRows.map((row) => row.value) : []" :field="workspace.fields?.secondary_uoms" />
 				<ItemAdditionalParameters :values="values" :field="workspace.fields?.additional_parameters" :problems="parameterProblems" />
 				<ItemMasterFields part="details" :values="values" :fields="workspace.fields" />
 				<ItemYarnRatio v-if="Number(values.is_cloth_item)" :values="values" :field="workspace.fields?.yarn_ratio_details" />
@@ -90,6 +91,7 @@ import ItemAttributeValues from "./item/ItemAttributeValues.vue"
 import ItemDependentAttributeTable from "./item/ItemDependentAttributeTable.vue"
 import ItemAdditionalParameters from "./item/ItemAdditionalParameters.vue"
 import ItemMasterFields from "./item/ItemMasterFields.vue"
+import ItemSecondaryUoms from "./item/ItemSecondaryUoms.vue"
 import ItemUomConversions from "./item/ItemUomConversions.vue"
 import ItemYarnRatio from "./item/ItemYarnRatio.vue"
 import { duplicateParameterProblems, itemTableWarnings, stageAttributeProblems, stageConversionProblems, stageVariantNameProblems, uniqueProblemMessages } from "./item/itemTables.js"

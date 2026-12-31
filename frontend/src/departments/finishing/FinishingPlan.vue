@@ -25,6 +25,7 @@
 				<div class="finishing-plan__actions">
 					<DocumentPrintButton v-if="workspace.permissions?.can_print" doctype="SD YRP Finishing Plan" :name="finishingPlanId" :formats="workspace.print_formats || []" :disabled="loading || busy" />
 					<DocumentDeleteButton doctype="SD YRP Finishing Plan" :name="record.name" :docstatus="record.docstatus" :disabled="loading || busy" :redirect-to="backTo" />
+					<DocumentActionStrip doctype="SD YRP Finishing Plan" :docname="record.name || ''" />
 					<FinishingPlanActions :workspace="workspace" :busy="busy" @command="(command) => runCommand(command)" @entry="openEntry" />
 				</div>
 			</header>
@@ -70,6 +71,7 @@
 import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"
+import DocumentActionStrip from "../../components/documents/DocumentActionStrip.vue"
 import Toast from "primevue/toast"
 import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
@@ -207,7 +209,7 @@ function openResult(result) {
 	openDocument(result.doctype, result.name)
 }
 
-function confirmLotTransfer(transfers) {
+function confirmLotTransfer(transfers, accessories = []) {
 	confirmAction({
 		header: "Transfer the items?",
 		message: "Are you sure want to transfer the items?",
@@ -215,7 +217,7 @@ function confirmLotTransfer(transfers) {
 		acceptIcon: "pi pi-arrow-right-arrow-left",
 		acceptSeverity: "primary",
 		rejectLabel: "No",
-		accept: async () => openResult((await runCommand("lot_transfer", { transfers }))?.result),
+		accept: async () => openResult((await runCommand("lot_transfer", { transfers, accessories }))?.result),
 	})
 }
 
@@ -291,8 +293,9 @@ watch(finishingPlanId, () => {
 	.finishing-plan__identity { flex-basis: calc(100% - 140px); }
 	.finishing-plan__actions { margin-left: auto; }
 }
-@media (max-width: 700px) {
+@media (max-width: 640px) {
 	.finishing-plan { padding: 10px; }
+	.finishing-plan__title h1 { white-space: normal; overflow-wrap: anywhere; }
 	.finishing-plan__identity { align-items: flex-start; flex-direction: column; gap: 8px; }
 	.finishing-plan__meta { flex-wrap: wrap; gap: 8px 12px; }
 	.finishing-plan__meta > .finishing-plan__fact:nth-child(2) { padding-left: 0; border-left: 0; }

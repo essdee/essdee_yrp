@@ -212,8 +212,9 @@ class TestActualDiaAllocation(unittest.TestCase):
 	@patch("essdee_yrp.fabric_substitution._default_received_type", return_value="Accepted")
 	@patch("essdee_yrp.fabric_substitution._default_knitting_process", return_value="Knitting")
 	@patch.object(frappe.db, "sql")
+	@patch("frappe.get_system_settings", return_value="Banker's Rounding")
 	def test_lot_receipts_use_effective_accepted_inspection_quantity(
-		self, sql, _process, _received_type, adjustments
+		self, _rounding, sql, _process, _received_type, adjustments
 	):
 		def receipt(name, received_type, stock_qty):
 			return frappe._dict(
@@ -288,91 +289,6 @@ class TestActualDiaAllocation(unittest.TestCase):
 			):
 				with self.assertRaisesRegex(frappe.ValidationError, message):
 					fabric_substitution._validate_knitting_variance("PLANNED", "ACTUAL")
-
-	def test_route_allocation_preserves_fractional_total(self):
-		rows = fabric_substitution.allocate_route_quantity(
-			1,
-			[
-				{"actual_item": "CLOTH-A", "factor": 1 / 3},
-				{"actual_item": "CLOTH-B", "factor": 1 / 3},
-				{"actual_item": "CLOTH-C", "factor": 1 / 3},
-			],
-		)
-
-		self.assertEqual([row["quantity"] for row in rows], [0.334, 0.333, 0.333])
-		self.assertEqual(sum(row["quantity"] for row in rows), 1)
-
-	def test_actual_dia_factors_preserve_short_exact_and_excess_receipts(self):
-		for actual_rows, expected in (
-			([("CLOTH-26", 60), ("CLOTH-30", 30)], [0.6, 0.3]),
-			([("CLOTH-26", 60), ("CLOTH-30", 40)], [0.6, 0.4]),
-			([("CLOTH-26", 60), ("CLOTH-30", 50)], [0.6, 0.5]),
-		):
-			factors = fabric_substitution.build_actual_dia_factors(
-				[
-					{"actual_item": item, "actual_quantity": quantity}
-					for item, quantity in actual_rows
-				],
-				100,
-			)
-			self.assertEqual([row["factor"] for row in factors], expected)
-
-	def test_split_actual_dias_group_under_one_planned_item(self):
-		factors = fabric_substitution.build_actual_dia_factors(
-			[
-				{"actual_item": "CLOTH-30", "actual_quantity": 20},
-				{"actual_item": "CLOTH-32", "actual_quantity": 30},
-				{"actual_item": "CLOTH-30", "actual_quantity": 10},
-			],
-			100,
-		)
-
-		self.assertEqual(
-			factors,
-			[
-				{"actual_item": "CLOTH-30", "actual_quantity": 30.0, "factor": 0.3},
-				{"actual_item": "CLOTH-32", "actual_quantity": 30.0, "factor": 0.3},
-			],
-		)
-
-	@patch("essdee_yrp.fabric_substitution._default_received_type", return_value="Accepted")
-	@patch(
-		"essdee_yrp.fabric_substitution.get_planned_knitting_output_totals",
-		return_value={"CLOTH-36": 100},
-	)
-	@patch("essdee_yrp.fabric_substitution.get_parent_item", return_value="CLOTH")
-	def test_lot_factors_use_saved_cloth_program_as_denominator(
-		self, get_parent, planned_totals, _received_type
-	):
-		lot = frappe._dict(
-			name="LOT-1",
-			lot_fabric_conversions=[
-				frappe._dict(
-					production_detail="IPD-1",
-					process_stage_index=0,
-					planned_item="CLOTH-36",
-					actual_item="CLOTH-30",
-					actual_quantity=60,
-					received_type="Accepted",
-				),
-				frappe._dict(
-					production_detail="IPD-1",
-					process_stage_index=0,
-					planned_item="CLOTH-36",
-					actual_item="CLOTH-32",
-					actual_quantity=30,
-					received_type="Accepted",
-				),
-			],
-		)
-
-		factors = fabric_substitution.get_actual_dia_factors(lot, "IPD-1", "CLOTH-36")
-
-		self.assertEqual([row["factor"] for row in factors], [0.6, 0.3])
-		self.assertEqual([row["actual_quantity"] for row in factors], [60.0, 30.0])
-		get_parent.assert_called_once_with("CLOTH-36")
-		planned_totals.assert_called_once_with(lot, "IPD-1", "CLOTH")
-
 
 class TestLotFabricConversionRebuild(unittest.TestCase):
 	@patch("essdee_yrp.fabric_substitution._default_knitting_process", return_value="Knitting")
@@ -500,8 +416,59 @@ class TestLotFabricConversionRebuild(unittest.TestCase):
 			"CLOTH-32-AMEL",
 		)
 
-		self.assertEqual(result, ("CLOTH-36-AMEL", "CLOTH-32-AMEL"))
+		self.assertEqual(result, [("CLOTH-36-AMEL", "CLOTH-32-AMEL")])
 		route_bypasses.assert_called_once()
+
+	@patch("essdee_yrp.fabric_plan._route_bypasses_step", return_value=False)
+	@patch("essdee_yrp.fabric_source._matches_input", return_value=True)
+	@patch("essdee_yrp.api.work_order._resolve_variant")
+	@patch("essdee_yrp.fabric_substitution._item_state")
+	@patch("essdee_yrp.api.work_order._matrix_qty_rows")
+	@patch("essdee_yrp.api.work_order._step_kind", return_value="swap")
+	def test_dyeing_projects_every_colour_the_planned_greige_can_become(
+		self, _step_kind, matrix_rows, item_state, resolve_variant, _matches, _bypasses
+	):
+		item_state.side_effect = [
+			{"item": "CLOTH", "attrs": {"Dia": "20", "Colour": "Greige"}},
+			{"item": "CLOTH", "attrs": {"Dia": "18", "Colour": "Greige"}},
+		]
+		matrix_rows.return_value = [
+			{
+				"output_item": "CLOTH",
+				"input_specs": [{"attrs": {"Dia": "20", "Colour": "Greige"}}],
+				"out_attrs": {"Dia": "20", "Colour": colour},
+			}
+			for colour in ("Mustard", "Navy", "Mustard")
+		]
+		resolve_variant.side_effect = lambda item, attrs: f"{item}-{attrs['Dia']}-{attrs['Colour']}"
+		step = {"process_name": "DYEING", "shape": "swap", "attribute": "Colour"}
+
+		result = fabric_substitution._project_stage_items(
+			frappe._dict(name="IPD-1"), step, None, "CLOTH-20-Greige", "CLOTH-18-Greige"
+		)
+
+		self.assertEqual(result, [
+			("CLOTH-20-Mustard", "CLOTH-18-Mustard"),
+			("CLOTH-20-Navy", "CLOTH-18-Navy"),
+		])
+
+	@patch("essdee_yrp.fabric_plan._route_bypasses_step", return_value=False)
+	@patch("essdee_yrp.fabric_substitution._item_state")
+	@patch("essdee_yrp.api.work_order._matrix_qty_rows", return_value=[])
+	@patch("essdee_yrp.api.work_order._step_kind", return_value="swap")
+	def test_stage_without_any_output_still_fails(
+		self, _step_kind, _matrix_rows, item_state, _bypasses
+	):
+		item_state.side_effect = [
+			{"item": "CLOTH", "attrs": {"Dia": "20", "Colour": "Greige"}},
+			{"item": "CLOTH", "attrs": {"Dia": "18", "Colour": "Greige"}},
+		]
+		step = {"process_name": "DYEING", "shape": "swap", "attribute": "Colour"}
+
+		with self.assertRaisesRegex(frappe.ValidationError, "cannot project"):
+			fabric_substitution._project_stage_items(
+				frappe._dict(name="IPD-1"), step, None, "CLOTH-20-Greige", "CLOTH-18-Greige"
+			)
 
 	@patch("essdee_yrp.fabric_substitution._rebuild_lot_fabric_conversions")
 	@patch("essdee_yrp.fabric_substitution.get_default_knitting_grn_context")
@@ -597,8 +564,8 @@ class TestLotFabricConversionRebuild(unittest.TestCase):
 			"washing": {"process_name": "WASHING", "position": 2},
 		}
 		project_stage.side_effect = [
-			("DYE-PLANNED", "DYE-ACTUAL"),
-			("WASH-PLANNED", "WASH-ACTUAL"),
+			[("DYE-PLANNED", "DYE-ACTUAL")],
+			[("WASH-PLANNED", "WASH-ACTUAL")],
 		]
 		receipt = frappe._dict(
 			production_detail="IPD-1",
@@ -617,6 +584,45 @@ class TestLotFabricConversionRebuild(unittest.TestCase):
 		self.assertEqual(project_stage.call_count, 2)
 		validate_knitting_variance.assert_called_once_with("KNIT-PLANNED", "KNIT-ACTUAL")
 
+	@patch("essdee_yrp.fabric_substitution._validate_knitting_variance")
+	@patch("essdee_yrp.fabric_substitution._project_stage_items")
+	@patch("essdee_yrp.fabric_substitution.get_supported_execution_route")
+	def test_dyeing_fan_out_carries_each_colour_through_later_steps(
+		self, supported_route, project_stage, _validate
+	):
+		supported_route.return_value = {
+			"knitting": {"process_name": "KNITTING", "position": 0},
+			"dyeing": {"process_name": "DYEING", "position": 1},
+			"washing": {"process_name": "WASHING", "position": 2},
+		}
+		dyed = [("MUSTARD-20", "MUSTARD-18"), ("NAVY-20", "NAVY-18")]
+		project_stage.side_effect = lambda _ipd, step, _route, planned, actual: (
+			dyed if step["process_name"] == "DYEING"
+			else [(f"WASHED-{planned}", f"WASHED-{actual}")]
+		)
+		receipt = frappe._dict(
+			production_detail="IPD-1",
+			is_stage_projection=True,
+			planned_item="GREIGE-20",
+			actual_item="GREIGE-18",
+			stock_qty=10,
+			source_grn="GRN-1",
+		)
+
+		rows = fabric_substitution._project_receipt_group(receipt, frappe._dict(name="IPD-1"))
+
+		self.assertEqual(
+			[(row["process_name"], row["planned_item"], row["actual_item"]) for row in rows],
+			[
+				("KNITTING", "GREIGE-20", "GREIGE-18"),
+				("DYEING", "MUSTARD-20", "MUSTARD-18"),
+				("DYEING", "NAVY-20", "NAVY-18"),
+				("WASHING", "WASHED-MUSTARD-20", "WASHED-MUSTARD-18"),
+				("WASHING", "WASHED-NAVY-20", "WASHED-NAVY-18"),
+			],
+		)
+		self.assertTrue(all(row["actual_quantity"] == 10 for row in rows))
+
 
 class TestCuttingFabricSubstitutions(unittest.TestCase):
 	def test_cutting_split_preserves_total_after_rounding(self):
@@ -633,18 +639,6 @@ class TestCuttingFabricSubstitutions(unittest.TestCase):
 		expanded, changed = expand_cutting_rows([row], {})
 		self.assertEqual(changed, 0)
 		self.assertEqual(expanded, [row])
-
-	def test_stale_conversion_never_coerces_exact_projection(self):
-		with self.assertRaisesRegex(
-			frappe.ValidationError, "Lot fabric conversion is out of date"
-		):
-			fabric_substitution.resolve_process_conversion(
-				{("ROUTE", "PLAN"): {"ACTUAL-30": 5}},
-				route_item="ROUTE",
-				planned_item="PLAN",
-				projected_item="ACTUAL-32",
-			)
-
 
 class TestKnittingOnlyConversions(unittest.TestCase):
 	@patch("essdee_yrp.fabric_substitution._validate_knitting_variance")

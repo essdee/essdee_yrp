@@ -17,6 +17,7 @@ from essdee_yrp.fabric_requirement import (
 	get_cloth_combination,
 	get_fabric_type,
 	get_stitching_combination,
+	get_unlisted_grid_accessories,
 	get_unmapped_accessories,
 )
 from essdee_yrp.ipd_validations import validate_accessory_fields
@@ -68,6 +69,71 @@ def _set_item_garment_ipd():
 				),
 				frappe._dict(
 					major_attribute_value="Red", set_item_attribute_value="Bottom", attribute_value="Red"
+				),
+			],
+		}
+	)
+
+
+def _set_item_panel_matrix_ipd():
+	"""Set item whose Cutting rows were expanded from the panel-wise matrix (Panel x Colour, Part derived)."""
+	panels = (("Front", "Top", 1), ("Sleeve", "Top", 2), ("Leg", "Bottom", 1))
+	cutting = [
+		("Front", "Navy", "Top", "26 Dia", 0.03),
+		("Sleeve", "White", "Top", "20 Dia", 0.01),
+		("Leg", "Black", "Bottom", "30 Dia", 0.04),
+	]
+	return frappe._dict(
+		{
+			"stiching_attribute": "Panel",
+			"packing_attribute": "Colour",
+			"set_item_attribute": "Part",
+			"is_set_item": 1,
+			"is_same_packing_attribute": 0,
+			"enable_panel_wise_consumption_matrix": 1,
+			"panel_wise_consumption_matrix_json": {"schema_version": 4},
+			"cutting_attributes": [
+				frappe._dict(attribute=name) for name in ("Size", "Panel", "Colour", "Part")
+			],
+			"cloth_attributes": [frappe._dict(attribute=name) for name in ("Panel", "Part")],
+			"accessory_attributes": [],
+			"cutting_items_json": {
+				"attributes": ["Size", "Panel", "Colour", "Part", "Dia", "Weight"],
+				"items": [
+					{
+						"Size": "S",
+						"Panel": panel,
+						"Colour": colour,
+						"Part": part,
+						"Dia": dia,
+						"Weight": weight,
+					}
+					for panel, colour, part, dia, weight in cutting
+				],
+			},
+			"cutting_cloths_json": {
+				"attributes": ["Panel", "Part", "Cloth"],
+				"items": [
+					{"Panel": "Front", "Part": "Top", "Cloth": "MAIN FABRIC"},
+					{"Panel": "Sleeve", "Part": "Top", "Cloth": "RIB"},
+					{"Panel": "Leg", "Part": "Bottom", "Cloth": "MAIN FABRIC"},
+				],
+			},
+			"cloth_accessory_json": None,
+			"accessory_clothtype_json": None,
+			"stiching_item_details": [
+				frappe._dict(stiching_attribute_value=panel, set_item_attribute_value=part, quantity=quantity)
+				for panel, part, quantity in panels
+			],
+			"stiching_item_combination_details": [
+				frappe._dict(
+					major_attribute_value="Navy", set_item_attribute_value="Front", attribute_value="Navy"
+				),
+				frappe._dict(
+					major_attribute_value="Navy", set_item_attribute_value="Sleeve", attribute_value="White"
+				),
+				frappe._dict(
+					major_attribute_value="Black", set_item_attribute_value="Leg", attribute_value="Black"
 				),
 			],
 		}
@@ -319,6 +385,22 @@ class TestFabricRequirement(IntegrationTestCase):
 		for row, expected in zip(rows, [0.9, 0.8, 1.0], strict=False):
 			self.assertAlmostEqual(row["quantity"], expected, places=6)
 
+	def test_set_item_panel_matrix_demand_uses_the_part_panels_only(self):
+		ipd = _set_item_panel_matrix_ipd()
+		cc = get_cloth_combination(ipd)
+		sc = get_stitching_combination(ipd)
+
+		top = calculate_cloth(ipd, {"Size": "S", "Colour": "Navy", "Part": "Top"}, 100, cc, sc)
+		bottom = calculate_cloth(ipd, {"Size": "S", "Colour": "Black", "Part": "Bottom"}, 100, cc, sc)
+
+		self.assertEqual(
+			[(row["colour"], row["cloth_type"], row["dia"]) for row in top],
+			[("Navy", "MAIN FABRIC", "26 Dia"), ("White", "RIB", "20 Dia")],
+		)
+		for row, expected in zip(top, [3.0, 2.0], strict=True):
+			self.assertAlmostEqual(row["quantity"], expected, places=6)
+		self.assertEqual([(row["colour"], row["quantity"]) for row in bottom], [("Black", 4.0)])
+
 	def test_incomplete_ipd_raises_clear_error(self):
 		# 25 live empty-draft garment IPDs (10 with live Lots, e.g. 34178) must get
 		# a clear message, not KeyError: 'items'.
@@ -427,6 +509,67 @@ class TestFabricRequirement(IntegrationTestCase):
 			validate_accessory_fields(ipd)
 		ipd.accessory_clothtype_json = json.dumps({"FOLDING FABRIC": None})
 		validate_accessory_fields(ipd)
+
+	def test_unlisted_grid_accessories_lists_names_missing_from_accessory_clothtype(self):
+		ipd = _orphaned_accessory_ipd()
+		self.assertEqual(
+			get_unlisted_grid_accessories(ipd, "cloth_accessory_json", "Accessory"),
+			["NECK SERI FOLDING "],
+		)
+		self.assertEqual(
+			get_unlisted_grid_accessories(ipd, "stiching_accessory_json", "accessory"),
+			["NECK SERI FOLDING "],
+		)
+		ipd.accessory_clothtype_json = json.dumps({"NECK SERI FOLDING ": None})
+		self.assertEqual(get_unlisted_grid_accessories(ipd, "cloth_accessory_json", "Accessory"), [])
+		self.assertEqual(get_unlisted_grid_accessories(ipd, "stiching_accessory_json", "accessory"), [])
+
+	def test_empty_accessory_clothtype_with_consumption_raises(self):
+		# BLFM3056 S-1: accessory_clothtype_json became {} while cloth_accessory_json still
+		# held rows, so calculate_accessory silently produced 0 rows instead of throwing.
+		ipd = _orphaned_accessory_ipd()
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			get_cloth_combination(ipd)
+
+	def test_ipd_save_rejects_unlisted_grid_accessories_even_without_attributes(self):
+		ipd = _orphaned_accessory_ipd()
+		ipd.accessory_attributes = []
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			validate_accessory_fields(ipd)
+		# Also reject when only stiching_accessory_json has orphaned rows.
+		ipd.cloth_accessory_json = "{}"
+		with self.assertRaisesRegex(frappe.ValidationError, "NECK SERI FOLDING "):
+			validate_accessory_fields(ipd)
+		# Clearing both grids allows save.
+		ipd.stiching_accessory_json = "{}"
+		validate_accessory_fields(ipd)
+
+
+def _orphaned_accessory_ipd():
+	ipd = _aishwarya_garment_ipd()
+	ipd.name = "BLFM3056 S-1"
+	ipd.accessory_clothtype_json = json.dumps({})
+	ipd.cloth_accessory_json = json.dumps(
+		{
+			"attributes": ["Colour", "Accessory", "Dia", "Weight"],
+			"items": [
+				{"Colour": "Black", "Accessory": "NECK SERI FOLDING ", "Dia": "28 Dia", "Weight": 0.005}
+			],
+		}
+	)
+	ipd.stiching_accessory_json = json.dumps(
+		{
+			"items": [
+				{
+					"accessory": "NECK SERI FOLDING ",
+					"major_colour": "Black",
+					"accessory_colour": "Black",
+					"cloth_type": "MAIN FABRIC",
+				}
+			]
+		}
+	)
+	return ipd
 
 
 def _renamed_accessory_ipd():

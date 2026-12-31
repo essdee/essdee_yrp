@@ -17,6 +17,10 @@ export function getWorkOrderEditor(workOrder = "", source = {}) {
 	})
 }
 
+export function getWorkOrderItemSchema(item) {
+	return callMethod(`${WORKSPACE_METHOD}.get_work_order_item_schema`, { item })
+}
+
 export function saveWorkOrder(values, options = {}) {
 	return callMethod(`${WORKSPACE_METHOD}.save_work_order_document`, {
 		values,
@@ -33,6 +37,14 @@ export function executeWorkOrderCommand(name, command, payload = {}, expectedMod
 		payload,
 		expected_modified: expectedModified || undefined,
 	})
+}
+
+export function getDuplicateWorkOrders(workOrder) {
+	return callRead("essdee_yrp.work_order_duplicates.get_duplicate_work_orders", { work_order: workOrder })
+}
+
+export function getProcessDeliveryLocation(processName) {
+	return callRead("essdee_yrp.work_order_delivery_location.get_process_delivery_location", { process_name: processName })
 }
 
 export function getWorkOrderSelectionContext(lot, processName) {
@@ -210,6 +222,11 @@ export function searchPurchaseOrderAdditionalParameterValues(item, parameterKey,
 	})
 }
 
+/** Open PPOs; a Lot linked to PPOs limits the list to them. */
+export function searchPurchaseOrderProductionOrders(txt = "", lot = "") {
+	return callRead("essdee_yrp.purchase_order_against.search_production_orders", { txt, lot: lot || undefined })
+}
+
 export function getPurchaseOrderItemPrice(itemDetail, supplier, purchaseOrder = "") {
 	return callMethod(`${WORKSPACE_METHOD}.get_purchase_order_item_price`, {
 		item_detail: itemDetail,
@@ -244,6 +261,16 @@ export function executePurchaseOrderCommand(name, command, payload = {}, expecte
 	})
 }
 
+const YRP_PURCHASE_ORDER_METHOD = "yrp.yrp.doctype.yrp_purchase_order.yrp_purchase_order"
+
+export function getPurchaseOrderClosePermission() {
+	return callRead(`${YRP_PURCHASE_ORDER_METHOD}.get_close_permission`)
+}
+
+export function setPurchaseOrdersOpenStatus(names, close) {
+	return callMethod(`${YRP_PURCHASE_ORDER_METHOD}.close_or_open_purchase_orders`, { names, close })
+}
+
 const PURCHASE_ORDER_ATTRIBUTE_METHOD = "essdee_yrp.purchase_order_attribute_values"
 
 export function getPurchaseOrderAttributeRows(name) {
@@ -260,6 +287,10 @@ export function getFabricStockOperationEditor(operation, options = {}) {
 
 export function getFabricStockItemSchema(operation, item) {
 	return callMethod(`${WORKSPACE_METHOD}.get_stock_item_schema`, { operation, item })
+}
+
+export function getLoosePieceItemSchema(item) {
+	return callMethod("essdee_yrp.loose_piece_grn.get_loose_piece_item_schema", { item })
 }
 
 export function getStockUpdateRates(row, warehouse) {

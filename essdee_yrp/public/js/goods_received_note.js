@@ -1,5 +1,6 @@
 frappe.ui.form.on("YRP Goods Received Note", {
 	setup(frm) {
+		apply_delivery_location_supplier_preference(frm);
 		frm.get_grn_source_defaults = () => {
 			if (!frm.doc.additional_grn || frm.doc.is_return || frm.doc.against !== "YRP Work Order") return null;
 			return {
@@ -7,6 +8,12 @@ frappe.ui.form.on("YRP Goods Received Note", {
 				args: {work_order: frm.doc.against_id},
 			};
 		};
+	},
+	supplier(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "supplier", "from_warehouse");
+	},
+	delivery_location(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "delivery_location", "to_warehouse");
 	},
 	additional_grn(frm) {
 		if (frm.doc.docstatus === 0 && frm.doc.against_id) {
@@ -19,9 +26,11 @@ frappe.ui.form.on("YRP Goods Received Note", {
 		}
 	},
 	refresh(frm) {
+		apply_delivery_location_supplier_preference(frm);
 		exclude_grn_cut_panel_movement_from_cancel_all(frm);
 		configure_bundle_return(frm);
 		configure_calculate_button(frm);
+		configure_manual_consumption(frm);
 		essdee_yrp.configure_actual_dia_button(frm);
 		if (frm.doc.docstatus === 2) return;
 		essdee_yrp.add_send_sms_button(frm);
@@ -97,6 +106,7 @@ essdee_yrp.compact_physical_grn_groups = function (groups) {
 			const values = entry.values || {};
 			const identity = JSON.stringify({
 				name: entry.name,
+				fabric_type: entry.fabric_type || "",
 				attributes: entry.attributes || {},
 				dimensions: entry.dimensions || {},
 				set_combination: entry.set_combination || {},
@@ -220,7 +230,8 @@ essdee_yrp.actual_dia_sources = function (groups) {
 				const reference = detail.ref_docname || entry.ref_docname;
 				if (!reference || sources.has(reference)) continue;
 				const attrs = Object.values(entry.attributes || {}).filter(Boolean).join(" · ");
-				const label = `${++sequence}. ${entry.name}${attrs ? ` · ${attrs}` : ""}`;
+				const typePart = entry.fabric_type ? ` · ${entry.fabric_type}` : "";
+				const label = `${++sequence}. ${entry.name}${typePart}${attrs ? ` · ${attrs}` : ""}`;
 				sources.set(reference, { group, entry, valueKey, reference, label });
 			}
 		}
@@ -320,7 +331,7 @@ function render_calculate_dialog(frm, context) {
 			if (!cell) return '<td class="text-muted text-center">—</td>';
 			return `<td style="min-width:92px;">
 				<input class="form-control input-sm essdee-grn-calc-qty"
-					type="number" min="0" max="${escape(flt(cell.available_qty))}"
+					type="number" min="0"
 					step="0.001" value="${escape(flt(cell.qty))}"
 					data-source-row="${escape(cell.source_row)}"
 					data-primary-value="${escape(value)}"
@@ -478,4 +489,65 @@ function configure_bundle_return(frm) {
 		if (frm.doc.lot) filters.lot = frm.doc.lot;
 		return { filters };
 	});
+}
+
+function apply_delivery_location_supplier_preference(frm) {
+	if (frm.is_new() && !frm.doc.delivery_location && !frm.__essdee_delivery_location_autofilled) {
+		const mapped = frappe.boot?.essdee_yrp_user_suppliers?.[0];
+		if (mapped) {
+			frm.__essdee_delivery_location_autofilled = true;
+			frm.set_value("delivery_location", mapped);
+		}
+	}
+	const preferred = frappe.boot?.essdee_yrp_supplier_preferences?.Supplier;
+	if (!Array.isArray(preferred) || !preferred.length || !frm.fields_dict?.delivery_location) return;
+	const own = Array.isArray(frappe.boot?.essdee_yrp_user_suppliers) ? frappe.boot.essdee_yrp_user_suppliers : [];
+	const allowed = [...new Set([...preferred, ...own])];
+	frm.set_query("delivery_location", () => ({
+		filters: { name: ["in", allowed] },
+	}));
+}
+
+const MANUAL_CONSUMPTION_FIELDS = ["item_variant", "quantity", "lot", "received_type"];
+
+function configure_manual_consumption(frm) {
+	if (frm.doc.docstatus !== 0 || frm.doc.against !== "YRP Work Order" || !frm.doc.against_id) return;
+	frappe.call({
+		method: "essdee_yrp.manual_entry_grn.get_manual_consumption_options",
+		args: { work_order: frm.doc.against_id },
+		callback(r) {
+			const context = r.message || {};
+			if (!context.is_manual_entry) return;
+			const variants = [...new Set((context.options || []).map((option) => option.item_variant))];
+			const grid = frm.fields_dict.grn_deliverables.grid;
+			frm.set_df_property("grn_deliverables", "depends_on", "eval:true");
+			frm.set_df_property("grn_deliverables", "read_only", 0);
+			frm.set_df_property(
+				"grn_deliverables",
+				"description",
+				__("This process is not calculated. Enter the inputs the supplier actually consumed; leave it empty to consume nothing."),
+			);
+			for (const fieldname of MANUAL_CONSUMPTION_FIELDS) {
+				grid.update_docfield_property(fieldname, "read_only", 0);
+			}
+			grid.update_docfield_property("item_variant", "reqd", 1);
+			grid.update_docfield_property("quantity", "reqd", 1);
+			grid.update_docfield_property("uom", "reqd", 0);
+			frm.set_query("item_variant", "grn_deliverables", () => ({ filters: { name: ["in", variants] } }));
+			clear_auto_calculated_consumption(frm);
+			frm.refresh_field("grn_deliverables");
+		},
+	});
+}
+
+function clear_auto_calculated_consumption(frm) {
+	const auto_rows = (frm.doc.grn_deliverables || []).filter((row) => row.goods_received_note_item);
+	const removed = auto_rows.length;
+	if (!removed) return;
+	auto_rows.forEach((row) => frappe.model.clear_doc(row.doctype, row.name));
+	frm.dirty();
+	frm.set_intro(
+		__("{0} auto-calculated Consumed Materials rows were removed. Enter the inputs actually consumed, then Save.", [removed]),
+		"orange",
+	);
 }

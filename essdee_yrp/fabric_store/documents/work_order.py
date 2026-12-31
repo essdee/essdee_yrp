@@ -10,7 +10,6 @@ from frappe.utils import cint, flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_read_context import attribute_read_scope
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.yrp.doctype.yrp_debit.yrp_debit import (
 	approve_debit,
 	create_debit,
@@ -28,6 +27,8 @@ from essdee_yrp.api.work_order import (
 	get_fabric_deliverable_context,
 	get_work_order_selection_context,
 )
+from essdee_yrp.cutting.compacting.process_cost import can_update_process_cost
+from essdee_yrp.cutting.simple.config import as_system_user, closes_as_unit
 from essdee_yrp.fabric_store.documents.common import (
 	assert_expected_modified,
 	filter_authorized_capabilities,
@@ -35,22 +36,32 @@ from essdee_yrp.fabric_store.documents.common import (
 	get_effective_fields,
 	get_workspace_base,
 )
+from essdee_yrp.folding_lot import is_folding_lot
 from essdee_yrp.garment_work_order import (
 	calculate_garment_work_order,
 	get_garment_work_order_context,
 )
+from essdee_yrp.overrides.work_order import PROCESS_COST_PENDING_FIELD
 from essdee_yrp.rework_work_order import get_rework_source_rows
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 from essdee_yrp.time_and_action.tracking import update_expected_date
 from essdee_yrp.work_order_actions import (
-	apply_bom_accessory_changes,
 	get_delivery_challan_defaults,
 	get_goods_received_note_defaults,
-	get_wo_bom_accessory_change_preview,
-	get_wo_bom_accessory_items,
 	get_wo_recut_defaults,
 	get_work_order_action_context,
 )
+from essdee_yrp.work_order_change_item import (
+	apply_bom_accessory_changes,
+	get_wo_bom_accessory_change_preview,
+	get_wo_bom_accessory_items,
+)
 from essdee_yrp.work_order_close import SD_CLOSE_REASONS, close_work_order
+from essdee_yrp.work_order_correction import (
+	create_work_order_correction,
+	get_work_order_correction_context,
+)
+from essdee_yrp.work_order_material_receipt import create_material_receipt, get_material_receipt_rows
 from essdee_yrp.work_order_piece_tracking import calculate_completed_pieces
 from essdee_yrp.work_order_reopen import reopen_work_order
 
@@ -62,6 +73,7 @@ WORK_ORDER_FIELDS = (
 	"supplier_name",
 	"includes_packing",
 	"no_receivables",
+	"no_stock_reduce",
 	"process_name",
 	"lot",
 	"item",
@@ -151,6 +163,7 @@ WORK_ORDER_RECORD_FIELDS = (
 	"supplier_name",
 	"includes_packing",
 	"no_receivables",
+	"no_stock_reduce",
 	"process_name",
 	"item",
 	"production_detail",
@@ -323,6 +336,31 @@ def _related_documents(work_order: str, key: str, adapter=None) -> list[dict]:
 	return [_as_dict(row) for row in rows]
 
 
+def _work_order_corrections(work_order: str, group_items) -> list[dict]:
+	if not _target_read_permission("YRP Work Order Correction"):
+		return []
+	names = frappe.get_list(
+		"YRP Work Order Correction",
+		filters={"work_order": work_order, "docstatus": 1},
+		order_by="creation asc",
+		pluck="name",
+	)
+	corrections = []
+	for name in names:
+		correction = frappe.get_doc("YRP Work Order Correction", name)
+		corrections.append(
+			{
+				"name": correction.name,
+				"status": correction.status,
+				"correction_date": correction.correction_date,
+				"reason": correction.reason,
+				"deliverables": group_items(correction.get("deliverables") or [], "YRP Work Order Deliverables"),
+				"receivables": group_items(correction.get("receivables") or [], "YRP Work Order Receivables"),
+			}
+		)
+	return corrections
+
+
 def _load_action_context(doc) -> dict:
 	# A process is mandatory on persisted Work Orders. The guard also keeps the
 	# compatibility adapter tolerant of old partially-migrated draft records.
@@ -334,7 +372,15 @@ def _load_action_context(doc) -> dict:
 def _close_context(doc, action_context: Mapping) -> dict:
 	if cint(doc.docstatus) != 1 or doc.get("open_status") == "Close" or not action_context:
 		return {}
-	return get_close_permission() or {}
+	return get_work_order_close_permission(doc)
+
+
+def get_work_order_close_permission(doc) -> dict:
+	"""Close permission for this Work Order; a Simple Cutting unit's own cutting Work Order closes like a manager's."""
+	permission = dict(get_close_permission() or {})
+	if not permission.get("is_close_manager") and closes_as_unit(doc):
+		permission.update(is_close_manager=True, closes_as_unit=True)
+	return permission
 
 
 def _capability_candidates(
@@ -358,8 +404,10 @@ def _capability_candidates(
 		action_context.get("can_make_delivery_challan")
 		and _target_create_permission("YRP Delivery Challan", adapter)
 	)
+	is_process_cost_pending = bool(docstatus == 1 and doc.get(PROCESS_COST_PENDING_FIELD))
 	can_create_grn = bool(
 		action_context.get("can_make_goods_received_note")
+		and not is_process_cost_pending
 		and _target_create_permission("YRP Goods Received Note", adapter)
 	)
 	can_create_rework = bool(
@@ -373,6 +421,11 @@ def _capability_candidates(
 		"submit": {"label": _("Submit"), "permission": "submit", "eligible": docstatus == 0},
 		"cancel": {"label": _("Cancel Document"), "permission": "cancel", "eligible": docstatus == 1},
 		"amend": {"label": _("Amend"), "permission": "amend", "eligible": docstatus == 2},
+		"edit_secondary_qty": {
+			"label": _("Secondary Qty"),
+			"permission": "update_after_submit" if docstatus == 1 else "write",
+			"eligible": docstatus in (0, 1),
+		},
 		"calculate_fabric": {
 			"label": _("Calculate Fabric Deliverables"),
 			"permission": "write",
@@ -424,10 +477,18 @@ def _capability_candidates(
 			"label": _("Change Item"),
 			"eligible": bool(action_context.get("can_change_item")),
 		},
+		"recalculate_deliverables": {
+			"label": _("Recalculate Deliverables"),
+			"eligible": bool(action_context.get("can_recalculate_deliverables")),
+		},
 		"create_delivery_challan": {
 			"label": _("Make DC"),
 			"eligible": can_create_dc,
 			"source_context": {"work_order": doc.name},
+		},
+		"update_process_cost": {
+			"label": _("Update Process Cost"),
+			"eligible": bool(is_process_cost_pending and can_update_process_cost()),
 		},
 		"create_goods_received_note": {
 			"label": _("Make GRN"),
@@ -448,6 +509,18 @@ def _capability_candidates(
 				"to_supplier": doc.get("supplier"),
 			},
 		},
+		"create_material_receipt": {
+			"label": _("Create Material Receipt"),
+			"eligible": bool(action_context.get("can_create_material_receipt")),
+		},
+		"create_material_request": {
+			"label": _("Create Material Request"),
+			"eligible": bool(action_context.get("can_create_material_request")),
+		},
+		"create_stock_entry_from_mr": {
+			"label": _("Create Stock Entry"),
+			"eligible": bool(is_open and _target_create_permission("YRP Stock Entry", adapter)),
+		},
 		"create_cutting_plan": {
 			"label": _("Make Cutting Plan"),
 			"eligible": bool(action_context.get("can_make_cutting_plan")),
@@ -463,6 +536,10 @@ def _capability_candidates(
 			"eligible": bool(
 				action_context.get("can_create_sewing_plan") and not action_context.get("sewing_plan")
 			),
+		},
+		"create_work_order_correction": {
+			"label": _("Create Work Order Correction"),
+			"eligible": bool(action_context.get("can_create_work_order_correction")),
 		},
 		"open_sewing_plan": {
 			"label": _("Open Sewing Plan"),
@@ -552,7 +629,11 @@ def _build_work_order_workspace(name: str, *, _adapter=None) -> dict:
 	dimensions = _dimension_projection(doc, dimension_loader()) if doc.get("process_name") else []
 	delivery_challans = _related_documents(doc.name, "delivery_challan", _adapter)
 	goods_received_notes = _related_documents(doc.name, "goods_received_note", _adapter)
+	from essdee_yrp.fabric_store.documents.material_request import get_work_order_material_requests
+
+	material_requests = get_work_order_material_requests(doc.name)
 	calculated_items = [_as_dict(row) for row in (doc.get("work_order_calculated_items") or [])]
+	corrections = _work_order_corrections(doc.name, group_items)
 	readable_fields = {field["fieldname"] for field in workspace["fields"]}
 	workspace["record"].update(
 		{
@@ -587,10 +668,12 @@ def _build_work_order_workspace(name: str, *, _adapter=None) -> dict:
 			"action_context": action_context,
 			"close_context": close_context,
 			"calculated_items": calculated_items,
+			"corrections": corrections,
 			"summary": summary,
 			"related": {
 				"delivery_challans": delivery_challans,
 				"goods_received_notes": goods_received_notes,
+				"material_requests": material_requests,
 			},
 			# Compatibility aliases consumed by the current Work Order page.
 			"details": workspace["fields"],
@@ -609,9 +692,15 @@ def _calculation_contexts(doc, selection: Mapping) -> dict:
 		return {}
 	if not doc.get("lot") or not doc.get("process_name") or not doc.get("production_detail"):
 		return {}
+	kind, loader = ("garment", get_garment_work_order_context)
 	if selection.get("process_is_cloth_process") or selection.get("is_cloth_process"):
-		return {"fabric": get_fabric_deliverable_context(doc.name)}
-	return {"garment": get_garment_work_order_context(doc.name)}
+		kind, loader = ("fabric", get_fabric_deliverable_context)
+	try:
+		return {kind: loader(doc.name)}
+	except frappe.ValidationError as exc:
+		# The editor must still load so the user can fix the setup; Calculate shows the error.
+		frappe.clear_last_message()
+		return {kind: {"error": str(exc)}}
 
 
 def get_work_order_editor(name: str | None = None, source=None, *, _adapter=None) -> dict:
@@ -684,7 +773,18 @@ def get_work_order_editor(name: str | None = None, source=None, *, _adapter=None
 			_work_order_header_dimensions(doc, dimension_loader()),
 		),
 		"permissions": permissions,
+		"is_folding_lot": is_folding_lot(doc.get("lot")),
 	}
+
+
+def get_work_order_item_schema(item: str) -> dict:
+	"""Item attributes for a manual Folding Work Order row."""
+	frappe.has_permission("YRP Work Order", ptype="create", throw=True)
+	if not item:
+		frappe.throw(_("Item is required."))
+	from essdee_yrp.cutting.web_workspace import _get_stock_item_schema_data
+
+	return _get_stock_item_schema_data(item)
 
 
 def save_work_order_document(
@@ -730,6 +830,16 @@ def save_work_order_document(
 		if fieldname in values
 	}
 	doc.update(header)
+	if not name:
+		from essdee_yrp.cutting.simple.config import SIMPLE_CUTTING_WO_FIELD, is_made_by_simple_cutting
+
+		session_user = getattr(getattr(frappe_api, "session", None), "user", None)
+		if (
+			(cint(values.get(SIMPLE_CUTTING_WO_FIELD)) or is_made_by_simple_cutting({"owner": session_user}))
+			and getattr(doc, "meta", None)
+			and doc.meta.has_field(SIMPLE_CUTTING_WO_FIELD)
+		):
+			doc.set(SIMPLE_CUTTING_WO_FIELD, 1)
 	for payload_field in ("deliverable_details", "receivable_details"):
 		if payload_field in values:
 			groups = values.get(payload_field)
@@ -768,7 +878,7 @@ def _assert_open_submitted(doc) -> None:
 
 
 def _assert_close_command(doc, command: str) -> None:
-	permission = get_close_permission() or {}
+	permission = get_work_order_close_permission(doc)
 	if not permission.get("approver_role"):
 		frappe.throw(_("Configure Work Order Closing Approver Role in YRP Settings."))
 	is_manager = bool(permission.get("is_close_manager"))
@@ -824,6 +934,12 @@ def execute_work_order_command(
 		"prepare_recut",
 		"create_recut",
 		"create_sewing_plan",
+		"get_correction_context",
+		"create_work_order_correction",
+		"get_secondary_quantities",
+		"update_secondary_quantities",
+		"get_material_receipt_rows",
+		"create_material_receipt",
 	}
 	if command not in commands:
 		frappe.throw(_("Unsupported Work Order command: {0}").format(command))
@@ -833,7 +949,7 @@ def execute_work_order_command(
 
 	if command == "get_close_context":
 		can_read_debits = _target_read_permission("YRP Debit")
-		permission = get_close_permission()
+		permission = get_work_order_close_permission(doc)
 		return {
 			"summary": _summary(doc, fetch_summary_details),
 			"recuts": _close_recuts(doc.name),
@@ -843,6 +959,7 @@ def execute_work_order_command(
 			"close_reason": doc.get("sd_close_reason") or "",
 			"close_other_reason": doc.get("close_other_reason") or "",
 			"close_remarks": doc.get("close_remarks") or "",
+			"no_stock_reduce": cint(doc.get("no_stock_reduce")),
 			"can_create_debit": bool(
 				has_debit_request_permission()
 				and not frappe.db.exists("YRP Debit", {"work_order": name, "docstatus": 1, "on_close": 1})
@@ -851,6 +968,12 @@ def execute_work_order_command(
 				can_read_debits and _settings_role_allowed("debit_approval_role")
 			),
 		}
+	if command == "get_material_receipt_rows":
+		return get_material_receipt_rows(name)
+	if command == "get_secondary_quantities":
+		return {"rows": doc.get_secondary_quantity_rows()}
+	if command == "get_correction_context":
+		return get_work_order_correction_context(name)
 	if command == "get_rework_context":
 		return {"rows": get_rework_source_rows(name)}
 	if command == "get_change_item_context":
@@ -902,12 +1025,16 @@ def execute_work_order_command(
 				debit_document=payload.get("debit_document") or None,
 				on_close=1,
 			)
-		close_work_order(
-			name,
-			sd_close_reason=payload.get("close_reason"),
-			close_other_reason=payload.get("close_other_reason"),
-			close_remarks=payload.get("close_remarks"),
-		)
+		close_values = {
+			"sd_close_reason": payload.get("close_reason"),
+			"close_other_reason": payload.get("close_other_reason"),
+			"close_remarks": payload.get("close_remarks"),
+		}
+		if get_work_order_close_permission(doc).get("closes_as_unit"):
+			with as_system_user():
+				close_work_order(name, **close_values)
+		else:
+			close_work_order(name, **close_values)
 	elif command == "reopen":
 		reopen_work_order(name)
 	elif command == "create_debit":
@@ -957,6 +1084,9 @@ def execute_work_order_command(
 			payload.get("reason"),
 			_return=False,
 		)
+	elif command == "update_secondary_quantities":
+		doc.check_permission("write")
+		doc.set_secondary_quantities(payload.get("quantities") or {})
 	elif command == "change_item":
 		apply_bom_accessory_changes(name, payload.get("selected") or [])
 	elif command == "create_recut":
@@ -979,6 +1109,21 @@ def execute_work_order_command(
 			recut.submit()
 		workspace = get_work_order_workspace(name)
 		workspace["created"] = {"doctype": recut.doctype, "name": recut.name, "docstatus": recut.docstatus}
+		return workspace
+	elif command == "create_work_order_correction":
+		correction = create_work_order_correction(
+			name,
+			deliverable_details=payload.get("deliverable_details") or [],
+			receivable_details=payload.get("receivable_details") or [],
+			reason=payload.get("reason"),
+		)
+		workspace = get_work_order_workspace(name)
+		workspace["created"] = {"doctype": "YRP Work Order Correction", "name": correction, "docstatus": 1}
+		return workspace
+	elif command == "create_material_receipt":
+		created = create_material_receipt(name, payload.get("rows") or [])
+		workspace = get_work_order_workspace(name)
+		workspace["material_receipt"] = created
 		return workspace
 	elif command == "create_sewing_plan":
 		from essdee_yrp.sewing.plan import create_sewing_plan

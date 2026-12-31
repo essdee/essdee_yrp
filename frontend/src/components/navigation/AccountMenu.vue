@@ -38,7 +38,11 @@
 
 <script setup>
 import Menu from "primevue/menu"
-import { defineAsyncComponent, ref, watch } from "vue"
+import { computed, defineAsyncComponent, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
+
+import { salesPortalDensity, setSalesPortalDensity } from "../../departments/sales/portalDensity.js"
+import { LAYOUT_BUILDER_PATH } from "../../departments/workspace/builderAccess.js"
 
 import { createAccountConfirmation, getAccountMenuItems } from "./accountMenu.js"
 import UserAvatar from "./UserAvatar.vue"
@@ -48,6 +52,8 @@ const DocumentConfirmationDialog = defineAsyncComponent(() => import("../documen
 const ChangePasswordDialog = defineAsyncComponent(() => import("./ChangePasswordDialog.vue"))
 const Message = defineAsyncComponent(() => import("primevue/message"))
 
+const route = useRoute()
+const router = useRouter()
 const menu = ref(null)
 const menuOpen = ref(false)
 const changingPassword = ref(false)
@@ -56,8 +62,11 @@ const confirmationLoaded = ref(false)
 const passwordDialogLoaded = ref(false)
 watch(() => confirmation.current.value, (current) => { if (current) confirmationLoaded.value = true })
 watch(changingPassword, (open) => { if (open) passwordDialogLoaded.value = true })
-const menuItems = getAccountMenuItems({
+const menuItems = computed(() => getAccountMenuItems({
 	changePassword: () => { changingPassword.value = true },
+	logOut: () => confirmation.open("logout"),
 	logOutAllDevices: () => confirmation.open("logout-all"),
-})
+	openLayoutBuilder: () => router.push(LAYOUT_BUILDER_PATH),
+	...(route.meta?.salesPortal ? { density: salesPortalDensity.value, setDensity: setSalesPortalDensity } : {}),
+}))
 </script>

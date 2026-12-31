@@ -132,3 +132,35 @@ test("the header shows Log out and a ⋮ account menu with both items", () => {
 	assert.match(menu, /<DocumentConfirmationDialog/)
 	assert.match(menu, /<ChangePasswordDialog/)
 })
+
+test("phones reach Log out from the ⋮ menu because the header hides its button", async () => {
+	const { getAccountMenuItems } = await import("../src/components/navigation/accountMenu.js")
+	const opened = []
+	const items = getAccountMenuItems({ changePassword() {}, logOut: () => opened.push("logout"), logOutAllDevices() {} }, { user: { name: "u@example.test", roles: [] } })
+	const logout = items.find((item) => item.label === "Log out")
+	assert.equal(logout.class, "app-account-menu__item--phone")
+	logout.command()
+	assert.deepEqual(opened, ["logout"])
+	const css = source("../src/styles/main.css")
+	const phone = css.slice(css.indexOf("@media (max-width: 640px) {\n\t.app-topbar {"))
+	assert.match(phone, /\.app-topbar \.app-logout \{\n\t\tdisplay: none;/)
+	assert.match(phone, /\.app-account-menu \.app-account-menu__item--phone \{\n\t\tdisplay: block;/)
+})
+
+test("account menu adds Compact/Comfortable density controls only when Sales density actions are supplied", async () => {
+	const { getAccountMenuItems } = await import("../src/components/navigation/accountMenu.js")
+	const chosen = []
+	const plain = getAccountMenuItems({ changePassword() {}, logOutAllDevices() {} }, { user: { name: "u@example.test", roles: [] } })
+	assert.equal(plain.some((item) => item.label.includes("density")), false)
+
+	const sales = getAccountMenuItems(
+		{ changePassword() {}, logOutAllDevices() {}, density: "compact", setDensity: (v) => chosen.push(v) },
+		{ user: { name: "u@example.test", roles: [] } },
+	)
+	const compact = sales.find((item) => item.label === "Compact density")
+	const comfortable = sales.find((item) => item.label === "Comfortable density")
+	assert.equal(compact.icon, "pi pi-check")
+	assert.equal(comfortable.icon, "pi pi-sliders-h")
+	comfortable.command()
+	assert.deepEqual(chosen, ["comfortable"])
+})

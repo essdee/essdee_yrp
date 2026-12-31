@@ -80,8 +80,10 @@ class LotProcesses:
 		lot_of = {order["name"]: order["lot"] for order in packing}
 		result = defaultdict(float)
 		for work_order, version, quantity in rows:
-			combo = 1 if cint(version) >= 2 else self.get_packing_combo(lot_of[work_order])
-			result[work_order] += flt(quantity) * flt(combo)
+			lot = lot_of[work_order]
+			combo = 1 if cint(version) >= 2 else self.get_packing_combo(lot)
+			parts_count = self.metrics.sets.get_parts_count(lot)
+			result[work_order] += flt(quantity) * flt(combo) * parts_count
 		return result
 
 	@cached_property
@@ -105,13 +107,20 @@ class LotProcesses:
 
 	def get_work_order_row(self, order, kind):
 		totals = self.metrics.item_totals.get(order["name"], {})
-		planned, delivered, received = (totals.get(key, 0.0) for key in ("planned", "delivered", "received"))
+		lot = order.get("lot")
 		if kind == "cloth":
 			planned, received = (flt(value) for value in self.receivables.get(order["name"], (0, 0)))
-		if kind in ("cloth", "cutting"):
 			delivered = flt(self.deliverables.get(order["name"], (0, 0))[1])
-		if kind == "packing" and cint(order["includes_packing"]):
-			received = self.packed.get(order["name"], 0.0)
+		else:
+			planned = self.metrics.get_planned(lot, [order]) if lot else totals.get("planned", 0.0)
+			if kind == "cutting":
+				delivered = flt(self.deliverables.get(order["name"], (0, 0))[1])
+			else:
+				delivered = self.metrics.get_delivered(lot, [order]) if lot else totals.get("delivered", 0.0)
+			if kind == "packing" and cint(order["includes_packing"]):
+				received = self.packed.get(order["name"], 0.0)
+			else:
+				received = self.metrics.get_received(lot, [order]) if lot else totals.get("received", 0.0)
 		first_dc, last_grn = (
 			self.first_dc.get(order["name"], (None,))[0],
 			self.last_grn.get(order["name"], (None,))[0],
@@ -141,6 +150,8 @@ class LotProcesses:
 			"last_grn": max(last_grns) if last_grns else None,
 			**{key: sum(row[key] for row in work_orders) for key in ("planned", "delivered", "received")},
 			"dispatch": self.metrics.dispatch.get(lot, 0.0) if is_packing else 0.0,
+			"to_alternative": self.metrics.get_alternative_quantity(lot) if is_packing else 0.0,
+			"alternatives": self.metrics.alternatives.get(lot, []) if is_packing else [],
 			"status": rules.step_status(orders),
 			"reason": ladder.get_status_reason(orders),
 			"finishing_plans": self.metrics.get_finishing_plans(lot) if is_packing else [],

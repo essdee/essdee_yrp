@@ -77,15 +77,18 @@ import { useRowSelection } from "../../../components/common/childGrid/rowSelecti
 const props = defineProps({
 	sizes: { type: Array, required: true },
 	config: { type: Object, default: () => ({}) },
+	draft: { type: Object, default: null },
 	disabled: { type: Boolean, default: false },
 })
 const mode = computed(() => packingMode(props.config))
 const colours = computed(() => props.config.colours || [])
 const combo = computed(() => Number(props.config.packing_combo) || 1)
 let sequence = 0
+const draftQuantities = props.draft?.quantities || {}
+const sizeValues = (filled) => Object.fromEntries(props.sizes.map((size) => [size, filled ? Number(draftQuantities[size]) || 0 : 0]))
 const state = reactive({
-	flat: Object.fromEntries(props.sizes.map((size) => [size, 0])),
-	colourSize: Object.fromEntries(colours.value.map((colour) => [colour, Object.fromEntries(props.sizes.map((size) => [size, 0]))])),
+	flat: sizeValues(true),
+	colourSize: Object.fromEntries(colours.value.map((colour, index) => [colour, sizeValues(index === 0)])),
 	batches: [],
 })
 const boxQuantities = computed(() => grnBoxQuantities(mode.value, props.sizes, state))
@@ -128,7 +131,9 @@ function values() {
 	}
 }
 
-addBatch()
+const draftBatches = props.draft?.packing_batches || []
+if (draftBatches.length) draftBatches.forEach((batch) => addBatch(batch))
+else addBatch()
 defineExpose({ values, validationError })
 </script>
 

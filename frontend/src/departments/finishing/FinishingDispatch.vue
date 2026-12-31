@@ -21,6 +21,7 @@
 					<DocumentPrintButton v-if="dispatchId && record.name && permissions.can_print" doctype="SD YRP Finishing Plan Dispatch" :name="record.name" :formats="workspace.print_formats || []" :disabled="busy" />
 					<DocumentPrintButton v-if="dispatchId && record.stock_entry" doctype="YRP Stock Entry" :name="record.stock_entry" label="Print Stock Entry" :disabled="busy" />
 					<DocumentDeleteButton v-if="dispatchId && record.name" doctype="SD YRP Finishing Plan Dispatch" :name="record.name" :docstatus="record.docstatus" :disabled="busy || loading" :redirect-to="`${basePath}/dispatches`" />
+					<DocumentActionStrip doctype="SD YRP Finishing Plan Dispatch" :docname="record.name || ''" />
 					<template v-if="draft">
 						<Button label="Fetch Items" icon="pi pi-refresh" severity="secondary" outlined :disabled="busy" @click="confirmFetch" />
 						<DocumentSaveButton :saved="Boolean(record.name)" :dirty="dirty" :docstatus="Number(record.docstatus || 0)" :document-label="`Finishing Plan Dispatch ${record.name || ''}`.trim()" v-if="permissions.can_write" :show-submit="Boolean(permissions.can_submit)" :loading="busy" @save="save(false)" @submit="save(true)" />
@@ -33,6 +34,7 @@
 			</header>
 			<div class="finishing-dispatch__fields">
 				<LinkField v-model="customer" doctype="Customer" label="Customer" :disabled="!draft || busy || !permissions.can_write" />
+				<DateField v-model="actualDate" label="Actual Date" required :disabled="!draft || busy || !permissions.can_write" />
 			</div>
 			<p v-if="!rows.length" class="finishing-empty">{{ draft ? "No Finishing Plans have packed boxes waiting for dispatch." : "This dispatch has no Finishing Plan rows." }}</p>
 			<section v-for="row in rows" :key="`${row.doc_name}-${rowsVersion}`" class="finishing-section" :aria-label="`${row.lot} ${row.item}`">
@@ -77,6 +79,7 @@ import DocumentLink from "../../components/common/DocumentLink.vue"
 import DocumentNameCopy from "../../components/common/DocumentNameCopy.vue"
 import CustomPrintButtons from "../../components/documents/CustomPrintButtons.vue"
 import DocumentDeleteButton from "../../components/documents/DocumentDeleteButton.vue"
+import DocumentActionStrip from "../../components/documents/DocumentActionStrip.vue"
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
 import InputNumber from "primevue/inputnumber"
@@ -88,6 +91,7 @@ import { useRoute, useRouter } from "vue-router"
 
 import { executeDispatchCommand, fetchDispatchItems, getDispatchWorkspace, saveDispatch } from "../../api/finishing.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
+import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
@@ -103,6 +107,7 @@ import { withShortcutHint } from "../../utils/documentShortcuts.js"
 import FinishingDispatchEntry from "./components/FinishingDispatchEntry.vue"
 import { dispatchEntrySource, dispatchInitialState } from "./finishingEntries.js"
 import { setDispatchSupplier, warehouseFilters } from "./supplierWarehouse.js"
+import { getDefaultFromSupplier } from "../../utils/supplierPreference.js"
 import "./finishing.css"
 
 /** `basePath` is the department that owns the dispatch pages. */
@@ -128,8 +133,9 @@ const stockEntryName = ref("")
 const stock = reactive({ from_supplier: "", from_warehouse: "", to_supplier: "", to_warehouse: "", goods_value: null, vehicle_no: "" })
 const entries = reactive(new Map())
 const customer = ref("")
+const actualDate = ref("")
 const cleanSignature = ref("")
-const signature = computed(() => JSON.stringify({ items: collectItems(), customer: customer.value }))
+const signature = computed(() => JSON.stringify({ items: collectItems(), customer: customer.value, actualDate: actualDate.value }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
 const rowsVersion = ref(0)
 const record = computed(() => workspace.value.record || {})
@@ -150,6 +156,7 @@ function setEntry(planName, component) {
 function applyWorkspace(data) {
 	workspace.value = data || {}
 	customer.value = data?.record?.customer || ""
+	actualDate.value = data?.record?.actual_date || ""
 	rows.value = data?.items || []
 	rowsVersion.value += 1
 	ready.value = true
@@ -200,7 +207,7 @@ async function run(request, message, after = null) {
 }
 
 function save(submit) {
-	run(() => saveDispatch(collectItems(), dispatchId.value, submit, record.value.modified, customer.value), submit ? "Finishing Plan Dispatch submitted" : "Finishing Plan Dispatch saved", async (data) => {
+	run(() => saveDispatch(collectItems(), dispatchId.value, submit, record.value.modified, customer.value, actualDate.value), submit ? "Finishing Plan Dispatch submitted" : "Finishing Plan Dispatch saved", async (data) => {
 		applyWorkspace(data)
 		if (!dispatchId.value && data?.record?.name) await router.replace({ name: props.viewRouteName, params: { dispatchId: data.record.name }, state: preserveListNavigationState(data.record.name, data.record.modified) })
 	})
@@ -217,7 +224,7 @@ async function setSupplier(side, supplier) {
 
 function openDispatch() {
 	dispatchOpen.value = true
-	setSupplier("from", workspace.value.dispatch_defaults?.from_supplier || "")
+	setSupplier("from", getDefaultFromSupplier() || workspace.value.dispatch_defaults?.from_supplier || "")
 }
 
 function dispatchStock() {
@@ -269,4 +276,10 @@ watch(dispatchId, () => {
 .finishing-plan__fact { display: grid; gap: 2px; padding-left: 12px; border-left: 1px solid var(--erp-border); }
 .finishing-plan__fact small { color: var(--erp-text-muted); font-size: var(--erp-font-size-label); font-weight: 720; letter-spacing: .035em; text-transform: uppercase; }
 .finishing-plan__fact strong { color: var(--erp-text); font-size: var(--erp-font-size-table); font-weight: 730; }
+@media (max-width: 640px) {
+	.finishing-dispatch { gap: var(--erp-space-3); padding: 10px; }
+	.finishing-dispatch__title h1 { white-space: normal; overflow-wrap: anywhere; }
+	.finishing-dispatch__actions { width: 100%; }
+	.finishing-dispatch__fields { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

@@ -199,21 +199,40 @@ def get_program_fabric_types(lot_doc):
 	return routes
 
 
+def get_stored_program_additions(lot_doc):
+	"""The Lot's saved ``cloth_program_additions`` as a dict."""
+	stored = lot_doc.get("cloth_program_additions") or {}
+	return frappe.parse_json(stored) if isinstance(stored, str) else stored
+
+
+def get_program_addition_key(row):
+	"""(cloth, fabric type, colour) of one stored Add Weight row."""
+	return (
+		row.get("cloth_item"),
+		row.get("fabric_type") or get_fabric_type(row.get("requirement_type"), row.get("accessory_name")),
+		_attribute_value(row.get("colour")) or None,
+	)
+
+
 def _stored_addition_totals(lot_doc):
 	"""The Lot's saved Add Weight totals as [((cloth, fabric type, colour), kg)]."""
-	stored = lot_doc.get("cloth_program_additions") or {}
-	stored = frappe.parse_json(stored) if isinstance(stored, str) else stored
+	stored = get_stored_program_additions(lot_doc)
 	return [
-		(
-			(
-				row.get("cloth_item"),
-				row.get("fabric_type") or get_fabric_type(row.get("requirement_type"), row.get("accessory_name")),
-				_attribute_value(row.get("colour")) or None,
-			),
-			flt(row.get("additional_weight")),
-		)
+		(get_program_addition_key(row), flt(row.get("additional_weight")))
 		for row in stored.get("totals") or []
 	]
+
+
+def get_program_addition_cells(lot_doc):
+	"""Per-Dia Add Weight the user set, as {(cloth, fabric type, colour): {dia: kg}}.
+
+	A colour listed here keeps these kg instead of spreading its total."""
+	cells = {}
+	for row in get_stored_program_additions(lot_doc).get("cells") or []:
+		dias = cells.setdefault(get_program_addition_key(row), {})
+		dia = _attribute_value(row.get("dia"))
+		dias[dia] = dias.get(dia, 0) + flt(row.get("additional_weight"))
+	return cells
 
 
 def get_program_addition_totals(lot_doc):
@@ -250,43 +269,79 @@ def allocate_added_weight(total_weight, eligible_rows):
 def resolve_program_additions(lot_doc, excess_percentage):
 	"""Spread the Lot's Add Weight totals (cloth, fabric type, colour) over its Dias.
 
+	A colour with per-Dia ``cells`` keeps those kg and its total becomes their sum.
 	Returns the additions payload with fresh per-Dia ``routes``, or None when the
-	Lot has no totals, so routes synced without totals stay as they are.
+	Lot has no totals or cells, so routes synced without totals stay as they are.
 	"""
 	from essdee_yrp.api.cloth_program import _round_program_weight
 
 	totals = _stored_addition_totals(lot_doc)
-	if not totals:
+	cells = get_program_addition_cells(lot_doc)
+	if not totals and not cells:
 		return None
 	demand = compute_cloth_demand(lot_doc.name, apply_allowance=False, by_fabric_type=True)
 	excess_factor = 1 + flt(excess_percentage) / 100
-	eligible = {}
+	bases, eligible = {}, {}
 	for (cloth, dia, colour, fabric_type), kg in sorted(demand.items(), key=lambda item: str(item[0][1])):
-		if (base := _round_program_weight(flt(kg) * excess_factor)) > 0:
-			eligible.setdefault((cloth, fabric_type, colour or None), []).append((dia, base))
+		key = (cloth, fabric_type, colour or None)
+		base = _round_program_weight(flt(kg) * excess_factor)
+		bases.setdefault(key, {})[_attribute_value(dia)] = base
+		if base > 0:
+			eligible.setdefault(key, []).append((dia, base))
 	requested = {}
 	for key, weight in totals:
 		requested[key] = requested.get(key, 0) + weight
-	resolved = {"version": 1, "totals": [], "routes": []}
+	resolved = {"version": 1, "totals": [], "cells": [], "routes": []}
+	for key, dias in cells.items():
+		_add_cell_routes(resolved, key, dias, bases.get(key) or {})
 	for key, weight in requested.items():
 		weight = int(math.copysign(_round_program_weight(abs(weight)), weight))
-		if weight and (weight < 0 or eligible.get(key)):
+		# A cloth/colour the Lot no longer demands has nothing to add to or take from.
+		if key not in cells and weight and key in bases and (weight < 0 or eligible.get(key)):
 			_add_resolved_routes(resolved, key, weight, eligible.get(key) or [])
 	return resolved
+
+
+def _add_cell_routes(resolved, key, dias, bases):
+	"""Keep the user's per-Dia kg for the Dias still in demand."""
+	from essdee_yrp.api.cloth_program import _round_program_weight
+
+	allocation = {
+		dia: int(math.copysign(_round_program_weight(abs(kg)), kg))
+		for dia, kg in dias.items()
+		if dia in bases
+	}
+	_check_not_below_zero(key, None, allocation, bases)
+	cloth, fabric_type, colour = key
+	route = {"cloth_item": cloth, "fabric_type": fabric_type, "colour": colour}
+	resolved["totals"].append({**route, "additional_weight": sum(allocation.values())})
+	resolved["cells"].extend({**route, "dia": dia, "additional_weight": kg} for dia, kg in allocation.items())
+	resolved["routes"].extend(
+		{**route, "dia": dia, "additional_weight": kg} for dia, kg in allocation.items() if kg
+	)
+
+
+def _check_not_below_zero(key, weight, allocation, bases):
+	"""``weight`` names the colour total in the error; None names each Dia's own kg."""
+	cloth, fabric_type, colour = key
+	for dia, kg in allocation.items():
+		if bases.get(dia, 0) + kg < 0:
+			frappe.throw(
+				_("Add Weight {0} Kg for {1} {2} of {3} takes {4} below 0 Kg.").format(
+					kg if weight is None else weight,
+					colour or _("No Colour"),
+					fabric_type,
+					cloth,
+					dia or _("every Dia"),
+				)
+			)
 
 
 def _add_resolved_routes(resolved, key, weight, eligible_rows):
 	cloth, fabric_type, colour = key
 	route = {"cloth_item": cloth, "fabric_type": fabric_type, "colour": colour}
-	bases = dict(eligible_rows)
 	allocation = allocate_added_weight(weight, eligible_rows) or {None: weight}
-	for dia, kg in allocation.items():
-		if bases.get(dia, 0) + kg < 0:
-			frappe.throw(
-				_("Add Weight {0} Kg for {1} {2} of {3} takes {4} below 0 Kg.").format(
-					weight, colour or _("No Colour"), fabric_type, cloth, dia or _("every Dia")
-				)
-			)
+	_check_not_below_zero(key, weight, allocation, dict(eligible_rows))
 	resolved["totals"].append({**route, "additional_weight": weight})
 	resolved["routes"].extend(
 		{**route, "dia": dia, "additional_weight": kg} for dia, kg in allocation.items() if kg
@@ -729,8 +784,7 @@ def save_fabric_program_details(lot_doc):
 def save_fabric_requirement_details(lot_doc):
 	"""before_validate: rebuild `lot_fabric_requirements` from the island's
 	transient JSON (`fabric_requirement_details`). Unreachable combos hard-block
-	(data error, not a balance). When the IPD is Approved, the plan rebuilds in
-	the same save; otherwise the fabric row is marked Pending Approval."""
+	(data error, not a balance). The plan rebuilds in the same save."""
 	raw = lot_doc.get("fabric_requirement_details")
 	if raw is None or raw == "":
 		return
@@ -816,34 +870,17 @@ def save_fabric_requirement_details(lot_doc):
 
 def rebuild_plans_after_save(lot_doc):
 	"""on_update companion for save_fabric_requirement_details: fabric rows now
-	have names, ledger writes can attach. Approved IPD -> build; else Pending."""
+	have names, ledger writes can attach. Cloth IPDs need no approval to plan."""
 	if not lot_doc.flags.get("rebuild_fabric_plans"):
 		return
 	from essdee_yrp.fabric_plan import build_fabric_plan
 
 	for fabric in lot_doc.get("lot_fabric_details") or []:
-		if not fabric.production_detail:
-			continue
-		approved = (
-			attribute_db.get_value("YRP Item Production Detail", fabric.production_detail, "approval_status")
-			== "Approved"
-		)
-		if approved:
+		if fabric.production_detail:
 			# never hard-block the Lot save on solver trouble — reachability was
 			# already gated at requirement entry; residual failures surface as
 			# plan_status Error on the fabric row
 			build_fabric_plan(lot_doc, fabric, raise_on_unreachable=False)
-		else:
-			has_requirement = any(
-				r.cloth_item == fabric.cloth_item for r in lot_doc.get("lot_fabric_requirements") or []
-			)
-			frappe.db.set_value(
-				"SD YRP Lot Fabric Detail",
-				fabric.name,
-				"plan_status",
-				"Pending Approval" if has_requirement else "",
-				update_modified=False,
-			)
 
 	# the plan/pre-seed wrote rows at the DB level — refresh the in-memory doc so
 	# the save RESPONSE carries them (else the open form's next save deletes them)

@@ -110,7 +110,7 @@ const root = ref(null);
 const primary_values = ref([])
 const flat_qty = ref({})
 
-const props = defineProps(['primary_values', 'box_qty', 'packing_config'])
+const props = defineProps(['primary_values', 'box_qty', 'packing_config', 'draft'])
 
 const config = computed(() => props.packing_config || {})
 const mode = computed(() => {
@@ -163,11 +163,12 @@ function batch_total_pieces(batch) {
 }
 
 function ensure_colour_state() {
-    colours.value.forEach(colour => {
+    colours.value.forEach((colour, index) => {
         if (!(colour in colour_boxes)) colour_boxes[colour] = 0
         if (!colour_size[colour]) colour_size[colour] = {}
         primary_values.value.forEach(size => {
-            if (!(size in colour_size[colour])) colour_size[colour][size] = 0
+            const drafted = index === 0 ? Number(props.draft?.quantities?.[size]) || 0 : 0
+            if (!(size in colour_size[colour])) colour_size[colour][size] = drafted
         })
     })
 }
@@ -179,7 +180,11 @@ watch(() => props.box_qty, (box) => {
 watch(() => props.primary_values, (primary) => {
     primary_values.value = primary || []
     ensure_colour_state()
-    if (!ratio_batches.length) add_batch()
+    if (!ratio_batches.length) {
+        const draft_batches = props.draft?.packing_batches || []
+        if (draft_batches.length) draft_batches.forEach(batch => add_batch(batch))
+        else add_batch()
+    }
     ratio_batches.forEach(batch => {
         primary_values.value.forEach(size => {
             if (!(size in batch.ratio)) batch.ratio[size] = 0

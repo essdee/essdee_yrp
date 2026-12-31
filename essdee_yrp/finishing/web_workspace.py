@@ -25,6 +25,11 @@ from essdee_yrp.finishing.alternative import get_alternative_details
 from essdee_yrp.finishing.parsing import json_object
 from essdee_yrp.finishing.source_entries import get_source_entries
 from essdee_yrp.finishing.web_entries import ENTRY_COMMANDS
+from essdee_yrp.hr.work_entry import (
+	get_finishing_rate_list_capability,
+	get_finishing_work_entry_capability,
+)
+from essdee_yrp.hr.work_entry_report import can_read_finishing_work_entry_report
 from essdee_yrp.planning.reports import inhouse_quantity
 from essdee_yrp.print_registry import get_document_print_formats
 from essdee_yrp.purchase.lot_cut_quantity import get_lot_cut_quantity_capability
@@ -107,9 +112,12 @@ def _permission_flags(
 
 
 def has_report_access() -> bool:
-	return any(
-		all(frappe.has_permission(doctype, ptype=ptype) for doctype, ptype in checks)
-		for _label, checks in REPORTS.values()
+	return (
+		any(
+			all(frappe.has_permission(doctype, ptype=ptype) for doctype, ptype in checks)
+			for _label, checks in REPORTS.values()
+		)
+		or can_read_finishing_work_entry_report()
 	)
 
 
@@ -123,6 +131,8 @@ def _readable_reports() -> dict:
 		reports["lot_cut_quantity"] = get_lot_cut_quantity_capability()
 		if inhouse_quantity.can_view():
 			reports["inhouse_quantity"] = {"label": _("In-house Quantity"), "can_read": True, "can_report": True}
+	if can_read_finishing_work_entry_report():
+		reports["work_entry_report"] = {"label": _("Work Entry Report"), "can_read": True}
 
 	from essdee_yrp.desk_web_reports import department_report_capabilities
 
@@ -163,6 +173,12 @@ def get_capabilities() -> dict:
 		flags = _permission_flags(doctype, ("read", "create"))
 		if flags["can_read"]:
 			sections[key] = _section(label, doctype, flags)
+	work_entry = get_finishing_work_entry_capability()
+	if work_entry["can_read"]:
+		sections["work_entry"] = work_entry
+	rate_list = get_finishing_rate_list_capability()
+	if rate_list["can_read"]:
+		sections["rate_list"] = rate_list
 	from essdee_yrp.sewing import web_workspace as sewing_workspace
 
 	sewing_plans = sewing_workspace.get_capabilities()["sections"].get("plans")
@@ -450,15 +466,29 @@ def execute_plan_command(name: str, command: str, payload=None, expected_modifie
 
 
 @frappe.whitelist()
-def prepare_inward_print(name: str, size: str) -> dict:
-	"""Store the selected size for the Inward print format and return its print URL."""
+def get_inward_print_options(name: str) -> dict:
+	doc = get_plan(name)
+	if not get_plan_actions(doc)["print_inward"]:
+		frappe.throw(_("Finishing Inward print is not available for this Finishing Plan."))
+	return {
+		"sizes": transactions.get_primary_values(doc.lot, doc.production_detail),
+		"colours": inward.get_inward_print_colours(doc),
+	}
+
+
+@frappe.whitelist()
+def prepare_inward_print(name: str, sizes: list | str, colours: list | str) -> dict:
+	"""Store the selected sizes and colours for the Inward print format and return its print URL."""
 
 	doc = get_plan(name)
 	if not get_plan_actions(doc)["print_inward"]:
 		frappe.throw(_("Finishing Inward print is not available for this Finishing Plan."))
-	if size not in transactions.get_primary_values(doc.lot, doc.production_detail):
-		frappe.throw(_("Select a size from this Finishing Plan."))
-	inward.cache_selected_size("inward_pf_size", size, doc.name)
+	sizes, colours = frappe.parse_json(sizes), frappe.parse_json(colours)
+	if not set(sizes) <= set(transactions.get_primary_values(doc.lot, doc.production_detail)):
+		frappe.throw(_("Select sizes from this Finishing Plan."))
+	if not set(colours) <= set(inward.get_inward_print_colours(doc)):
+		frappe.throw(_("Select colours from this Finishing Plan."))
+	inward.cache_print_selection("inward_pf_size", sizes, colours, doc.name)
 	return {
 		"url": "/printview?"
 		+ urlencode(

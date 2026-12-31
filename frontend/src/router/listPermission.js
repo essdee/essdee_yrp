@@ -5,6 +5,9 @@ export const NO_PERMISSION_PATH = "/no-permission"
 /** DocType listed by each `/<department>/<segment>` list page; boot.user.can_read (server has_permission) decides access. */
 const SEGMENT_DOCTYPES = {
 	"work-orders": "YRP Work Order",
+	"bulk-work-orders": "SD YRP Bulk Work Order",
+	"work-order-assignments": "SD YRP Work Order Assignment",
+	"fabric-bills": "SD YRP Fabric Bill",
 	"purchase-orders": "Purchase Order",
 	"delivery-challans": "YRP Delivery Challan",
 	"goods-received-notes": "YRP Goods Received Note",
@@ -30,6 +33,10 @@ const SEGMENT_DOCTYPES = {
 	"lotwise-item-profits": "SD YRP Lotwise Item Profit",
 	debits: "YRP Debit",
 	inspections: "SD YRP Essdee Quality Inspection",
+	suppliers: "Supplier",
+	"item-attribute-values": "YRP Item Attribute Value",
+	"product-seasons": "SD YRP Product Season",
+	"laysheet-grammage-approvals": "SD YRP Cutting LaySheet",
 }
 
 const PATH_DOCTYPES = {
@@ -37,6 +44,13 @@ const PATH_DOCTYPES = {
 	"cutting/orders": "SD YRP Cutting Order",
 	"sewing/plans": "SD YRP Sewing Plan",
 	"finishing/plans": "SD YRP Finishing Plan",
+	"ie/ob": "SD YRP Operation Bulletin",
+	"ie/line-allocation": "SD YRP Daily Sewing Allocation",
+	"ie/hourly": "SD YRP Hourly Operator Entry",
+	"ie/npt": "SD YRP Sewing NPT Log",
+	"ie/reports": "SD YRP Operation Bulletin",
+	// Sales Fabric Bill is gated by the partner policy (`pages.fabricBills`: Fabric User, bypass: false), not /web's DocType list guard.
+	"sales/fabric-bills": null,
 }
 
 /** DocType a list page at `target` (path or route location) shows, or null when it is not a DocType list. */
@@ -44,7 +58,9 @@ export function getListDoctype(target) {
 	const path = typeof target === "string" ? target : target?.path
 	const segments = String(path || "").toLowerCase().split(/[?#]/)[0].split("/").filter(Boolean)
 	if (segments.length !== 2) return null
-	return PATH_DOCTYPES[segments.join("/")] || SEGMENT_DOCTYPES[segments[1]] || null
+	const fullPath = segments.join("/")
+	if (Object.prototype.hasOwnProperty.call(PATH_DOCTYPES, fullPath)) return PATH_DOCTYPES[fullPath]
+	return SEGMENT_DOCTYPES[segments[1]] || null
 }
 
 export function canOpenList(target, boot) {

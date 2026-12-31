@@ -116,3 +116,120 @@ class TestPlanningDashboardSection(TestCase):
 
 	def test_dashboard_is_hidden_without_work_order_read(self):
 		self.assertNotIn("dashboard", self.sections({"SD YRP Lot", "YRP Production Order"}))
+
+
+class TestPlanningTimeAndActionSection(TestCase):
+	def sections(self, granted):
+		empty = {"sections": {}}
+		with (
+			patch.object(web_workspace.sewing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.finishing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.sales_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.fabric_store_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.cutting_capabilities, "get_capabilities", return_value={}),
+			patch.object(web_workspace, "_reports_section", return_value={"can_read": False}),
+			patch.object(
+				web_workspace.frappe, "has_permission",
+				side_effect=lambda doctype, ptype, doc=None: doctype == "SD YRP Time and Action" and ptype in granted,
+			),
+		):
+			return web_workspace.get_capabilities()["sections"]
+
+	def test_time_and_action_update_card_follows_time_and_action_read(self):
+		self.assertEqual(self.sections({"read", "write"})["time_and_action_update"], {
+			"label": "Time and Action Update", "can_read": True, "can_write": True, "can_create": False,
+		})
+		self.assertEqual(self.sections({"write"}), {})
+
+	def test_time_and_action_sheet_card_needs_only_time_and_action_read(self):
+		self.assertEqual(self.sections({"read"})["time_and_action_sheet"], {"label": "Time and Action", "can_read": True})
+		self.assertNotIn("time_and_action_sheet", self.sections({"write"}))
+
+
+class TestPlanningActionMasterSection(TestCase):
+	def sections(self, granted, doctype="SD YRP Action Master"):
+		empty = {"sections": {}}
+		with (
+			patch.object(web_workspace.sewing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.finishing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.sales_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.fabric_store_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.cutting_capabilities, "get_capabilities", return_value={}),
+			patch.object(web_workspace, "_reports_section", return_value={"can_read": False}),
+			patch.object(
+				web_workspace.frappe, "has_permission",
+				side_effect=lambda name, ptype, doc=None: name == doctype and ptype in granted,
+			),
+		):
+			return web_workspace.get_capabilities()["sections"]
+
+	def test_action_master_card_follows_action_master_permissions(self):
+		self.assertEqual(self.sections({"read", "write", "create", "submit", "cancel", "amend"}), {"action_masters": {
+			"label": "Action Master", "can_read": True, "can_write": True, "can_create": True,
+			"can_submit": True, "can_cancel": True, "can_amend": True,
+		}})
+		self.assertEqual(self.sections({"read"})["action_masters"]["can_submit"], False)
+		self.assertEqual(self.sections({"write"}), {})
+
+	def test_action_master_template_card_follows_template_permissions(self):
+		sections = self.sections({"read", "create"}, "SD YRP Action Master Template")
+		self.assertEqual(sections, {"action_master_templates": {
+			"label": "Action Master Template", "can_read": True, "can_write": False, "can_create": True,
+		}})
+
+
+class TestPlanningMerchCardSections(TestCase):
+	def sections(self, granted, doctype="YRP Item Production Detail"):
+		empty = {"sections": {}}
+		with (
+			patch.object(web_workspace.sewing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.finishing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.sales_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.fabric_store_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.cutting_capabilities, "get_capabilities", return_value={}),
+			patch.object(web_workspace, "_reports_section", return_value={"can_read": False}),
+			patch.object(
+				web_workspace.frappe, "has_permission",
+				side_effect=lambda name, ptype, doc=None: name == doctype and ptype in granted,
+			),
+		):
+			return web_workspace.get_capabilities()["sections"]
+
+	def test_ipd_card_follows_item_production_detail_permissions(self):
+		self.assertEqual(self.sections({"read", "create"}), {"item_production_details": {
+			"label": "Item Production Detail", "can_read": True, "can_create": True,
+		}})
+		self.assertEqual(self.sections({"create"}), {})
+
+	def test_process_cost_card_follows_process_cost_permissions(self):
+		self.assertEqual(self.sections({"read"}, "YRP Process Cost"), {"process_costs": {
+			"label": "Process Cost", "can_read": True, "can_create": False,
+		}})
+		self.assertEqual(self.sections({"create"}, "YRP Process Cost"), {})
+
+
+class TestPlanningProductSeasonSection(TestCase):
+	def sections(self, granted):
+		empty = {"sections": {}}
+		with (
+			patch.object(web_workspace.sewing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.finishing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.sales_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.fabric_store_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.cutting_capabilities, "get_capabilities", return_value={}),
+			patch.object(web_workspace, "_reports_section", return_value={"can_read": False}),
+			patch.object(
+				web_workspace.frappe, "has_permission",
+				side_effect=lambda name, ptype, doc=None: name == "SD YRP Product Season" and ptype in granted,
+			),
+		):
+			return web_workspace.get_capabilities()["sections"]
+
+	def test_product_season_card_follows_product_season_permissions(self):
+		self.assertEqual(self.sections({"read", "write", "create", "delete"}), {"product_seasons": {
+			"label": "Product Season", "can_read": True, "can_write": True, "can_create": True, "can_delete": True,
+		}})
+		self.assertEqual(self.sections({"read"}), {"product_seasons": {
+			"label": "Product Season", "can_read": True, "can_write": False, "can_create": False, "can_delete": False,
+		}})
+		self.assertEqual(self.sections({"create"}), {})

@@ -6,11 +6,9 @@ from frappe import _
 from frappe.model.workflow import apply_workflow, get_transitions, get_workflow, has_approval_access
 from frappe.utils import add_days, cint, getdate, nowdate
 from yrp import attribute_links
-from yrp.stock.dimensions import append_production_group_filters
 
 from essdee_yrp import process_cost
 from essdee_yrp.api.duplicate import build_duplicate_values
-from essdee_yrp.api.work_order import get_work_order_selection_context
 from essdee_yrp.purchase.lot_documents import DOCUMENT_SECTIONS
 from essdee_yrp.web_common import action, assert_expected_modified, parse_mapping, permission_flags
 
@@ -20,7 +18,7 @@ EDITOR_FIELDS = (
 	"from_date", "to_date", "is_rework", "tax_slab", "attribute",
 )
 VIEW_FIELDS = (*EDITOR_FIELDS, "is_expired", "depends_on_attribute", "approved_by")
-REQUIRED_FIELDS = ("lot", "process_name", "item", "uom", "supplier", "from_date", "tax_slab")
+REQUIRED_FIELDS = ("process_name", "item", "uom", "supplier", "from_date", "tax_slab")
 WRITE_FIELDS = tuple(field for field in EDITOR_FIELDS if field not in ("uom", "supplier_name"))
 TIER_FIELDS = ("min_order_qty", "price", "attribute_value")
 PERMISSIONS = ("read", "create", "write", "delete")
@@ -65,7 +63,7 @@ def _approval_matches(doc):
 		["docstatus", "=", 1], ["is_expired", "=", 0],
 		["workflow_state", "=", "Approved"], ["name", "!=", doc.name],
 	]
-	append_production_group_filters(filters, doc, DOCTYPE)
+	filters.append(process_cost.get_lot_filter(doc))
 	return frappe.get_list(DOCTYPE, filters=filters, fields=["name", "from_date"], order_by="from_date asc")
 
 
@@ -167,46 +165,35 @@ def get_process_cost_workspace(name):
 	}
 
 
-def _selection(lot, process_name=None, item=None):
-	if not lot:
-		return {"item": None, "uom": None, "item_options": [], "is_cloth_process": False}
-	lot_doc = frappe.get_doc("SD YRP Lot", lot)
-	lot_doc.check_permission("read")
-	options = []
-	is_cloth = bool(process_name and frappe.db.get_value("YRP Process", process_name, "is_cloth_process"))
+def _selection(lot, process_name=None, item=None, prefill_item=False):
+	"""With a Lot: its Item or fabric Items (any enabled Item on a Folding Lot); only `prefill_item` fills an empty Item.
+
+	Without a Lot any enabled Item is allowed.
+	"""
+	lot_doc = frappe.get_doc("SD YRP Lot", lot) if lot else None
+	if lot_doc:
+		lot_doc.check_permission("read")
 	if process_name:
 		frappe.has_permission("YRP Process", ptype="read", doc=process_name, throw=True)
-	if is_cloth:
-		return _cloth_selection(lot_doc, process_name, item)
-	item = lot_doc.item
-	return {"item": item, "uom": _item_uom(item), "item_options": options, "is_cloth_process": False}
+	item = item or (lot_doc.item if lot_doc and prefill_item else None)
+	item_options = process_cost.get_lot_item_options(lot)
+	selection = {"item": item, "uom": _item_uom(item), "is_folding_lot": bool(lot_doc and lot_doc.get("is_folding_lot")),
+		"item_options": item_options}
+	if item and frappe.db.get_value("Item", item, "disabled") != 0:
+		return {**selection, "item": None, "uom": None, "field_errors": {"item": _("Select an enabled Item.")}}
+	if item and item_options is not None and item not in item_options:
+		message = _("Select the Lot Item or one of the Lot's fabric Items.")
+		return {**selection, "item": None, "uom": None, "field_errors": {"item": message}}
+	return selection
 
 
 def _lookup_permission_error(fieldname, sources):
-	purpose = _("price by Attribute") if fieldname == "attribute" else _("select a cloth Item")
 	for doctype, name in sources:
 		if name and not frappe.has_permission(doctype, ptype="read", doc=name):
-			message = _("You cannot read {0} {1} needed to {2}.").format(doctype, name, purpose)
+			message = _("You cannot read {0} {1} needed to price by Attribute.").format(doctype, name)
 			return {"field_errors": {fieldname: message}}
-	message = _("You cannot read Item or YRP Item Production Detail needed to {0}.").format(purpose)
+	message = _("You cannot read Item or YRP Item Production Detail needed to price by Attribute.")
 	return {"field_errors": {fieldname: message}}
-
-
-def _cloth_selection(lot_doc, process_name, item):
-	try:
-		options = get_work_order_selection_context(lot_doc.name, process_name)["options"]
-		item = item if item in {row["item"] for row in options} else None
-		if len(options) == 1:
-			item = options[0]["item"]
-		if item:
-			frappe.has_permission("Item", ptype="read", doc=item, throw=True)
-	except frappe.PermissionError:
-		fabrics = lot_doc.get("lot_fabric_details") or []
-		sources = [("YRP Item Production Detail", row.production_detail) for row in fabrics]
-		sources.extend(("Item", row.cloth_item) for row in fabrics)
-		return {"item": None, "uom": None, "item_options": [], "is_cloth_process": True,
-			**_lookup_permission_error("item", sources)}
-	return {"item": item, "uom": _item_uom(item), "item_options": options, "is_cloth_process": True}
 
 
 def _item_uom(item):
@@ -223,11 +210,11 @@ def _attribute_permission_error(lot, process_name, item):
 
 
 @frappe.whitelist()
-def get_process_cost_grid(lot, process_name, item=None, attribute=None):
+def get_process_cost_grid(lot, process_name, item=None, attribute=None, prefill_item=0):
 	frappe.has_permission(DOCTYPE, ptype="read", throw=True)
-	selection = _selection(lot, process_name, item)
+	selection = _selection(lot, process_name, item, cint(prefill_item))
 	values = []
-	if attribute and selection["item"] and process_name:
+	if attribute and lot and selection["item"] and process_name:
 		try:
 			rows = process_cost.get_pc_attribute_values(selection["item"], attribute, lot, process_name, for_link=0)
 		except frappe.PermissionError:
@@ -240,7 +227,7 @@ def get_process_cost_grid(lot, process_name, item=None, attribute=None):
 @frappe.whitelist()
 def search_process_cost_attributes(lot, process_name, item=None, text=""):
 	selection = get_process_cost_grid(lot, process_name, item)
-	if selection.get("field_errors") or not selection["item"] or not process_name:
+	if selection.get("field_errors") or not lot or not selection["item"] or not process_name:
 		return {"options": [], "field_errors": selection.get("field_errors", {})}
 	try:
 		rows = process_cost.get_item_attributes("Item Attribute", text, "name", 0, 20,
@@ -264,7 +251,7 @@ def get_process_cost_editor(name=None, lot=None, duplicate_from=None):
 		if duplicate_from:
 			values = build_duplicate_values(DOCTYPE, duplicate_from)
 			doc.update({key: value for key, value in values.items() if value is not None})
-	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute)
+	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute, prefill_item=not name)
 	values = {key: doc.get(key) for key in VIEW_FIELDS}
 	values.update(item=context["item"], uom=context["uom"], from_date=doc.from_date or nowdate())
 	values["process_cost_values"] = _tiers(doc)
@@ -328,13 +315,9 @@ def _apply_values(doc, values):
 	for key in WRITE_FIELDS:
 		if key in values:
 			doc.set(key, values[key])
-	if not doc.lot or not doc.process_name:
-		_require_fields(doc)
-	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute)
+	context = get_process_cost_grid(doc.lot, doc.process_name, doc.item, doc.attribute, prefill_item=1)
 	for fieldname, message in context.get("field_errors", {}).items():
 		_field_error(fieldname, message)
-	if context["is_cloth_process"] and doc.item not in {row["item"] for row in context["item_options"]}:
-		_field_error("item", _("Select a cloth Item configured for this Lot and Process."))
 	doc.item, doc.uom = context["item"], context["uom"]
 	_require_fields(doc)
 	doc.supplier_name = frappe.db.get_value("Supplier", doc.supplier, "supplier_name")

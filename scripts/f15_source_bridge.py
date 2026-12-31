@@ -813,6 +813,59 @@ def emit_resolved_identities(frappe, schemas, doctype, names):
 			_write(payload)
 
 
+NUMERIC_COLUMN_TYPES = frozenset(
+	{"int", "bigint", "smallint", "tinyint", "mediumint", "decimal", "double", "float", "bit"}
+)
+
+
+def _populated_condition(fieldname, datatype):
+	column = _quote_identifier(fieldname)
+	if datatype in NUMERIC_COLUMN_TYPES:
+		return f"COALESCE({column},0)<>0"
+	return f"{column} IS NOT NULL AND CAST({column} AS CHAR)<>''"
+
+
+def _column_types(frappe, doctype):
+	return frappe.db.sql(
+		"SELECT column_name, data_type FROM information_schema.columns "
+		"WHERE table_schema=DATABASE() AND table_name=%s ORDER BY ordinal_position",
+		("tab" + doctype,),
+	)
+
+
+def retired_usage(frappe, scope):
+	"""Yield each retired field or DocType that still holds data; only identities and counts, never values."""
+
+	for doctype in scope["doctypes"]:
+		if frappe.db.table_exists(doctype) and (rows := frappe.db.count(doctype)):
+			yield {"source": doctype, "rows": rows}
+	for doctype, fieldnames in scope["fields"].items():
+		if not frappe.db.exists("DocType", doctype):
+			continue
+		for fieldname in fieldnames:
+			if rows := _populated_rows(frappe, doctype, fieldname):
+				yield {"source": f"{doctype}.{fieldname}", "rows": rows}
+
+
+def _populated_rows(frappe, doctype, fieldname):
+	meta = frappe.get_meta(doctype)
+	field = meta.get_field(fieldname)
+	if field and field.fieldtype in {"Table", "Table MultiSelect"}:
+		if not frappe.db.table_exists(field.options):
+			return 0
+		return frappe.db.count(field.options, {"parenttype": doctype, "parentfield": fieldname})
+	if meta.issingle:
+		value = frappe.db.sql(
+			"SELECT value FROM tabSingles WHERE doctype=%s AND field=%s", (doctype, fieldname)
+		)
+		return int(bool(value) and value[0][0] not in (None, "", "0"))
+	datatype = dict(_column_types(frappe, doctype)).get(fieldname)
+	if not datatype:
+		return 0
+	table, condition = _quote_identifier("tab" + doctype), _populated_condition(fieldname, datatype)
+	return frappe.db.sql(f"SELECT COUNT(*) FROM {table} WHERE {condition}")[0][0]
+
+
 def audit_physical_field_coverage(frappe, schemas):
 	"""Fail before reset/load if populated SQL fields are invisible to export.
 
@@ -822,7 +875,6 @@ def audit_physical_field_coverage(frappe, schemas):
 	Only field identities/counts leave this check, never their values.
 	"""
 
-	numeric_types = {"int", "bigint", "smallint", "tinyint", "mediumint", "decimal", "double", "float", "bit"}
 	undefined = []
 	for doctype, schema in sorted(schemas.items()):
 		known = set(_fieldnames(schema)) | set(SYSTEM_FIELDS)
@@ -838,23 +890,14 @@ def audit_physical_field_coverage(frappe, schemas):
 						}
 					)
 			continue
-		columns = frappe.db.sql(
-			"SELECT column_name, data_type FROM information_schema.columns "
-			"WHERE table_schema=DATABASE() AND table_name=%s ORDER BY ordinal_position",
-			("tab" + doctype,),
-		)
+		columns = _column_types(frappe, doctype)
 		unknown = [(name, datatype) for name, datatype in columns if name not in known]
 		if not unknown:
 			continue
-		conditions = []
-		for fieldname, datatype in unknown:
-			column = _quote_identifier(fieldname)
-			condition = (
-				f"COALESCE({column},0)<>0"
-				if datatype in numeric_types
-				else f"{column} IS NOT NULL AND CAST({column} AS CHAR)<>''"
-			)
-			conditions.append(f"SUM(CASE WHEN {condition} THEN 1 ELSE 0 END)")
+		conditions = [
+			f"SUM(CASE WHEN {_populated_condition(fieldname, datatype)} THEN 1 ELSE 0 END)"
+			for fieldname, datatype in unknown
+		]
 		counts = frappe.db.sql(f"SELECT {', '.join(conditions)} FROM {_quote_identifier('tab' + doctype)}")[0]
 		undefined.extend(
 			{"doctype": doctype, "field": name, "material_values": int(count or 0)}
@@ -2173,6 +2216,7 @@ def main():
 	subparsers.add_parser("orphan-children")
 	subparsers.add_parser("auth-rows")
 	subparsers.add_parser("retired-rows").add_argument("--metadata-only", action="store_true")
+	subparsers.add_parser("retired-usage").add_argument("--scope-json", required=True)
 	subparsers.add_parser("reference-data")
 	subparsers.add_parser("finishing-plan-status-history")
 	subparsers.add_parser("related-business-masters")
@@ -2316,6 +2360,9 @@ def main():
 		elif args.command == "retired-rows":
 			for record in retired_source_rows(frappe, metadata_only=args.metadata_only):
 				_write(record)
+		elif args.command == "retired-usage":
+			for row in retired_usage(frappe, json.loads(args.scope_json)):
+				_write(row)
 		elif args.command == "finishing-plan-status-history":
 			for row in finishing_plan_status_history(frappe):
 				_write(row)

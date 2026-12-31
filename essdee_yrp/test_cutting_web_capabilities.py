@@ -15,28 +15,64 @@ class TestCuttingWebCapabilities(TestCase):
 			("SD YRP Cutting LaySheet", "read"),
 		}
 
-		with patch(
-			"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
-			side_effect=lambda doctype, ptype: (doctype, ptype) in allowed,
+		with (
+			patch(
+				"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
+				side_effect=lambda doctype, ptype: (doctype, ptype) in allowed,
+			),
+			patch("essdee_yrp.cutting.web_capabilities.get_user_simple_suppliers", return_value=[]),
+			patch("essdee_yrp.cutting.web_capabilities.has_merchandising_manager_role", return_value=False),
+			patch("frappe.get_roles", return_value=["Stock User"]),
 		):
 			capabilities = get_capabilities()
 
 		self.assertEqual(
 			capabilities,
 			{
-				"cutting-plans": {"can_read": True, "can_create": False},
+				"cutting-plans": {"can_read": True, "can_create": False, "has_verification_tabs": False},
 				"cutting-orders": {"can_read": False, "can_create": True},
 				"bulk-lay-sheets": {"can_read": True, "can_create": True},
 				"lay-sheet-planner": {"can_read": False, "can_create": True},
 				"reports": {"can_read": True, "can_create": False},
+				"simple-lots": {"can_read": False, "can_create": False},
+				"work-orders": {"can_read": False, "can_create": False},
+				"simple-delivery-challans": {"can_read": False, "can_create": False},
+				"simple-goods-received-notes": {"can_read": False, "can_create": False},
+				"simple-reports": {"can_read": False, "can_create": False},
+				"compacting-dcs": {"can_read": False, "can_create": False},
+				"compacting-reports": {"can_read": False, "can_create": False},
 			},
 		)
+
+	def test_only_compacting_users_open_cutting_dc(self):
+		for roles, expected in (
+			(["Compacting User"], True),
+			(["Simple Cutting User"], False),
+			(["Cutting User"], False),
+		):
+			with (
+				patch("essdee_yrp.cutting.web_capabilities.frappe.has_permission", return_value=False),
+				patch("essdee_yrp.cutting.web_capabilities.get_user_simple_suppliers", return_value=[]),
+				patch("frappe.get_roles", return_value=roles),
+			):
+				self.assertEqual(get_capabilities()["compacting-dcs"]["can_read"], expected, roles)
+				self.assertFalse(get_capabilities()["compacting-reports"]["can_read"], roles)
+
+		for roles in (["Compacting User"], ["Simple Cutting User"]):
+			with (
+				patch(
+					"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
+					side_effect=lambda dt, ptype: (dt, ptype) in {("SD YRP Lot", "read"), ("YRP Work Order", "read")},
+				),
+				patch("essdee_yrp.cutting.web_capabilities.get_user_simple_suppliers", return_value=[]),
+				patch("frappe.get_roles", return_value=roles),
+			):
+				self.assertTrue(get_capabilities()["compacting-reports"]["can_read"], roles)
 
 	def test_readable_parent_does_not_grant_unreadable_child_workspaces(self):
 		with patch(
 			"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
-			side_effect=lambda doctype, ptype: (doctype, ptype)
-			== ("SD YRP Cutting Plan", "read"),
+			side_effect=lambda doctype, ptype: (doctype, ptype) == ("SD YRP Cutting Plan", "read"),
 		):
 			capabilities = get_capabilities()
 
@@ -60,7 +96,11 @@ class TestCuttingWebCapabilities(TestCase):
 		self.assertFalse(capabilities["reports"]["can_create"])
 
 	def test_stock_transfers_lists_only_readable_stock_operations(self):
-		allowed = {("YRP Stock Entry", "read"), ("YRP Stock Reconciliation", "read"), ("YRP Stock Entry", "create")}
+		allowed = {
+			("YRP Stock Entry", "read"),
+			("YRP Stock Reconciliation", "read"),
+			("YRP Stock Entry", "create"),
+		}
 		with patch(
 			"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
 			side_effect=lambda doctype, ptype, **_kwargs: (doctype, ptype) in allowed,
@@ -78,3 +118,12 @@ class TestCuttingWebCapabilities(TestCase):
 			side_effect=lambda doctype, ptype, **_kwargs: (doctype, ptype) == ("YRP Stock Update", "create"),
 		):
 			self.assertNotIn("stock-transfers", get_capabilities())
+
+	def test_cutting_plans_capability_carries_the_verification_flag(self):
+		for flag in (True, False):
+			with (
+				patch("essdee_yrp.cutting.web_capabilities.frappe.has_permission", return_value=True),
+				patch("essdee_yrp.cutting.web_capabilities.get_stock_transfers_section", return_value=None),
+				patch("essdee_yrp.cutting.web_capabilities.has_merchandising_manager_role", return_value=flag),
+			):
+				self.assertIs(get_capabilities()["cutting-plans"]["has_verification_tabs"], flag)

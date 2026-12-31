@@ -18,27 +18,30 @@
 					</tr>
 					<tr v-if="editable">
 						<td class="report-cell--text">Reworked</td>
-						<td v-for="item in items" :key="item.row_name"><input v-model="item.rework" type="number" min="0" :max="item.rework_qty" class="finishing-entry-input" :aria-label="`${title} ${item[sizeField]} reworked`" :disabled="busy" @input="emit('changed')" /></td>
+						<td v-for="item in items" :key="item.row_name"><input v-model="item.rework" type="number" min="0" :max="reworkMax(item)" class="finishing-entry-input" :aria-label="`${title} ${item[sizeField]} reworked`" :disabled="busy" @input="emit('changed')" /></td>
 						<td class="erp-number report-cell--num finishing-table__row-total report-cell--last-column">{{ formatQuantity(totals.rework) }}</td>
 					</tr>
 				</tbody>
 			</table>
 		</div>
+		<Message v-for="(message, index) in editable ? overPendingErrors : []" :key="index" severity="warn" :closable="false" size="small" class="erp-attention-note" role="alert">{{ message }}</Message>
 		<div v-if="editable" class="rework-entry__actions" role="group" :aria-label="`${title} actions`">
 			<Button label="Update Rejection Qty" severity="secondary" outlined size="small" :disabled="busy" @click="emit('update-rejection')" />
 			<Button label="Complete Rework" icon="pi pi-check" severity="danger" outlined size="small" :disabled="busy" @click="emit('complete')" />
-			<Button label="Update Reworked Piece" icon="pi pi-replay" size="small" :disabled="busy" @click="emit('update-reworked')" />
+			<Button label="Update Reworked Piece" icon="pi pi-replay" size="small" :disabled="busy || overPendingErrors.length > 0" @click="emit('update-reworked')" />
 		</div>
 	</section>
 </template>
 
 <script setup>
 import Button from "primevue/button"
+import Message from "primevue/message"
 
 import { computed } from "vue"
 
 import { reworkTotals } from "../finishingEntryTotals.js"
 import { formatQuantity } from "../finishingViews.js"
+import { reworkMax, reworkOverPendingError } from "../reports/reworkRules.js"
 import { vEntryTable } from "../../../components/common/childGrid/entryTable.js"
 
 const props = defineProps({
@@ -52,6 +55,7 @@ const props = defineProps({
 })
 const emit = defineEmits(["changed", "update-rejection", "update-reworked", "complete"])
 const totals = computed(() => reworkTotals(props.items))
+const overPendingErrors = computed(() => props.items.map((item) => reworkOverPendingError(item, props.sizeField)).filter(Boolean))
 </script>
 
 <style scoped>

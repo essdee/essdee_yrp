@@ -43,6 +43,7 @@ frappe.ui.form.on("SD YRP Lot", {
 		})
 		frm.set_df_property("production_order", "read_only", Boolean(frm.doc.production_detail) && !frm.is_new())
 		frm.refresh_field("production_order")
+		frm.set_df_property("is_folding_lot", "read_only", !frappe.boot.essdee_yrp_can_edit_folding_lot)
 
 		if (!frm.is_new()) {
 			frm.add_custom_button(__('Purchase Summary'), function () {
@@ -52,6 +53,7 @@ frappe.ui.form.on("SD YRP Lot", {
 			}, __("View"));
 			if (frm.has_perm("write")) {
 				add_purchase_order_link_actions(frm);
+				add_unlink_ppo_action(frm);
 			}
 		}
 		frm.set_df_property('bom_summary', 'cannot_add_rows', true)
@@ -59,7 +61,6 @@ frappe.ui.form.on("SD YRP Lot", {
 		if (
 			!frm.is_new()
 			&& frm.has_perm("write")
-			&& !frm.doc.__onload?.time_and_action
 		) {
 			frm.add_custom_button("Calculate Order Items", () => {
 				let d = new frappe.ui.Dialog({
@@ -165,7 +166,7 @@ frappe.ui.form.on("SD YRP Lot", {
 		setup_time_and_action(frm)
 		frm.order_detail = new frappe.production.ui.CutPlanItems(frm.fields_dict['lot_item_order_detail_html'].wrapper)
 		if (frm.doc.__onload && frm.doc.__onload.order_item_details) {
-			frm.order_detail.load_data(frm.doc.__onload.order_item_details, frm.doc.__onload.time_and_action ? 1 : 0);
+			frm.order_detail.load_data(frm.doc.__onload.order_item_details, 0);
 		}
 		else {
 			frm.order_detail.load_data([], 0)
@@ -309,6 +310,26 @@ frappe.ui.form.on("SD YRP Lot", {
 	}
 });
 
+function add_unlink_ppo_action(frm) {
+	const allowed = frm.doc.assigned_person === frappe.session.user
+		|| frappe.user.has_role(["Merch Manager", "System Manager"]);
+	if (!frm.doc.production_order || !allowed) return;
+	frm.add_custom_button(__("Unlink PPO"), () => {
+		frappe.confirm(
+			__("Unlink Production Order {0} from {1}? Item, Item Production Detail and the PPO quantities will be cleared.", [frm.doc.production_order, frm.doc.name]),
+			() => frappe.call({
+				method: "essdee_yrp.merch.lot_ppo.unlink_lot_production_order",
+				args: { lot: frm.doc.name, expected_modified: frm.doc.modified },
+				freeze: true,
+				freeze_message: __("Unlinking Production Order..."),
+				callback() {
+					frm.reload_doc();
+				},
+			}),
+		);
+	}, __("Actions"));
+}
+
 function add_purchase_order_link_actions(frm) {
 	frm.add_custom_button(__("Link to PO"), () => {
 		new frappe.ui.form.MultiSelectDialog({
@@ -429,13 +450,27 @@ async function setup_time_and_action(frm) {
 			frappe.route_options = { time_and_action }
 			frappe.set_route("t_and_a_update")
 		}, __("Time and Action"))
+		const { message: source } = await frappe.db.get_value("SD YRP Time and Action", time_and_action, "status")
+		if (source?.status === "In Progress" && frappe.model.can_write("SD YRP Time and Action")) {
+			frm.add_custom_button(__("Split T&A"), () => frappe.production.time_and_action.open_split_dialog({
+				time_and_action,
+				on_done: () => frm.reload_doc(),
+			}), __("Time and Action"))
+		}
 		const admin_role = await frappe.db.get_single_value("SD YRP T and A Settings", "t_and_a_admin_role")
 		if (admin_role && frappe.user.has_role(admin_role)) {
 			frm.add_custom_button(__("Revert T & A"), () => revert_time_and_action(frm, time_and_action), __("Time and Action"))
 		}
 		return
 	}
-	if (frm.is_new() || !frm.doc.assigned_person) {
+	const wrapper = $(frm.fields_dict.time_and_action_html.wrapper).empty()
+	if (frm.is_new()) {
+		return
+	}
+	if (!frm.doc.assigned_person) {
+		if (frappe.model.can_create("SD YRP Time and Action")) {
+			wrapper.html(`<p class="text-muted">${__("Please set the Assigned Person to create T&A.")}</p>`)
+		}
 		return
 	}
 	frm.add_custom_button(__("Create T&A"), () => open_time_and_action_dialog(frm), __("Time and Action"))
@@ -454,79 +489,14 @@ function revert_time_and_action(frm, time_and_action) {
 }
 
 function open_time_and_action_dialog(frm) {
-	const info = [
-		[__("Lot"), frm.doc.name],
-		[__("Item"), frm.doc.item || ""],
-		[__("Qty"), frm.doc.total_order_quantity || 0],
-	].map(([label, value]) => `<b>${label}</b> ${frappe.utils.escape_html(String(value))}`).join(" · ")
-	const dialog = new frappe.ui.Dialog({
-		title: __("Create Time and Action"),
-		fields: [
-			{ fieldtype: "HTML", fieldname: "lot_info", options: `<p>${info}</p>` },
-			{
-				label: __("Action Master"),
-				fieldname: "master",
-				fieldtype: "Link",
-				options: "SD YRP Action Master",
-				reqd: 1,
-				get_query: () => ({ filters: { disable: 0, docstatus: ["!=", 2] } }),
-			},
-			{ label: __("Start Date"), fieldname: "start_date", fieldtype: "Date", reqd: 1 },
-		],
-		primary_action_label: __("Create"),
-		primary_action: (values) => {
-			dialog.disable_primary_action()
-			frappe.call({
-				method: "essdee_yrp.time_and_action.create.create_time_and_action",
-				args: {
-					against: "SD YRP Lot",
-					against_id: frm.doc.name,
-					master: values.master,
-					start_date: values.start_date,
-					work_stations: get_chosen_work_stations(dialog, values.master),
-				},
-				freeze: true,
-				freeze_message: __("Creating Time and Action..."),
-				callback: () => {
-					dialog.hide()
-					frm.reload_doc()
-				},
-				always: () => dialog.enable_primary_action(),
-			})
-		},
-		secondary_action_label: __("Preview"),
-		secondary_action: () => preview_time_and_action(dialog),
+	frappe.production.time_and_action.open_create_dialog({
+		against: "SD YRP Lot",
+		against_id: frm.doc.name,
+		label: __("Lot"),
+		item: frm.doc.item,
+		qty: frm.doc.total_order_quantity,
+		on_created: () => frm.reload_doc(),
 	})
-	dialog.show()
-}
-
-function preview_time_and_action(dialog) {
-	const values = dialog.get_values()
-	if (!values) return
-	frappe.call({
-		method: "essdee_yrp.time_and_action.create.get_schedule_preview",
-		args: { master: values.master, start_date: values.start_date },
-		callback: (response) => {
-			const chosen = get_chosen_work_stations(dialog, values.master)
-			response.message.forEach((row) => (row.work_station = chosen[row.action] || row.work_station))
-			const preview = new frappe.ui.Dialog({
-				title: __("Time and Action Preview"),
-				size: "extra-large",
-				fields: [{ fieldname: "preview_html", fieldtype: "HTML" }],
-				primary_action_label: __("Close"),
-				primary_action: () => preview.hide(),
-			})
-			const view = new frappe.production.ui.TimeActionPreview(preview.fields_dict.preview_html.wrapper)
-			view.load_data({ [values.master]: response.message }, values.start_date)
-			dialog.work_station_preview = { master: values.master, view }
-			preview.show()
-		},
-	})
-}
-
-function get_chosen_work_stations(dialog, master) {
-	const preview = dialog.work_station_preview
-	return preview?.master === master ? preview.view.get_work_stations() : {}
 }
 
 function mount_cloth_program(frm) {
@@ -794,16 +764,33 @@ function cloth_program_inputs(dialog) {
 	if (extra_percentage < 0) {
 		frappe.throw(__("Cloth Excess Percentage cannot be negative."));
 	}
-	const additions = [];
-	dialog.fields_dict.cloth_program_result.$wrapper.find("[data-cloth-program-addition]").each((_index, input) => {
-		additions.push({
-			cloth_item: input.dataset.clothItem,
-			fabric_type: input.dataset.fabricType,
-			colour: input.dataset.colour,
-			additional_weight: Math.trunc(Number(input.value) || 0),
-		});
+	const $wrapper = dialog.fields_dict.cloth_program_result.$wrapper;
+	const totals = [], cells = [];
+	$wrapper.find("[data-cloth-program-addition]").each((_index, input) => {
+		const row = { cloth_item: input.dataset.clothItem, fabric_type: input.dataset.fabricType, colour: input.dataset.colour };
+		if (input.dataset.edited !== "1") {
+			totals.push({ ...row, additional_weight: Math.trunc(Number(input.value) || 0) });
+			return;
+		}
+		const colour_cells = cloth_program_colour_cells($wrapper, input).toArray()
+			.map((cell) => ({ ...row, dia: cell.dataset.dia, additional_weight: Math.trunc(Number(cell.value) || 0) }));
+		cells.push(...colour_cells);
+		totals.push({ ...row, additional_weight: colour_cells.reduce((sum, cell) => sum + cell.additional_weight, 0) });
 	});
-	return { excess_percentage: extra_percentage, additions: JSON.stringify(additions) };
+	return { excess_percentage: extra_percentage, additions: JSON.stringify({ totals, cells }) };
+}
+
+// The per-Dia Add Weight inputs of the colour that ``input`` (colour or cell input) belongs to.
+function cloth_program_colour_cells($wrapper, input) {
+	const { clothItem, fabricType, colour } = input.dataset;
+	return $wrapper.find("[data-cloth-program-cell]").filter((_index, cell) =>
+		cell.dataset.clothItem === clothItem && cell.dataset.fabricType === fabricType && cell.dataset.colour === colour);
+}
+
+function cloth_program_colour_input($wrapper, cell) {
+	const { clothItem, fabricType, colour } = cell.dataset;
+	return $wrapper.find("[data-cloth-program-addition]").filter((_index, input) =>
+		input.dataset.clothItem === clothItem && input.dataset.fabricType === fabricType && input.dataset.colour === colour);
 }
 
 function calculate_cloth_program(frm, dialog, inputs) {
@@ -865,10 +852,23 @@ function live_cloth_program_preview(frm, dialog) {
 		clearTimeout(timer);
 		timer = setTimeout(refresh, 350);
 	};
-	$wrapper.on("input", "[data-cloth-program-addition]", function () {
-		const total = $(this).closest("tr").find("[data-cloth-program-addition]").toArray()
+	const update_row_total = ($row) => {
+		const total = $row.find("[data-cloth-program-addition]").toArray()
 			.reduce((sum, input) => sum + Math.trunc(Number(input.value) || 0), 0);
-		$(this).closest("tr").find("[data-cloth-program-addition-total]").text(signed_cloth_kg(total));
+		$row.find("[data-cloth-program-addition-total]").text(signed_cloth_kg(total));
+	};
+	// Typing a colour's Add Weight re-spreads it over every Dia; typing a Dia cell fixes that colour per cell.
+	$wrapper.on("input", "[data-cloth-program-addition]", function () {
+		this.dataset.edited = "0";
+		update_row_total($(this).closest("tr"));
+		schedule();
+	});
+	$wrapper.on("input", "[data-cloth-program-cell]", function () {
+		const $colour = cloth_program_colour_input($wrapper, this);
+		const total = cloth_program_colour_cells($wrapper, this).toArray()
+			.reduce((sum, cell) => sum + Math.trunc(Number(cell.value) || 0), 0);
+		$colour.val(total || "").attr("data-edited", "1");
+		update_row_total($colour.closest("tr"));
 		schedule();
 	});
 	dialog.fields_dict.extra_percentage.$input.on("input", schedule);
@@ -887,7 +887,7 @@ function cloth_program_error(r) {
 function update_cloth_program_preview($wrapper, preview) {
 	const $next = $("<div>");
 	render_cloth_program_preview($next, preview);
-	const live = (root) => root.find("[data-cloth-program-live] td, [data-cloth-program-live] th, [data-cloth-program-text]").filter((_i, cell) => !$(cell).find("input").length);
+	const live = (root) => root.find("[data-cloth-program-live] td, [data-cloth-program-live] th, [data-cloth-program-text], [data-cloth-program-kg]").filter((_i, cell) => !$(cell).find("input").length);
 	const current_cells = live($wrapper), next_cells = live($next);
 	if (current_cells.length !== next_cells.length) {
 		const focused = document.activeElement?.getAttribute("aria-label");
@@ -897,6 +897,12 @@ function update_cloth_program_preview($wrapper, preview) {
 	}
 	current_cells.each((index, cell) => {
 		if (cell.innerHTML !== next_cells[index].innerHTML) cell.innerHTML = next_cells[index].innerHTML;
+	});
+	// Averaged colours show the server's per-Dia spread; edited colours keep what was typed.
+	const next_inputs = $next.find("[data-cloth-program-cell]");
+	$wrapper.find("[data-cloth-program-cell]").each((index, cell) => {
+		const edited = cloth_program_colour_input($wrapper, cell).attr("data-edited") === "1";
+		if (!edited && cell !== document.activeElement) cell.value = next_inputs[index].value;
 	});
 }
 
@@ -937,7 +943,15 @@ function render_cloth_program_preview($wrapper, preview) {
 				<tr>
 					<td>${escape(route.fabric_type)}</td>
 					<td>${escape(route.dia)}</td>
-					${table.colours.map((colour) => `<td class="text-right">${route.weights[colour] ? kg(route.weights[colour]) : "—"}</td>`).join("")}
+					${table.colours.map((colour) => `<td class="text-right">
+						<span data-cloth-program-kg>${route.weights[colour] ? kg(route.weights[colour]) : "—"}</span>
+						${colour in (route.additions || {}) ? `
+							<input type="number" step="1" class="form-control input-xs text-right" style="width: 72px; margin-left: auto; margin-top: 4px;"
+								value="${route.additions[colour] || ""}" placeholder="0" data-cloth-program-cell
+								data-cloth-item="${escape(table.cloth_item)}" data-fabric-type="${escape(group.fabric_type)}"
+								data-colour="${escape(colour === "No Colour" ? "" : colour)}" data-dia="${escape(route.dia)}"
+								aria-label="${escape(__("Add Weight for {0} / {1} / {2}", [group.fabric_type, route.dia, colour]))}">` : ""}
+					</td>`).join("")}
 					<td class="text-right"><strong>${kg(route.total)}</strong></td>
 				</tr>`).join("")}
 			<tr class="active">
@@ -954,6 +968,7 @@ function render_cloth_program_preview($wrapper, preview) {
 							value="${group.additions[colour] || ""}" placeholder="0" data-cloth-program-addition
 							data-cloth-item="${escape(table.cloth_item)}" data-fabric-type="${escape(group.fabric_type)}"
 							data-colour="${escape(colour === "No Colour" ? "" : colour)}"
+							data-edited="${(group.edited_colours || []).includes(colour) ? 1 : 0}"
 							aria-label="${escape(__("Add Weight for {0} / {1}", [group.fabric_type, colour]))}">
 					</th>`).join("")}
 				<th class="text-right" data-cloth-program-addition-total>${signed_kg(group.additional_total)}</th>
@@ -985,6 +1000,7 @@ function render_cloth_program_preview($wrapper, preview) {
 			<div class="alert alert-danger" data-cloth-program-error style="display: none;"></div>
 			<div class="text-muted small" style="margin-bottom: 10px;">
 				${__("Nothing is saved until you click Save or Print. Totals update as you type Add Weight or the percentage.")}
+				${__("A colour's Add Weight is spread over its Dias; edit a Dia cell to set its kg, and the colour's Add Weight becomes the sum of its cells.")}
 				<span data-cloth-program-text>${__("Cloth Kg per 1 Kg Yarn")}: <strong>${escape(preview.cloth_per_kg_yarn)}</strong>
 				· ${__("Extra")}: <strong>${escape(preview.extra_percentage)}%</strong></span>
 				<strong class="text-primary" data-cloth-program-status></strong>
@@ -1015,9 +1031,6 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 		const profile = c.profile || {};
 		const required_colours = (c.required_colours || []).filter(Boolean);
 		const stored_dyed_colours = new Set(c.dyed_yarn_colours || []);
-		const stored_same_finished_colours = new Set(
-			c.same_finished_colours || []
-		);
 		fields.push({ fieldtype: "Section Break", label: __(frappe.utils.escape_html(`${c.label} — ${c.cloth_item}`)) });
 		fields.push({ fieldtype: "Data", fieldname: `cloth_item_${i}`, hidden: 1, default: c.cloth_item });
 		fields.push({ fieldtype: "Data", fieldname: `production_detail_${i}`, hidden: 1, default: c.production_detail || "" });
@@ -1040,10 +1053,6 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 			colour_selections[i] = required_colours.map((colour) => ({
 				colour,
 				use_dyed_yarn: stored_dyed_colours.has(colour) ? 1 : 0,
-				same_finished_colour: (
-					!stored_dyed_colours.has(colour)
-					&& stored_same_finished_colours.has(colour)
-				) ? 1 : 0,
 			}));
 			fields.push({
 				fieldname: `colour_selection_${i}`,
@@ -1095,11 +1104,6 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 					.map((row) => frappe.yrp.attribute_value(row.colour))
 					.filter(Boolean);
 				const dyed_colour_set = new Set(dyed_yarn_colours);
-				const same_finished_colours = colour_rows
-					.filter((row) => Number(row.same_finished_colour || 0))
-					.map((row) => frappe.yrp.attribute_value(row.colour))
-					.filter(Boolean);
-				const same_finished_set = new Set(same_finished_colours);
 				const non_dyed_colour = frappe.yrp.attribute_value(defaults.knitting_output_colour) || "";
 				const fabric_routes = [];
 				required_colours.forEach((colour) => {
@@ -1115,13 +1119,7 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 								finished_dia: frappe.yrp.attribute_value(route.dia),
 								knitting_output_dia:
 									frappe.yrp.attribute_value(stored_route.knitting_output_dia) || frappe.yrp.attribute_value(route.dia) || null,
-								knitting_output_colour:
-									(
-										dyed_colour_set.has(colour)
-										|| same_finished_set.has(colour)
-									)
-										? colour
-										: non_dyed_colour,
+								knitting_output_colour: dyed_colour_set.has(colour) ? colour : non_dyed_colour,
 								use_dyed_yarn: dyed_colour_set.has(colour) ? 1 : 0,
 							});
 						});
@@ -1131,7 +1129,6 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 					cloth_item: values[`cloth_item_${i}`],
 					production_detail: values[`production_detail_${i}`] || null,
 					dyed_yarn_colours: dyed_yarn_colours,
-					same_finished_colours: same_finished_colours,
 					fabric_routes: fabric_routes,
 					non_dyed_colour: non_dyed_colour,
 					yarns: recipe,
@@ -1155,9 +1152,9 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 					|| Math.abs(s.yarns.reduce((sum, row) => sum + Number(row.ratio), 0) - 100) > 0.001;
 				if (invalid_recipe) add_issue(__("Configure unique Yarn Items with positive ratios totaling 100% on the Cloth Item."));
 				const needs_default = s.required_colours.some((colour) =>
-					!s.dyed_yarn_colours.includes(colour) && !s.same_finished_colours.includes(colour));
+					!s.dyed_yarn_colours.includes(colour));
 				if (needs_default && !s.non_dyed_colour) {
-					add_issue(__("Set Default Knitting Yarn Colour in SD YRP IPD Settings for colours without Is Dyed Yarn or Same Finished Colour selected."));
+					add_issue(__("Set Default Knitting Yarn Colour in SD YRP IPD Settings for colours without Is Dyed Yarn selected."));
 				}
 				if (!s.knitting_process) add_issue(__("Select a Knitting Process."));
 				if (!(s.cloth_per_kg_yarn > 0)) add_issue(__("Cloth Kgs / 1 Kg Yarn must be greater than zero."));
@@ -1207,7 +1204,7 @@ function build_cloth_programs_dialog(frm, cloths, defaults = {}, excess_percenta
 function cloth_program_colour_table(cloth_index, rows) {
 	const header_style = [
 		"display:grid",
-		"grid-template-columns:minmax(170px,5fr) minmax(120px,3fr) minmax(180px,4fr)",
+		"grid-template-columns:minmax(170px,5fr) minmax(120px,3fr)",
 		"gap:12px",
 		"align-items:center",
 		"padding:8px 12px",
@@ -1218,7 +1215,7 @@ function cloth_program_colour_table(cloth_index, rows) {
 	].join(";");
 	const row_style = [
 		"display:grid",
-		"grid-template-columns:minmax(170px,5fr) minmax(120px,3fr) minmax(180px,4fr)",
+		"grid-template-columns:minmax(170px,5fr) minmax(120px,3fr)",
 		"gap:12px",
 		"align-items:center",
 		"min-height:48px",
@@ -1232,7 +1229,6 @@ function cloth_program_colour_table(cloth_index, rows) {
 			<div style="${header_style}">
 				<span>${__("Finished Colour")}</span>
 				<span>${__("Is Dyed Yarn")}</span>
-				<span>${__("Same Finished Colour")}</span>
 			</div>
 			${rows.map((row, row_index) => `
 				<div style="${row_style}">
@@ -1241,12 +1237,6 @@ function cloth_program_colour_table(cloth_index, rows) {
 						<input type="checkbox"
 							data-cloth-program-dyed="${cloth_index}:${row_index}"
 							${row.use_dyed_yarn ? "checked" : ""}>
-					</label>
-					<label style="display:flex;align-items:center;gap:7px;margin:0;cursor:pointer">
-						<input type="checkbox"
-							data-cloth-program-same="${cloth_index}:${row_index}"
-							${row.same_finished_colour ? "checked" : ""}
-							${row.use_dyed_yarn ? "disabled" : ""}>
 					</label>
 				</div>
 			`).join("")}
@@ -1258,25 +1248,7 @@ function mount_cloth_program_colour_controls(dialog, selections) {
 		const [cloth_index, row_index] = $(this)
 			.attr("data-cloth-program-dyed")
 			.split(":");
-		const row = selections[cloth_index][Number(row_index)];
-		const checked = $(this).is(":checked");
-		row.use_dyed_yarn = checked ? 1 : 0;
-		if (checked) {
-			row.same_finished_colour = 0;
-		}
-		const $same = dialog.$wrapper.find(
-			`[data-cloth-program-same="${cloth_index}:${row_index}"]`
-		);
-		$same.prop("checked", Boolean(row.same_finished_colour));
-		$same.prop("disabled", checked);
-	});
-
-	dialog.$wrapper.on("change", "[data-cloth-program-same]", function () {
-		const [cloth_index, row_index] = $(this)
-			.attr("data-cloth-program-same")
-			.split(":");
-		const row = selections[cloth_index][Number(row_index)];
-		row.same_finished_colour = $(this).is(":checked") ? 1 : 0;
+		selections[cloth_index][Number(row_index)].use_dyed_yarn = $(this).is(":checked") ? 1 : 0;
 	});
 }
 

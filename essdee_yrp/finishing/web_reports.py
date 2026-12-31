@@ -71,15 +71,28 @@ def get_rework_completion(lot, process):
 
 
 @frappe.whitelist()
-def get_rework_details(lot=None, item=None, colour=None, received_type=None, show_reworked=0):
+def get_rework_details(
+	lot=None,
+	item=None,
+	colour=None,
+	received_type=None,
+	show_reworked=0,
+	from_date=None,
+	to_date=None,
+	goods_received_note=None,
+):
 	with attribute_read_scope():
-		return rework_items.get_rework_items(
+		data = rework_items.get_rework_items(
 			lot=lot or None,
 			item=item or None,
 			colour=colour or None,
+			grn_number=goods_received_note or None,
 			received_type=received_type or None,
 			show_reworked=cint(show_reworked),
+			from_date=from_date or None,
+			to_date=to_date or None,
 		)
+	return data[0] if goods_received_note else data
 
 
 @frappe.whitelist()
@@ -137,9 +150,20 @@ def download_rejection_details(start_date, end_date, lot=None, item=None, colour
 
 
 @frappe.whitelist()
-def download_rework_details(lot=None, item=None, colour=None, received_type=None, show_reworked=0):
+def download_rework_details(
+	lot=None,
+	item=None,
+	colour=None,
+	received_type=None,
+	show_reworked=0,
+	from_date=None,
+	to_date=None,
+	goods_received_note=None,
+):
 	"""Rebuild the Rework Details list from its filters and send it as Excel (Frappe 15 columns)."""
-	data = get_rework_details(lot, item, colour, received_type, show_reworked)
+	data = get_rework_details(
+		lot, item, colour, received_type, show_reworked, from_date, to_date, goods_received_note
+	)
 	types = data.get("types") or []
 	rows = [
 		[

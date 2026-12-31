@@ -1357,3 +1357,273 @@ class TestBillTrackingInvoiceDefaults(TestCase):
 					self.assertRaises(frappe.PermissionError),
 				):
 					get_bill_tracking_invoice_defaults(self.bill.name)
+
+
+class TestPurchaseInvoiceGRNUOM(FrappeTestCase):
+	def setUp(self):
+		super().setUp()
+		setting = patch(
+			"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.is_stock_adjustment_enabled",
+			return_value=True,
+		)
+		setting.start()
+		self.addCleanup(setting.stop)
+		commit = patch.object(frappe.db, "commit")
+		commit.start()
+		self.addCleanup(commit.stop)
+
+	def _setup_grn_with_changed_item_master_uom(self, grn_uom="Nos", new_item_uom="Pieces"):
+		from yrp.stock.test_uom import _ensure_uom, _simple_item_variant
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		_ensure_uom(grn_uom)
+		_ensure_uom(new_item_uom)
+		item = _simple_item_variant(grn_uom)
+		warehouse = _warehouse(f"_Test PI GRN UOM WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=4, warehouse=warehouse, item_variant=item.name, rate=25)
+		grn = _purchase_order_grn(po, qty=4)
+		grn.submit()
+		grn.reload()
+		self.assertEqual(grn.items[0].uom, grn_uom)
+
+		frappe.db.set_value("Item", item.name, "stock_uom", new_item_uom, update_modified=False)
+		frappe.clear_document_cache("Item", item.name)
+		return po, grn
+
+	def test_purchase_invoice_from_grn_keeps_grn_row_uom_and_submits_with_valuation_adjustment(self):
+		from frappe.utils import flt, nowdate
+
+		from essdee_yrp.purchase_invoice import fetch_grn_details
+
+		po, grn = self._setup_grn_with_changed_item_master_uom(grn_uom="Nos", new_item_uom="Pieces")
+
+		data = fetch_grn_details([grn.name], "Purchase Order", supplier=po.supplier)
+		invoice = frappe.get_doc(
+			{
+				"doctype": "YRP Purchase Invoice",
+				"supplier": po.supplier,
+				"billing_supplier": po.supplier,
+				"against": "Purchase Order",
+				"bill_no": f"BILL-UOM-{frappe.generate_hash(length=6)}",
+				"bill_date": nowdate(),
+				"allow_to_change_rate": data["allow_to_change_rate"],
+				"grn": [{"grn": grn.name}],
+				"items": data["items"],
+				"total_quantity": data["total_quantity"],
+				**data.get("additional_field_values", {}),
+			}
+		)
+		invoice.insert(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")
+		self.assertEqual(invoice.essdee_items[0].uom, "Nos")
+
+		invoice.essdee_items[0].rate = flt(invoice.essdee_items[0].source_rate) + 5
+		invoice.save(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")
+		self.assertEqual(invoice.essdee_items[0].uom, "Nos")
+
+		with patch(
+			"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.enqueue_adjustment"
+		):
+			invoice.submit()
+
+		self.assertEqual(invoice.docstatus, 1)
+		adjustment = frappe.db.get_value(
+			"YRP Stock Valuation Adjustment",
+			{
+				"source_doctype": invoice.doctype,
+				"source_name": invoice.name,
+				"adjustment_type": "Purchase Invoice Rate Difference",
+			},
+			["name", "total_source_difference"],
+			as_dict=True,
+		)
+		self.assertIsNotNone(adjustment)
+		self.assertAlmostEqual(flt(adjustment.total_source_difference), 20)
+
+	def test_purchase_invoice_without_essdee_projection_keeps_grn_row_uom(self):
+		from frappe.utils import nowdate
+		from yrp.yrp.doctype.yrp_purchase_invoice.yrp_purchase_invoice import (
+			fetch_grn_details as base_fetch_grn_details,
+		)
+
+		po, grn = self._setup_grn_with_changed_item_master_uom(grn_uom="Nos", new_item_uom="Pieces")
+
+		data = base_fetch_grn_details([grn.name], "Purchase Order", po.supplier)
+		invoice = frappe.get_doc(
+			{
+				"doctype": "YRP Purchase Invoice",
+				"supplier": po.supplier,
+				"billing_supplier": po.supplier,
+				"against": "Purchase Order",
+				"bill_no": f"BILL-BASE-UOM-{frappe.generate_hash(length=6)}",
+				"bill_date": nowdate(),
+				"grn": [{"grn": grn.name}],
+				"items": data["items"],
+				"total_quantity": data["total_quantity"],
+			}
+		)
+		invoice.insert(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")
+
+
+class TestErpPurchaseInvoiceTax(TestCase):
+	def test_erp_payload_tax_preserves_zero_slab_and_empty_distinction(self):
+		invoice = frappe.new_doc("YRP Purchase Invoice")
+		invoice.name = "YRP-MPI-TAX-TEST"
+		invoice.naming_series = "YRP-MPI-.YYYY.-"
+		invoice.against = "Purchase Order"
+		rows = [
+			("DC MARKER-Free Size-White", "0"),
+			("EXEMPT-ITEM", "Exempt"),
+			("EMPTY-NONE", None),
+			("EMPTY-STR", ""),
+			("EMPTY-WS", "   "),
+			("FIVE-ITEM", "5"),
+			("EIGHTEEN-ITEM", "18"),
+			("FRAC-ITEM", "2.5"),
+		]
+		for item_code, tax in rows:
+			invoice.append(
+				"essdee_items",
+				{
+					"item": item_code,
+					"lot": "LOT-1",
+					"qty": 1,
+					"uom": "Nos",
+					"source_rate": 10,
+					"rate": 10,
+					"tax": tax,
+					"group_key": f"grp-{item_code}",
+				},
+			)
+
+		rates = {"0": 0, "Exempt": 0, "5": 5, "18": 18, "2.5": 2.5}
+		with (
+			patch("essdee_yrp.erp_purchase_invoice.get_purchase_invoice_series", return_value=None),
+			patch(
+				"essdee_yrp.erp_purchase_invoice._get_tax_rate",
+				side_effect=lambda slab: rates.get(slab, 0),
+			),
+		):
+			payload = build_erp_invoice_payload(invoice)
+
+		taxes = [(row["item"], row["tax"], type(row["tax"])) for row in payload["items"]]
+		self.assertEqual(
+			taxes,
+			[
+				("DC MARKER-Free Size-White", "0", str),
+				("EXEMPT-ITEM", "0", str),
+				("EMPTY-NONE", 0, int),
+				("EMPTY-STR", 0, int),
+				("EMPTY-WS", 0, int),
+				("FIVE-ITEM", 5, int),
+				("EIGHTEEN-ITEM", 18, int),
+				("FRAC-ITEM", 2.5, float),
+			],
+		)
+
+	def test_essdee_create_tax_branch_with_zero_empty_and_mixed_slabs(self):
+		from types import SimpleNamespace
+
+		from essdee.essdee.utils.mrp import purchase_invoice as essdee_pi
+
+		settings = SimpleNamespace(
+			purchase_tax_defaults=[
+				SimpleNamespace(tax="0", tax_template="Exempted - EKMPL"),
+				SimpleNamespace(tax="5", tax_template="GST 5% - EKMPL"),
+				SimpleNamespace(tax="18", tax_template="GST 18% - EKMPL"),
+			]
+		)
+		fake_item = SimpleNamespace(
+			name="ITEM",
+			item_defaults=[SimpleNamespace(company="Test Company", expense_account="Expenses - TC")],
+		)
+
+		def run_create(item_specs, supplier_gstin):
+			invoice = frappe.new_doc("YRP Purchase Invoice")
+			invoice.name = "YRP-MPI-CREATE-TAX"
+			invoice.supplier = "SUP-1"
+			invoice.billing_supplier = "SUP-1"
+			invoice.posting_date = "2026-10-20"
+			invoice.bill_date = "2026-10-20"
+			invoice.bill_no = "BILL-1"
+			invoice.do_not_submit_invoice = 1
+			for idx, (item_code, tax) in enumerate(item_specs, start=1):
+				invoice.append(
+					"essdee_items",
+					{
+						"item": item_code,
+						"lot": "LOT-1",
+						"qty": 2,
+						"uom": "Nos",
+						"source_rate": 50,
+						"rate": 50,
+						"tax": tax,
+						"group_key": f"g-{idx}",
+					},
+				)
+
+			with patch("essdee_yrp.erp_purchase_invoice.get_purchase_invoice_series", return_value=None):
+				payload = build_erp_invoice_payload(invoice)
+
+			captured = {}
+			erp_pi = MagicMock(
+				name="PINV-TEST",
+				docstatus=0,
+				rounded_total=100,
+				due_date="2026-10-20",
+				flags=SimpleNamespace(),
+			)
+			erp_pi.set.side_effect = captured.__setitem__
+			erp_pi.update.side_effect = captured.update
+			party_details = {
+				"supplier_name": "SUP-1",
+				"supplier_gstin": supplier_gstin,
+				"taxes": [],
+			}
+			with (
+				patch.object(essdee_pi.frappe, "new_doc", return_value=erp_pi),
+				patch.object(essdee_pi.frappe, "get_single", return_value=settings),
+				patch.object(essdee_pi.frappe, "get_doc", return_value=fake_item),
+				patch.object(essdee_pi.frappe.db, "exists", return_value=True),
+				patch.object(essdee_pi, "get_default_company", return_value="Test Company"),
+				patch.object(essdee_pi, "get_gst_and_address", return_value=(None, "Company Address")),
+				patch.object(essdee_pi, "get_party_details", return_value=party_details),
+			):
+				essdee_pi._create(payload)
+			return [row["item_tax_template"] for row in captured["items"]]
+
+		# GSTIN supplier: 0 slab maps to Exempted, 5/18 map to GST templates, mixed 0+18 succeeds.
+		self.assertEqual(
+			run_create([("DC MARKER-Free Size-White", "0")], "33ABCDE1234F1Z5"),
+			["Exempted - EKMPL"],
+		)
+		self.assertEqual(
+			run_create([("ITEM-5", "5")], "33ABCDE1234F1Z5"),
+			["GST 5% - EKMPL"],
+		)
+		self.assertEqual(
+			run_create([("ITEM-18", "18")], "33ABCDE1234F1Z5"),
+			["GST 18% - EKMPL"],
+		)
+		self.assertEqual(
+			run_create(
+				[("DC MARKER-Free Size-White", "0"), ("TAXED-ITEM", "18")],
+				"33ABCDE1234F1Z5",
+			),
+			["Exempted - EKMPL", "GST 18% - EKMPL"],
+		)
+
+		# GSTIN supplier with empty tax must still raise "Please Set Tax".
+		for empty in (None, ""):
+			with self.subTest(empty=empty), self.assertRaisesRegex(frappe.ValidationError, "Please Set Tax"):
+				run_create([("UNSET-ITEM", empty)], "33ABCDE1234F1Z5")
+
+		# Supplier without GSTIN: empty tax gets None; explicit slab "0" maps to Exempted.
+		self.assertEqual(run_create([("UNSET-ITEM", None)], None), [None])
+		self.assertEqual(run_create([("DC MARKER-Free Size-White", "0")], None), ["Exempted - EKMPL"])

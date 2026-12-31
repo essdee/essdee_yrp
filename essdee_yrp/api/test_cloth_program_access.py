@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -40,23 +41,49 @@ class TestLotDeskClothProgram(TestCase):
 		self.assertNotIn("/printview?doctype=Lot&", source)
 		self.assertIn('encodeURIComponent("Essdee Lot Cloth Program")', source)
 
-	def test_print_signs_added_and_reduced_weight(self):
-		html = frappe.get_doc("Print Format", "Essdee Lot Cloth Program").html
-		start = html.index('<tr class="addition-row">')
-		start = html.rindex("{% if", 0, start)
-		row = html[start : html.index("{% endif %}\n        {% endfor %}", start) + len("{% endif %}")]
-
-		def render(additions):
-			fabric = {"additional_total": sum(additions.values()), "additions": additions}
-			return frappe.render_template(row, {"fabric": fabric, "cloth": {"colours": ["Blue", "Red"]}})
-
-		rendered = render({"Red": 5, "Blue": -3})
-		self.assertIn(">-3<", rendered)
-		self.assertIn(">+5<", rendered)
-		self.assertIn(">+2<", rendered)
-		self.assertNotIn("+-", rendered)
-		self.assertIn(">-3<", render({"Red": 3, "Blue": -3}))
-		self.assertNotIn("addition-row", render({"Red": 0, "Blue": 0}))
+	def test_print_hides_added_weight_row_and_keeps_totals(self):
+		path = Path(
+			frappe.get_app_path("essdee_yrp", "essdee_yrp", "print_format", "essdee_lot_cloth_program")
+		)
+		print_format = json.loads((path / "essdee_lot_cloth_program.json").read_text())
+		custom_html = json.loads(print_format["format_data"])[-1]["options"]
+		fabric = {
+			"fabric_type": "Body",
+			"routes": [{"fabric_type": "Body", "dia": "30", "weights": {"Red": 105}, "total": 105}],
+			"colour_totals": {"Red": 105},
+			"total": 105,
+			"additions": {"Red": 5},
+			"additional_total": 5,
+		}
+		program = {
+			"item": "Shirt",
+			"extra_percentage": 10,
+			"cloth_per_kg_yarn": 1,
+			"tables": [
+				{
+					"cloth_item": "Jersey",
+					"colours": ["Red"],
+					"fabric_groups": [fabric],
+					"colour_totals": {"Red": 105},
+					"total": 105,
+				}
+			],
+			"display_totals": {
+				"required_weight": 90,
+				"extra_weight": 10,
+				"manual_additional_weight": 5,
+				"program_weight": 105,
+			},
+		}
+		for template in (print_format["html"], custom_html):
+			rendered = frappe.render_template(
+				template,
+				{"doc": frappe._dict(name="Lot"), "get_cloth_program_print_data": lambda name: program},
+			)
+			self.assertNotIn("addition-row", rendered)
+			self.assertNotIn("Added Weight", rendered)
+			self.assertIn("Total Body", rendered)
+			self.assertIn(">105<", rendered)
 
 
 class TestClothProgramGuards(TestCase):
@@ -279,15 +306,17 @@ class TestClothProgramAccess(IntegrationTestCase):
 			ipd_ui.duplicate_ipd(name)
 		self.assertEqual(frappe.db.count("YRP Item Production Detail"), count)
 
-	def test_builder_creates_new_versions_and_retains_approved_lock(self):
+	def test_builder_creates_not_approved_versions_and_keeps_approved_lock(self):
 		self.prepare_program()
 		first = cloth_program._find_or_create_cpd(self.cloth, self.selection, self.tuples)
 		self.selection["cloth_per_kg_yarn"] = 2
 		second = cloth_program._find_or_create_cpd(self.cloth, self.selection, self.tuples)
 		self.assertNotEqual(first, second)
 		doc = frappe.get_doc("YRP Item Production Detail", second)
-		self.assertEqual(doc.approval_status, "Approved")
+		self.assertEqual(doc.approval_status, "Not Approved")
 		self.assertFalse(frappe.flags.get("generated_cloth_ipd_insert"))
+		frappe.db.set_value(doc.doctype, doc.name, "approval_status", "Approved", update_modified=False)
+		doc.reload()
 		with self.assertRaisesRegex(frappe.ValidationError, "Revert Approval before editing"):
 			doc.save(ignore_permissions=True)
 

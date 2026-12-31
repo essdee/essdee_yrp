@@ -1,0 +1,218 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@layer base {
+	html,
+	body,
+	#app {
+		height: 100%;
+	}
+
+	/* Full-height self-scrolling pages inside AppShell's [data-page] must establish a containing
+	 * block and clip overflow so positioned descendants (e.g. sr-only inputs) can never stretch
+	 * [data-page] into blank space below the page or cause scroll jumps on mobile. */
+	[data-page] > .h-full {
+		position: relative;
+		overflow: hidden;
+	}
+
+	body {
+		@apply bg-surface-white font-sans text-base text-ink-gray-8 antialiased;
+	}
+
+	::placeholder {
+		color: var(--ink-gray-4);
+	}
+
+	/* Fusion thin scrollbars */
+	::-webkit-scrollbar {
+		width: 6px;
+		height: 6px;
+	}
+	::-webkit-scrollbar-track {
+		background: var(--surface-gray-1);
+	}
+	::-webkit-scrollbar-thumb {
+		border-radius: 3px;
+		background: var(--outline-gray-1);
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background: var(--ink-gray-5);
+	}
+}
+
+@layer components {
+	/* Tints are translucent tokens. Paint them over a solid surface so pinned
+	 * cells cannot reveal scrolling text, including in the dark theme. */
+	.table-surface-green,
+	.table-surface-blue,
+	.table-surface-red {
+		background-color: var(--surface-cards);
+		background-image: linear-gradient(var(--table-tint), var(--table-tint));
+	}
+	.table-surface-green { --table-tint: var(--surface-green-1); }
+	.table-surface-blue { --table-tint: var(--surface-blue-1); }
+	.table-surface-red { --table-tint: var(--surface-red-1); }
+
+	/* Fusion (PrimeVue) checkbox: 20px box, 6px radius, accent fill with a white tick. */
+	.checkbox {
+		@apply size-5 shrink-0 cursor-pointer appearance-none rounded-sm border border-outline-gray-3 bg-surface-cards bg-center bg-no-repeat align-middle transition-colors focus-visible:ring-2 focus-visible:ring-accent-soft focus-visible:outline-none disabled:cursor-default disabled:opacity-60;
+	}
+	.checkbox:checked,
+	.checkbox:indeterminate {
+		@apply border-accent bg-accent;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E");
+		background-size: 14px;
+	}
+	.checkbox:indeterminate {
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+	}
+	.link-button {
+		@apply min-h-11 cursor-pointer text-ink-gray-7 underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none disabled:cursor-default disabled:text-ink-gray-4 disabled:no-underline sm:min-h-0;
+	}
+}
+
+/* Fusion motion: index.css tokens, FDialog, FFilterDrawer, BottomNav, PrimeVue overlay and toast. */
+@theme {
+	--animate-fade-in: fade-in var(--motion-normal) ease;
+	--animate-fade-out: fade-out var(--motion-normal) ease;
+	--animate-dialog-in: dialog-in var(--motion-normal) var(--ease-standard);
+	--animate-dialog-out: dialog-out var(--motion-normal) var(--ease-standard);
+	--animate-dialog-sheet-in: sheet-up var(--motion-normal) var(--ease-standard);
+	--animate-dialog-sheet-out: sheet-down var(--motion-normal) var(--ease-standard);
+	--animate-drawer-in: drawer-in 260ms var(--ease-standard);
+	--animate-drawer-out: drawer-out 260ms var(--ease-standard);
+	--animate-drawer-fade-in: fade-in 260ms var(--ease-standard);
+	--animate-drawer-fade-out: fade-out 260ms var(--ease-standard);
+	--animate-backdrop-in: fade-in 200ms ease;
+	--animate-backdrop-out: fade-out 150ms ease;
+	--animate-sheet-in: sheet-up 250ms cubic-bezier(0, 0, 0.2, 1);
+	--animate-sheet-out: sheet-down 200ms cubic-bezier(0.4, 0, 1, 1);
+	--animate-toast-in: toast-in 300ms ease-out;
+	--animate-toast-out: toast-out 250ms ease-in;
+	--animate-overlay-in: overlay-in 300ms var(--ease-overlay);
+	--animate-overlay-out: overlay-out 300ms var(--ease-overlay);
+
+	@keyframes fade-in {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes fade-out {
+		to {
+			opacity: 0;
+		}
+	}
+	@keyframes dialog-in {
+		from {
+			opacity: 0;
+			transform: translateY(0.375rem) scale(0.985);
+		}
+	}
+	@keyframes dialog-out {
+		to {
+			opacity: 0;
+			transform: translateY(0.375rem) scale(0.985);
+		}
+	}
+	@keyframes sheet-up {
+		from {
+			transform: translateY(100%);
+		}
+	}
+	@keyframes sheet-down {
+		to {
+			transform: translateY(100%);
+		}
+	}
+	@keyframes drawer-in {
+		from {
+			transform: translateX(100%);
+		}
+	}
+	@keyframes drawer-out {
+		to {
+			transform: translateX(100%);
+		}
+	}
+	@keyframes toast-in {
+		from {
+			opacity: 0;
+			transform: scale(0.6);
+		}
+	}
+	@keyframes toast-out {
+		to {
+			opacity: 0;
+			transform: translateY(-100%) scale(0.6);
+		}
+	}
+	@keyframes overlay-in {
+		from {
+			opacity: 0;
+			transform: scale(0.93);
+		}
+	}
+	@keyframes overlay-out {
+		to {
+			opacity: 0;
+			transform: scale(0.93);
+		}
+	}
+}
+
+@layer components {
+	.sidebar-label {
+		transition:
+			opacity 180ms ease 30ms,
+			translate 220ms var(--ease-standard) 30ms;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}
+
+@layer components {
+	.customer-card-scroll::-webkit-scrollbar {
+		width: 4px;
+	}
+	.customer-card-scroll::-webkit-scrollbar-thumb {
+		border-radius: 4px;
+		background: var(--outline-gray-3);
+	}
+}
+
+@layer components {
+	/* Up to --fit-columns equal columns; fewer when the widest content (--fit-min) needs more room. */
+	.fit-grid {
+		--fit-gap: 0.25rem;
+		display: grid;
+		gap: var(--fit-gap);
+		grid-template-columns: repeat(
+			auto-fill,
+			minmax(max(var(--fit-min, 0px), calc((100% - (var(--fit-columns) - 1) * var(--fit-gap)) / var(--fit-columns) - 0.5px)), 1fr)
+		);
+	}
+}
+
+@layer components {
+	/* The app's GlassSurface: navigation and toast chrome only. Opaque when the user asks for less transparency. */
+	.glass {
+		background-color: var(--glass-surface);
+		-webkit-backdrop-filter: blur(var(--glass-blur));
+		backdrop-filter: blur(var(--glass-blur));
+	}
+	@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+		.glass {
+			background-color: var(--surface-cards);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
+	}
+}

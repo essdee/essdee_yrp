@@ -307,3 +307,83 @@ class TestCutBundleAmendment(TestCase):
 						side_effect=lambda _doctype, ptype="read", doc=None, **_kwargs: allowed if doc else True,
 					):
 						self.assertEqual(_permissions(doc)["can_amend"], docstatus == 2 and allowed)
+
+
+class TestCutBundleSetItemColourFetch(UnitTestCase):
+	"""A set-item colour choice is "<major colour>-<major part>", never a Colour attribute value."""
+
+	movement = "essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_panel_movement.sd_yrp_cut_panel_movement"
+
+	def setUp(self):
+		super().setUp()
+		self.ipd = frappe._dict(
+			is_set_item=1,
+			major_attribute_value="Top",
+			stiching_item_details=[
+				frappe._dict(set_item_attribute_value="Top", stiching_attribute_value="Front"),
+				frappe._dict(set_item_attribute_value="Bottom", stiching_attribute_value="Leg"),
+			],
+			set_item_combination_details=[],
+		)
+		top = {"major_colour": "Denim", "major_part": "Top"}
+		self.ledger = {
+			"EXACT-TOP": self._ledger_row("EXACT-TOP", "Denim", "Front", 1, top),
+			"EXACT-OTHER": self._ledger_row("EXACT-OTHER", "Black", "Front", 2, {"major_colour": "Black", "major_part": "Top"}),
+			"COLLAPSED-DENIM": self._ledger_row("COLLAPSED-DENIM", "Denim", "Front", 3, top),
+			"COLLAPSED-BLACK": self._ledger_row("COLLAPSED-BLACK", "Black", "Front", 4, {}),
+		}
+
+	def _ledger_row(self, name, colour, panel, bundle_no, combination):
+		return frappe._dict(
+			name=name, colour=colour, panel=panel, size="M", shade="A", lay_no=1,
+			bundle_no=bundle_no, quantity_after_transaction=10, set_combination=frappe.as_json(combination),
+		)
+
+	def _fetch(self, bundle_colour):
+		from yrp import attribute_links
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_panel_movement.sd_yrp_cut_panel_movement import (
+			_get_cut_bundle_unmoved_data,
+		)
+
+		filters_seen = []
+
+		def latest_rows(filters):
+			attribute_links.query_filters("SD YRP Cut Bundle Movement Ledger", filters)
+			filters_seen.append(filters)
+			prefix = "COLLAPSED" if filters["collapsed_bundle"] else "EXACT"
+			return [row for name, row in self.ledger.items() if name.startswith(prefix)]
+
+		with (
+			patch(f"{self.movement}.attribute_db.get_value", return_value="IPD-1"),
+			patch(f"{self.movement}.get_ipd_primary_values", return_value=["M"]),
+			patch(f"{self.movement}.frappe.get_cached_doc", return_value=self.ipd),
+			patch(f"{self.movement}._get_latest_available_bundle_rows", side_effect=latest_rows),
+			patch(f"{self.movement}.frappe.get_doc", side_effect=lambda _doctype, name: self.ledger[name]),
+		):
+			result = _get_cut_bundle_unmoved_data(
+				"CUT-STORE", "LOT-1", "2026-12-02", "12:00:00", 0, bundle_colour=bundle_colour, get_collapsed=True
+			)
+		return result, filters_seen
+
+	def test_composite_colour_fetch_returns_the_top_bundles_without_a_colour_filter(self):
+		result, filters_seen = self._fetch("Denim-Top")
+
+		self.assertTrue(all("colour" not in filters for filters in filters_seen))
+		self.assertEqual(list(result["data"]), ["Denim-Top"])
+		bundles = result["data"]["Denim-Top"]["data"]
+		self.assertEqual([row["bundle_no"] for row in bundles], [1])
+		self.assertEqual(bundles[0]["Front_colour"], "Denim")
+		self.assertEqual(bundles[0]["set_combination"], {"major_colour": "Denim", "major_part": "Top"})
+		self.assertEqual(result["collapsed_details"], [])
+
+	def test_plain_colour_keeps_only_matching_collapsed_rows(self):
+		result, _filters_seen = self._fetch("Denim")
+
+		self.assertEqual([row["bundle_no"] for row in result["collapsed_details"]], [3])
+		self.assertEqual(result["collapsed_details"][0]["colour"], "Denim")
+
+	def test_no_colour_keeps_every_collapsed_row(self):
+		result, _filters_seen = self._fetch(None)
+
+		self.assertEqual([row["bundle_no"] for row in result["collapsed_details"]], [3, 4])

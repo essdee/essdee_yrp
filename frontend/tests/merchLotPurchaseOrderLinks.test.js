@@ -6,6 +6,7 @@ import * as duplicateAction from "../src/composables/useDuplicateAction.js"
 import * as merchViews from "../src/departments/merch/lot/merchLotViews.js"
 import * as lotLayout from "../src/departments/merch/lot/lotLayout.js"
 import * as lotViews from "../src/departments/merch/lot/lotViews.js"
+import * as lotValuation from "../src/departments/merch/lot/valuation/lotValuation.js"
 
 const tick = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
 const stub = type => (props, { slots }) => Vue.h(type, props, Object.values(slots || {}).map(slot => slot?.({ headingId: "h" })))
@@ -39,6 +40,8 @@ function mountMerchLot(workspace) {
 		"./LotEmptyState.vue": stub("empty"),
 		"./LotPurchaseOrderDialog.vue": stub("po-dialog"),
 		"./lotPurchaseActions.js": purchaseActions,
+		"../../../components/navigation/sessionUser.js": { hasSystemManagerRole: () => false },
+		"./valuation/lotValuation.js": lotValuation,
 		"../merchViews.js": { MERCH_ROUTES: { lotEdit: "merch-lot-edit", lotNew: "merch-lot-new" } },
 		"../../../composables/useDuplicateAction.js": duplicateAction,
 		"./merchLotViews.js": merchViews,
@@ -46,6 +49,12 @@ function mountMerchLot(workspace) {
 		"./MerchLotBomTab.vue": stub("bom"),
 		"./MerchLotDocuments.vue": stub("documents"),
 		"./MerchLotPpoPanel.vue": stub("ppo"),
+		"../../planning/time-and-action/CreateTimeAndActionDialog.vue": stub("ta-create"),
+		"../../planning/time-and-action/LotTimeAndActionTab.vue": stub("ta-tab"),
+		"../../planning/time-and-action/useLotTimeAndActionTab.js": {
+			TIME_AND_ACTION_TAB: { key: "time-and-action", label: "Time and Action" },
+			useLotTimeAndActionTab: () => Vue.reactive({ canRead: false, createVisible: false, tabProps: {}, dialogProps: {}, withTab: (tabs) => tabs, actions: () => [], changed() {}, created() {} }),
+		},
 	})
 	const root = mountComponent(component, { lotId: "LOT-1" })
 	const find = type => findNodes(root, node => node.type === type)

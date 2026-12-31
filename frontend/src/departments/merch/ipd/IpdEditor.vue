@@ -28,7 +28,7 @@
 					editing
 				/>
 			</template>
-			<template #header-actions><DocumentActionStrip class="ipd-actions" :actions="stripActions" /></template>
+			<template #header-actions><DocumentActionStrip class="ipd-actions" :actions="stripActions" doctype="YRP Item Production Detail" :docname="ipdId" /></template>
 			<template #matrix>
 				<IpdSections
 					ref="frame"
@@ -47,6 +47,7 @@
 			</template>
 		</FabricDocumentWorkspace>
 		<IpdCopyDialog v-model:visible="copyVisible" :source="copySource" @copied="openCopied" />
+		<IpdApprovalDialog v-model:visible="approvalVisible" :name="record.name || ''" :busy="acting === 'approve'" @confirm="confirmApprove" />
 		<IpdChangesDialog v-model:visible="changesVisible" :source="payload?.source?.name || ''" :changes="changes || []" :loading="changesLoading" :error="changesError" />
 		<DocumentConfirmationDialog v-model:visible="reloadVisible" title="Discard unsaved changes?" message="Reloading replaces your unsaved changes with the saved IPD." confirm-label="Discard and reload" cancel-label="Keep editing" severity="warn" @confirm="confirmReload" />
 		<DocumentErrorDialog
@@ -67,8 +68,9 @@ import DocumentActionStrip from "../../../components/documents/DocumentActionStr
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import FabricDocumentWorkspace from "../../fabric-store/FabricDocumentWorkspace.vue"
-import { ipdEditRoute } from "../merchViews.js"
+import { MERCH_IPD_ROUTES, ipdEditRoute } from "../merchViews.js"
 import IpdChangesDialog from "./IpdChangesDialog.vue"
+import IpdApprovalDialog from "./approval/IpdApprovalDialog.vue"
 import IpdChecksRail from "./IpdChecksRail.vue"
 import IpdCopyBanner from "./IpdCopyBanner.vue"
 import IpdCopyDialog from "./IpdCopyDialog.vue"
@@ -80,9 +82,9 @@ import { ENTRY_GRID_INVALID_KEY } from "../../../components/common/entryGrid.js"
 import { IPD_EDITOR_KEY, useIpdEditor } from "./useIpdEditor.js"
 import "./ipd.css"
 
-const props = defineProps({ ipdId: { type: String, default: "" } })
+const props = defineProps({ ipdId: { type: String, default: "" }, ipdRoutes: { type: Object, default: () => MERCH_IPD_ROUTES } })
 const router = useRouter()
-const editor = useIpdEditor(props.ipdId)
+const editor = useIpdEditor(props.ipdId, props.ipdRoutes)
 const {
 	payload, draft, record, isNew, checks, checksRunning, loading, acting, loadError, actionError, savedAt,
 	isDirty, hasStaleError, navigatingInternally, shellWorkspace, actions, load, refresh, save, createDraft, runChecks, approve, regenerate, cancel,
@@ -93,6 +95,7 @@ provide(ENTRY_GRID_INVALID_KEY, editor.invalidRegistry)
 
 const frame = ref(null)
 const copyVisible = ref(false)
+const approvalVisible = ref(false)
 const copySource = ref("")
 const changesVisible = ref(false)
 const changes = ref(null)
@@ -104,7 +107,7 @@ let saveProblem = null
 let changesSequence = 0
 
 const handlers = {
-	save: saveAndFocus, approve, cancel,
+	save: saveAndFocus, approve: () => { approvalVisible.value = true }, cancel,
 	run_checks: runChecks,
 	regenerate_process_matrix: regenerate,
 	copy_from: () => openCopy(""),
@@ -113,12 +116,16 @@ const handlers = {
 }
 const stripActions = computed(() => actions.value.map((action) => ({ ...action, command: handlers[action.key] })))
 
+async function confirmApprove() {
+	await approve()
+	approvalVisible.value = false
+}
 function openCopy(source) {
 	copySource.value = source || ""
 	copyVisible.value = true
 }
 function openCopied(name) {
-	return router.push(ipdEditRoute(name))
+	return router.push(ipdEditRoute(name, {}, props.ipdRoutes))
 }
 async function loadChanges() {
 	const sequence = ++changesSequence

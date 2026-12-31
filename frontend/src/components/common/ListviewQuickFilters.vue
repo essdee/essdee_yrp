@@ -5,13 +5,15 @@
 				<label :for="`quick-filter-${field.fieldname}`">{{ field.label }}</label>
 
 				<LinkField
-					v-if="field.fieldtype === 'Link'"
+					v-if="field.fieldtype === 'Link' || field.searchHandler"
 					:input-id="`quick-filter-${field.fieldname}`"
 					:model-value="modelValue[field.fieldname] || ''"
-					:doctype="field.options"
+					:doctype="field.options || field.fieldname"
 					:fieldname="field.fieldname"
 					:aria-label="field.label"
 					:filters="linkFilters(field)"
+					:search-handler="field.searchHandler || null"
+					:allow-create="!field.searchHandler"
 					:placeholder="`All ${field.label}`"
 					match-visible-only
 					show-clear

@@ -16,6 +16,7 @@ class FakeEditableProductionOrder:
 		self._values = {"status": "Draft", "production_order_details": [], "production_ordered_details": [], "__onload": {}, **values}
 		self.checked_permissions = []
 		self.saved = 0
+		self.saved_ignore_permissions = []
 		self.inserted = 0
 		self.cancelled = 0
 		self.meta = SimpleNamespace(fields=[], is_submittable=1, get_field=lambda _fieldname: None)
@@ -38,8 +39,9 @@ class FakeEditableProductionOrder:
 		if method != "onload":
 			raise AssertionError(f"Unexpected method {method}")
 
-	def save(self):
+	def save(self, ignore_permissions=False):
 		self.saved += 1
+		self.saved_ignore_permissions.append(bool(ignore_permissions))
 		return self
 
 	def insert(self):
@@ -70,6 +72,7 @@ class TestSalesProductionOrderCommands(TestCase):
 		with (
 			patch.object(frappe, "get_doc", return_value=doc),
 			patch.object(web_workspace.workflow, "get_order_editor_context", return_value=context),
+			patch.object(web_workspace.workflow, "user_can_submit_ppo_directly", return_value=False),
 			patch.object(frappe.db, "get_value", return_value=frappe._dict(has_variants=1, variant_of=None, disabled=0)),
 		):
 			payload = web_workspace.get_production_order_editor(doc.name)
@@ -81,7 +84,11 @@ class TestSalesProductionOrderCommands(TestCase):
 				"naming_series",
 				"item",
 				"production_detail",
+				"location",
 				"production_term",
+				"gsm",
+				"fabric",
+				"dia",
 				"delivery_date",
 				"dont_deliver_after",
 				"comments",
@@ -140,23 +147,32 @@ class TestSalesProductionOrderCommands(TestCase):
 						web_workspace.save_production_order({"item": "Premium Polo", "item_details": matrix}, name=doc.name)
 				self.assertEqual(doc.saved, 0)
 
-	def test_submit_option_sends_saved_draft_to_existing_approval_workflow(self):
-		doc = FakeEditableProductionOrder()
+	def test_submit_option_requests_approval_or_submits_directly(self):
 		values = {"item": "Premium Polo", "item_details": [{"item": "Premium Polo", "entries": [{"qty": 10}]}]}
-		calls = []
-		with (
-			patch.object(frappe, "get_doc", return_value=doc),
-			patch.object(web_workspace.workflow, "request_ppo_approval", side_effect=lambda production_order: calls.append(production_order)),
-			patch.object(frappe.db, "get_value", return_value=frappe._dict(has_variants=1, variant_of=None, disabled=0)),
-			patch.object(web_workspace, "get_production_order_workspace", return_value={"record": {"name": doc.name}}),
-		):
-			web_workspace.save_production_order(values, name=doc.name, submit=True)
-		self.assertEqual(calls, [doc.name])
-		self.assertEqual(doc.saved, 1)
+		for can_submit_directly, expected in ((False, "request_ppo_approval"), (True, "submit_ppo")):
+			with self.subTest(can_submit_directly=can_submit_directly):
+				doc = FakeEditableProductionOrder()
+				calls = []
+
+				def record(function_name, calls=calls):
+					return lambda production_order: calls.append((function_name, production_order))
+
+				with (
+					patch.object(frappe, "get_doc", return_value=doc),
+					patch.object(web_workspace.workflow, "user_can_submit_ppo_directly", return_value=can_submit_directly),
+					patch.object(web_workspace.workflow, "request_ppo_approval", side_effect=record("request_ppo_approval")),
+					patch.object(web_workspace.workflow, "submit_ppo", side_effect=record("submit_ppo")),
+					patch.object(frappe.db, "get_value", return_value=frappe._dict(has_variants=1, variant_of=None, disabled=0)),
+					patch.object(web_workspace, "get_production_order_workspace", return_value={"record": {"name": doc.name}}),
+				):
+					web_workspace.save_production_order(values, name=doc.name, submit=True)
+				self.assertEqual(calls, [(expected, doc.name)])
+				self.assertEqual(doc.saved, 1)
 
 	def test_workflow_command_registry_delegates_exact_payloads(self):
 		cases = {
 			"request_ppo_approval": ("request_ppo_approval", {}, {"production_order": "PPO-0001"}),
+			"submit_ppo": ("submit_ppo", {}, {"production_order": "PPO-0001"}),
 			"approve_ppo": ("approve_ppo", {}, {"production_order": "PPO-0001"}),
 			"request_changes": ("request_ppo_changes", {"reason": "Correct dates"}, {"production_order": "PPO-0001", "reason": "Correct dates"}),
 			"update_quantity_ratio": (
@@ -271,6 +287,56 @@ class TestSalesProductionOrderCommands(TestCase):
 					expected_modified="2026-10-09 08:00:00.000000",
 				)
 		self.assertEqual(calls, [])
+
+	def test_change_location_updates_submitted_ppo_and_validates_options(self):
+		doc = FakeEditableProductionOrder(docstatus=1, status="Open", location="Tiruppur")
+		with (
+			patch.object(frappe, "get_doc", return_value=doc),
+			patch.object(web_workspace, "_permission_flags", return_value={"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False}),
+			patch.object(web_workspace, "get_production_order_workspace", return_value={"record": {"name": doc.name, "location": "Chengapalli"}}),
+		):
+			result = web_workspace.execute_production_order_command(
+				doc.name,
+				"change_location",
+				{"location": "Chengapalli"},
+				expected_modified=doc.modified,
+			)
+		self.assertEqual(doc.checked_permissions, ["write"])
+		self.assertEqual(doc.get("location"), "Chengapalli")
+		self.assertEqual(doc.saved, 1)
+		self.assertEqual(doc.saved_ignore_permissions, [True])
+		self.assertEqual(result["record"]["location"], "Chengapalli")
+
+		invalid_doc = FakeEditableProductionOrder(docstatus=1, status="Open", location="Tiruppur")
+		with (
+			patch.object(frappe, "get_doc", return_value=invalid_doc),
+			patch.object(web_workspace, "_permission_flags", return_value={"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False}),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				web_workspace.execute_production_order_command(
+					invalid_doc.name,
+					"change_location",
+					{"location": "Chennai"},
+					expected_modified=invalid_doc.modified,
+				)
+		self.assertEqual(invalid_doc.get("location"), "Tiruppur")
+		self.assertEqual(invalid_doc.saved, 0)
+
+		closed_doc = FakeEditableProductionOrder(docstatus=1, status="Closed", location="Tiruppur")
+		closed_actions = web_workspace._production_order_actions(
+			closed_doc,
+			{"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False},
+			{},
+		)
+		self.assertTrue(closed_actions["change_location"]["allowed"])
+
+		draft_doc = FakeEditableProductionOrder(docstatus=0, status="Draft")
+		actions = web_workspace._production_order_actions(
+			draft_doc,
+			{"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False},
+			{},
+		)
+		self.assertFalse(actions["change_location"]["allowed"])
 
 	def test_editor_and_command_endpoints_are_authenticated(self):
 		for endpoint in (

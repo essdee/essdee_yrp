@@ -172,6 +172,39 @@ class TestClothProgramRebuild(IntegrationTestCase):
 		self.lot.reload()
 		self.assertEqual(flt(self.lot.cloth_excess_percentage), 7.5)
 
+	def _add_old_fabric(self, received=0):
+		old_cloth = _ensure_item("ZZ TEST Rebuild Old Cloth")
+		self.lot.reload()
+		self.lot.append("lot_fabric_details", {"cloth_item": old_cloth})
+		self.lot.append(
+			"lot_fabric_programs",
+			{"cloth_item": old_cloth, "dia": self.dia14, "weight": 10, "received_weight": received},
+		)
+		self.lot.save(ignore_permissions=True)
+		return old_cloth
+
+	def _lot_cloths(self, table):
+		return set(frappe.get_all(table, filters={"parent": self.lot.name}, pluck="cloth_item"))
+
+	def test_rebuild_drops_fabric_the_ipd_no_longer_uses(self):
+		old_cloth = self._add_old_fabric()
+		cloth_program.build_cloth_programs(self.lot.name, [self.selection])
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth})
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Program"), {self.cloth})
+		self.assertNotIn(old_cloth, self._lot_cloths("SD YRP Lot Fabric Step Ledger"))
+
+	def test_recalculate_drops_fabric_the_ipd_no_longer_uses(self):
+		self._add_old_fabric()
+		cloth_program.recalculate_cloth_program(self.lot.name)
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth})
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Program"), {self.cloth})
+
+	def test_rebuild_keeps_unused_fabric_with_receipts(self):
+		old_cloth = self._add_old_fabric(received=5)
+		cloth_program.build_cloth_programs(self.lot.name, [self.selection])
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth, old_cloth})
+		self.assertIn(old_cloth, self._lot_cloths("SD YRP Lot Fabric Program"))
+
 	def test_route_additions_are_not_duplicated_on_actual_dia(self):
 		self._receive()
 		frappe.db.set_value(
@@ -343,12 +376,101 @@ class TestClothProgramAddWeight(IntegrationTestCase):
 			cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(-900))
 		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
 
+	def test_reduction_for_a_cloth_no_longer_demanded_is_ignored(self):
+		additions = self._add_weight(-1)
+		additions[0]["cloth_item"] = "ZZ TEST Dropped Cloth"
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=additions)
+		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
+
 	def test_zero_add_weight_clears_the_stored_additions(self):
 		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(10))
 		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(0))
 		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
 		self.lot.reload()
 		self.assertEqual(frappe.parse_json(self.lot.cloth_program_additions)["routes"], [])
+
+	def _cell(self, dia, weight):
+		return {
+			"cloth_item": self.cloth,
+			"fabric_type": "Main Fabric",
+			"colour": self.white,
+			"dia": dia,
+			"additional_weight": weight,
+		}
+
+	def _cell_edit(self, weight14, weight19):
+		return {
+			"totals": self._add_weight(weight14 + weight19),
+			"cells": [self._cell(self.dia14, weight14), self._cell(self.dia19, weight19)],
+		}
+
+	def test_preview_shows_each_cell_addition(self):
+		preview = cloth_program.get_cloth_program_preview(self.lot.name, additions=self._add_weight(10))
+		group = preview["tables"][0]["fabric_groups"][0]
+		self.assertEqual(
+			[route["additions"] for route in group["routes"]], [{self.white: 6}, {self.white: 4}]
+		)
+		self.assertEqual(group["edited_colours"], [])
+
+	def test_edited_cell_keeps_its_kg_and_persists(self):
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._cell_edit(6, 9))
+		self.assertEqual(self._weights(), {self.dia14: 502, self.dia19: 337})
+		self.lot.reload()
+		stored = frappe.parse_json(self.lot.cloth_program_additions)
+		self.assertEqual([row["additional_weight"] for row in stored["totals"]], [15])
+		self.assertEqual(sorted(row["additional_weight"] for row in stored["cells"]), [6, 9])
+		preview = cloth_program.get_cloth_program_preview(self.lot.name)
+		group = preview["tables"][0]["fabric_groups"][0]
+		self.assertEqual(
+			[route["additions"] for route in group["routes"]], [{self.white: 6}, {self.white: 9}]
+		)
+		self.assertEqual((group["additions"], group["edited_colours"]), ({self.white: 15}, [self.white]))
+
+	def test_build_and_recalculate_without_inputs_keep_cell_edits(self):
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._cell_edit(6, 9))
+		cloth_program.recalculate_cloth_program(self.lot.name)
+		self.assertEqual(self._weights(), {self.dia14: 502, self.dia19: 337})
+		cloth_program.build_cloth_programs(self.lot.name, [self.selection])
+		self.assertEqual(self._weights(), {self.dia14: 502, self.dia19: 337})
+		self.lot.reload()
+		self.assertEqual(
+			fabric_program.get_program_fabric_types(self.lot)[(self.cloth, self.dia19, self.white)][
+				"Main Fabric"
+			]["addition"],
+			9,
+		)
+
+	def test_totals_only_input_keeps_cells_when_the_colour_total_is_unchanged(self):
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._cell_edit(6, 9))
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(15))
+		self.assertEqual(self._weights(), {self.dia14: 502, self.dia19: 337})
+
+	def test_new_colour_total_re_averages_its_cells(self):
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._cell_edit(6, 9))
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(20))
+		self.assertEqual(self._weights(), {self.dia14: 508, self.dia19: 336})
+		self.lot.reload()
+		self.assertEqual(frappe.parse_json(self.lot.cloth_program_additions)["cells"], [])
+		cloth_program.recalculate_cloth_program(
+			self.lot.name, additions={"totals": self._add_weight(10), "cells": []}
+		)
+		self.assertEqual(self._weights(), {self.dia14: 502, self.dia19: 332})
+
+	def test_cell_below_zero_fails_loudly(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Add Weight -400 Kg .* below 0"):
+			cloth_program.recalculate_cloth_program(self.lot.name, additions=self._cell_edit(5, -400))
+		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
+
+	def test_cell_of_a_dia_without_demand_is_dropped(self):
+		additions = {
+			"totals": self._add_weight(12),
+			"cells": [self._cell(self.dia14, 5), self._cell(self.actual_dia, 7)],
+		}
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=additions)
+		self.assertEqual(self._weights(), {self.dia14: 501, self.dia19: 328})
+		self.lot.reload()
+		stored = frappe.parse_json(self.lot.cloth_program_additions)
+		self.assertEqual([row["additional_weight"] for row in stored["totals"]], [5])
 
 
 class TestAllocateAddedWeight(TestCase):

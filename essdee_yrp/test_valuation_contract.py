@@ -6,9 +6,8 @@ import frappe
 from frappe.tests import UnitTestCase
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import GoodsReceivedNote
 
-from essdee_yrp.api.work_order import _normalize_generated_uom_rows
 from essdee_yrp import delivery_challan_hooks as dc_hooks
-from essdee_yrp.work_order_hooks import validate_fabric_execution_immutable
+from essdee_yrp.api.work_order import _normalize_generated_uom_rows
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet import (
 	calculate_cutting_consumption_plan,
 )
@@ -53,7 +52,10 @@ from essdee_yrp.rework_work_order import (
 	_subtract_direct_clearing,
 	get_rework_source_rows,
 )
-from essdee_yrp.work_order_hooks import preserve_dynamic_packing_piece_uom
+from essdee_yrp.work_order_hooks import (
+	preserve_dynamic_packing_piece_uom,
+	validate_fabric_execution_immutable,
+)
 
 
 class TestEssdeeValuationContract(UnitTestCase):
@@ -63,7 +65,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 		work_order = frappe._dict(
 			name="WO-KNIT-1",
 			process_name="Knitting",
-			cloth_execution_version=1,
+			production_detail="CLOTH-IPD",
 			receivables=[frappe._dict(name="WOR-1", item_variant="CLOTH-18-GREY")],
 		)
 		grn = frappe._dict(
@@ -95,7 +97,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 		work_order = frappe._dict(
 			name="WO-KNIT-1",
 			process_name="Knitting",
-			cloth_execution_version=1,
+			production_detail="CLOTH-IPD",
 			receivables=[frappe._dict(name="WOR-1", item_variant="CLOTH-18-GREY")],
 		)
 		base_grn = {
@@ -140,7 +142,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 		work_order = frappe._dict(
 			name="WO-KNIT-1",
 			process_name="Knitting",
-			cloth_execution_version=1,
+			production_detail="CLOTH-IPD",
 			receivables=[frappe._dict(name="WOR-1", item_variant="CLOTH-18-GREY")],
 		)
 		grn = frappe._dict(
@@ -210,38 +212,36 @@ class TestEssdeeValuationContract(UnitTestCase):
 		self.assertEqual({row["item_variant"]: row["qty"] for row in rows}, {"YARN-A": 23.6, "YARN-B": 16.4})
 		self.assertEqual({row["work_order_deliverable"] for row in rows}, {"WOD-A", "WOD-B"})
 
-	def test_legacy_knitting_keeps_the_recipe_consumption_calculator(self):
+	def test_legacy_knitting_consumes_the_saved_work_order_contract(self):
 		from essdee_yrp.fabric_grn import calculate_consumption_plan
 
-		work_order = frappe._dict(
-			name="WO-LEGACY-KNITTING",
-			production_detail="IPD-1",
-			process_name="Knitting",
-			cloth_execution_version=0,
-		)
-		grn = frappe._dict(
-			against="YRP Work Order",
-			against_id=work_order.name,
-		)
+		saved_rows = [{"item_variant": "YARN-SAVED", "qty": 10}]
 		legacy_rows = [{"item_variant": "YARN-LEGACY", "qty": 10}]
-		with (
-			patch("essdee_yrp.fabric_grn.is_calculable_fabric_grn", return_value=True),
-			patch("essdee_yrp.fabric_grn.frappe.get_cached_doc", return_value=frappe._dict()),
-			patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "matrix"}),
-			patch("essdee_yrp.fabric_grn._get_output_demands", return_value=[{"qty": 10}]),
-			patch("essdee_yrp.fabric_grn._calculate_saved_execution_inputs", return_value=None),
-			patch(
-				"essdee_yrp.fabric_grn._calculate_saved_work_order_inputs",
-				return_value=[{"item_variant": "YARN-SAVED", "qty": 10}],
-			),
-			patch("essdee_yrp.fabric_grn._calculate_consumed_rows", return_value=legacy_rows),
-			patch("essdee_yrp.fabric_grn._align_cloth_input_rounding", side_effect=lambda rows, *_args, **_kwargs: rows),
-			patch("essdee_yrp.fabric_grn._allocate_to_work_order_deliverables", side_effect=lambda rows, *_args: rows),
-			patch("essdee_yrp.api.work_order._step_kind", return_value="knitting"),
-		):
-			rows = calculate_consumption_plan(grn, work_order)
 
-		self.assertEqual(rows, legacy_rows)
+		def calculate(saved):
+			work_order = frappe._dict(
+				name="WO-LEGACY-KNITTING",
+				production_detail="IPD-1",
+				process_name="Knitting",
+				cloth_execution_version=0,
+			)
+			grn = frappe._dict(against="YRP Work Order", against_id=work_order.name)
+			with (
+				patch("essdee_yrp.fabric_grn.is_calculable_fabric_grn", return_value=True),
+				patch("essdee_yrp.fabric_grn.frappe.get_cached_doc", return_value=frappe._dict()),
+				patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "matrix"}),
+				patch("essdee_yrp.fabric_grn._get_output_demands", return_value=[{"qty": 10}]),
+				patch("essdee_yrp.fabric_grn._calculate_saved_execution_inputs", return_value=None),
+				patch("essdee_yrp.fabric_grn._calculate_saved_work_order_inputs", return_value=saved),
+				patch("essdee_yrp.fabric_grn._calculate_consumed_rows", return_value=legacy_rows),
+				patch("essdee_yrp.fabric_grn._align_cloth_input_rounding", side_effect=lambda rows, *_args, **_kwargs: rows),
+				patch("essdee_yrp.fabric_grn._allocate_to_work_order_deliverables", side_effect=lambda rows, *_args, **_kwargs: rows),
+				patch("essdee_yrp.api.work_order._step_kind", return_value="knitting"),
+			):
+				return calculate_consumption_plan(grn, work_order)
+
+		self.assertEqual(calculate(saved_rows), saved_rows)
+		self.assertEqual(calculate(None), legacy_rows)
 
 	def test_consumption_aggregation_keeps_exact_work_order_inputs_separate(self):
 		rows = [
@@ -372,45 +372,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 		validate_actual.assert_called_once_with(doc)
 		base_submit.assert_called_once_with()
 
-	def test_versioned_cloth_receipt_rejects_aggregate_over_process_allowance(self):
-		receivable = frappe._dict(
-			name="WOR-CLOTH-1",
-			item_variant="CLOTH-PLANNED",
-			qty=100,
-			pending_quantity=100,
-		)
-		work_order = frappe._dict(name="WO-CLOTH-1", receivables=[receivable])
-		grn = frappe._dict(
-			against_id=work_order.name,
-			items=[
-				frappe._dict(
-					idx=1,
-					ref_doctype="YRP Work Order Receivables",
-					ref_docname=receivable.name,
-					item_variant="CLOTH-ACTUAL-30",
-					quantity=60,
-				),
-				frappe._dict(
-					idx=2,
-					ref_doctype="YRP Work Order Receivables",
-					ref_docname=receivable.name,
-					item_variant="CLOTH-ACTUAL-32",
-					quantity=51,
-				),
-			],
-		)
-
-		with (
-			patch(
-				"essdee_yrp.overrides.goods_received_note._wo_excess_percentage",
-				return_value=10,
-				create=True,
-			),
-			self.assertRaisesRegex(frappe.ValidationError, "exceeds allowance 110"),
-		):
-			_validate_versioned_cloth_receivables(grn, work_order)
-
-	def test_versioned_cloth_receipt_exposes_remaining_process_allowance(self):
+	def test_versioned_cloth_receipt_accepts_aggregate_over_process_allowance(self):
 		receivable = frappe._dict(
 			name="WOR-CLOTH-1",
 			item_variant="CLOTH-PLANNED",
@@ -418,24 +380,24 @@ class TestEssdeeValuationContract(UnitTestCase):
 			pending_quantity=60,
 		)
 		work_order = frappe._dict(name="WO-CLOTH-1", receivables=[receivable])
-		row = frappe._dict(
-			idx=1,
-			ref_doctype="YRP Work Order Receivables",
-			ref_docname=receivable.name,
-			item_variant="CLOTH-ACTUAL-30",
-			quantity=70,
-		)
-		grn = frappe._dict(against_id=work_order.name, items=[row])
+		rows = [
+			frappe._dict(
+				idx=index,
+				ref_doctype="YRP Work Order Receivables",
+				ref_docname=receivable.name,
+				item_variant=item_variant,
+				quantity=quantity,
+			)
+			for index, item_variant, quantity in ((1, "CLOTH-ACTUAL-30", 60), (2, "CLOTH-ACTUAL-32", 51))
+		]
+		grn = frappe._dict(against_id=work_order.name, items=rows)
 
-		with patch(
-			"essdee_yrp.overrides.goods_received_note._wo_excess_percentage",
-			return_value=10,
-			create=True,
-		):
-			_validate_versioned_cloth_receivables(grn, work_order)
+		_validate_versioned_cloth_receivables(grn, work_order)
 
-		self.assertEqual(row.pending_quantity, 60)
-		self.assertAlmostEqual(row.max_receivable_quantity, 70)
+		for row in rows:
+			self.assertEqual(row.ref_docname, receivable.name)
+			self.assertEqual(row.pending_quantity, 60)
+			self.assertIsNone(row.max_receivable_quantity)
 
 	def test_grouped_receipt_sle_lookup_uses_saved_output_lineage_for_every_row(self):
 		from yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment import (
@@ -443,7 +405,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 		)
 
 		parent_meta = Mock()
-		parent_meta.get_field.return_value = frappe._dict(options="SD YRP GRN Deliverable")
+		parent_meta.get_field.return_value = frappe._dict(options="YRP GRN Deliverable")
 		child_meta = Mock()
 		child_meta.get_field.side_effect = lambda fieldname: (
 			frappe._dict(fieldname=fieldname)
@@ -639,17 +601,20 @@ class TestEssdeeValuationContract(UnitTestCase):
 				self._exact_dispatch_row(dispatch_warehouse="SOURCE-WAREHOUSE-OTHER"),
 			)
 
-	def test_exact_dc_rejects_correction_rows(self):
+	def test_exact_dc_allows_cloth_and_non_cloth_correction_rows(self):
 		doc = frappe._dict(
 			doctype="YRP Delivery Challan",
 			work_order="WO-EXACT-1",
-			items=[self._exact_dispatch_row()],
-			correction_items=[frappe._dict(item_variant="CLOTH-ACTUAL-34", qty=1)],
+			items=[],
+			correction_items=[
+				frappe._dict(item_variant="CLOTH-ACTUAL-34", qty=1),
+				frappe._dict(item_variant="DYE-RED", qty=1),
+			],
 		)
 
 		with (
 			patch.object(dc_hooks, "qualifies_cloth_transaction", return_value=True),
-			self.assertRaisesRegex(frappe.ValidationError, "correction rows"),
+			patch.object(dc_hooks, "_prepare_dispatch_source_pool", return_value=None),
 		):
 			dc_hooks.validate_exact_source_limits(doc)
 
@@ -855,8 +820,8 @@ class TestEssdeeValuationContract(UnitTestCase):
 		)
 
 	def test_grn_child_lineage_is_complete_but_historical_links_are_optional(self):
-		path = Path(__file__).parent / (
-			"essdee_yrp/doctype/sd_yrp_grn_deliverable/sd_yrp_grn_deliverable.json"
+		path = Path(frappe.get_app_path("yrp")) / (
+			"yrp/doctype/yrp_grn_deliverable/yrp_grn_deliverable.json"
 		)
 		fields = {row["fieldname"]: row for row in json.loads(path.read_text())["fields"]}
 		for fieldname in (
@@ -1993,7 +1958,15 @@ class TestEssdeeValuationContract(UnitTestCase):
 			),
 			patch(
 				"essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet._cutting_grn_consumed_rows",
-				return_value=[{"item_variant": "CLOTH-1", "uom": "Kg", "qty": 1}],
+				return_value=[{"item_variant": "CLOTH-1", "uom": "Kg", "qty": 1, "colours": {"Red", "Blue"}}],
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet.frappe.get_cached_value",
+				return_value="Colour",
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet.get_variant_attr_details",
+				side_effect=lambda variant: {"Colour": variant.split("-")[1].title()},
 			),
 			patch(
 				"yrp.stock.utils.get_conversion_factor",
@@ -2084,17 +2057,19 @@ class TestEssdeeValuationContract(UnitTestCase):
 		self.assertIs(doc.flags.essdee_mapped_consumption, plan)
 
 		with (
-			patch.object(GoodsReceivedNote, "on_submit") as base_submit_action,
+			patch.object(
+				GoodsReceivedNote, "on_submit", side_effect=lambda: doc.update_work_order_stock_update()
+			) as base_submit_action,
 			patch(
 				"essdee_yrp.overrides.goods_received_note._claim_mapped_stock_update_transition",
 				return_value=True,
 			),
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped") as enqueue,
 		):
 			doc.on_submit()
 		base_submit_action.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", plan)
+		apply.assert_called_once_with("WO-1", plan, cancel=False, work_order_doc=None)
 		enqueue.assert_called_once_with()
 
 		persisted_plan = [{"work_order_deliverable": "WO-INPUT-1", "quantity": 2}]
@@ -2123,17 +2098,21 @@ class TestEssdeeValuationContract(UnitTestCase):
 			self.assertIs(doc.flags.essdee_mapped_consumption, persisted_plan)
 
 		with (
-			patch.object(GoodsReceivedNote, "on_cancel") as base_cancel_action,
+			patch.object(
+				GoodsReceivedNote,
+				"on_cancel",
+				side_effect=lambda: doc.update_work_order_stock_update(cancel=True),
+			) as base_cancel_action,
 			patch(
 				"essdee_yrp.overrides.goods_received_note._claim_mapped_stock_update_transition",
 				return_value=True,
 			),
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped") as enqueue,
 		):
 			doc.on_cancel()
 		base_cancel_action.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", persisted_plan, cancel=True)
+		apply.assert_called_once_with("WO-1", persisted_plan, cancel=True, work_order_doc=None)
 		enqueue.assert_called_once_with()
 
 	def test_cutting_submit_and_cancel_use_the_same_rounded_quantities(self):
@@ -2204,7 +2183,7 @@ class TestEssdeeValuationContract(UnitTestCase):
 				return_value=False,
 			),
 			patch.object(GoodsReceivedNote, "on_submit") as base_submit,
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 		):
 			doc.on_submit()
 
@@ -2219,14 +2198,20 @@ class TestEssdeeValuationContract(UnitTestCase):
 		with (
 			patch.object(frappe.db, "get_value", return_value=0),
 			patch.object(frappe.db, "set_value") as set_value,
-			patch.object(GoodsReceivedNote, "on_cancel") as base_cancel,
-			patch("essdee_yrp.fabric_grn.apply_work_order_stock_update") as apply,
+			patch.object(
+				GoodsReceivedNote,
+				"on_cancel",
+				side_effect=lambda: doc.update_work_order_stock_update(cancel=True),
+			) as base_cancel,
+			patch("essdee_yrp.overrides.goods_received_note.apply_work_order_stock_update") as apply,
 			patch.object(doc, "_enqueue_repost_if_mapped"),
 		):
 			doc.on_cancel()
 
 		base_cancel.assert_called_once_with()
-		apply.assert_called_once_with("WO-1", doc.flags.essdee_mapped_consumption, cancel=True)
+		apply.assert_called_once_with(
+			"WO-1", doc.flags.essdee_mapped_consumption, cancel=True, work_order_doc=None
+		)
 		set_value.assert_called_once_with(
 			"YRP Goods Received Note",
 			"GRN-OLD",
@@ -2535,7 +2520,9 @@ class TestEssdeeValuationContract(UnitTestCase):
 				"essdee_yrp.finishing.packing_grn._allocate_to_work_order_deliverables",
 				return_value=mapped_accessories,
 			) as allocate_accessories,
-			patch("essdee_yrp.finishing.packing_grn.validate_supplier_input_stock") as validate_stock,
+			patch(
+				"essdee_yrp.finishing.packing_grn.get_supplier_input_shortages", return_value=[]
+			) as validate_stock,
 		):
 			plan = _calculate_packing_inputs(grn, work_order, ipd)
 
@@ -2750,9 +2737,10 @@ class TestIncomingValuationRegressions(UnitTestCase):
 			)],
 		)
 		current = frappe._dict(before.copy())
-		current.deliverables = list(before.deliverables) + [frappe._dict(
-			name="WOD-EXTRA", item_variant="YARN-EXTRA", qty=1, uom="Kg",
-		)]
+		current.deliverables = [
+			*before.deliverables,
+			frappe._dict(name="WOD-EXTRA", item_variant="YARN-EXTRA", qty=1, uom="Kg"),
+		]
 		current.receivables = list(before.receivables)
 		current.flags = frappe._dict()
 		current.get_doc_before_save = lambda: before

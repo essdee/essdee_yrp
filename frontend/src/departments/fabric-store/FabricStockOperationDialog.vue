@@ -21,9 +21,23 @@
 				:update-type="form.update_type"
 				:editor="editor"
 				:read-only="editor.protected_completion"
+				:inline-editable="operation === 'stock_entry' && (!editor.protected_completion || isCompletionEntry)"
 				:schema-loader="loadSchema"
 				:row-preparer="prepareRow"
 			/>
+
+			<template v-if="isCompletionEntry">
+				<Message v-if="dcComparison.summary.hasExceedsPending" severity="warn" :closable="false">
+					<strong>Quantity cannot exceed pending Transit quantity.</strong>
+					<div>{{ dcComparison.summary.exceedsPendingNotes.join(" · ") }}.</div>
+				</Message>
+				<Message v-else-if="dcComparison.summary.allZero" severity="warn" :closable="false">
+					<strong>Enter a quantity greater than zero for at least one item.</strong>
+				</Message>
+				<Message v-else-if="dcComparison.summary.hasPartial" severity="info" :closable="false">
+					Partial transfer: receiving <strong>{{ dcComparison.summary.totalReceivingQty }}</strong> now; <strong>{{ dcComparison.summary.totalRemainingQty }}</strong> will remain pending in Transit for a later Complete Transfer.
+				</Message>
+			</template>
 		</div>
 
 		<template #footer>
@@ -40,7 +54,9 @@
 import stockEntryFields from "../../config/fields/stock-entry.js"
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
+import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
+import { useToast } from "primevue/usetoast"
 import { computed, reactive, ref, watch } from "vue"
 
 import { getCount } from "../../api/frappe.js"
@@ -50,12 +66,15 @@ import DocumentDeleteButton from "../../components/documents/DocumentDeleteButto
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"
 import StockItemComposer from "../../components/stock/StockItemComposer.vue"
+import { compareDcCompletionGroups, extractDcReceiptRows } from "./dcWeightExcess.js"
+import { hasRequiredSecondaryQuantity, secondaryRule } from "../../engine/stock/secondaryQuantities.js"
 import { mapFieldError, requiredFieldErrors } from "../../utils/fieldErrors.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { prepareStockUpdateRow, refreshStockUpdateGroupRates } from "../../utils/stockItemComposer.js"
 import { buildStockHeaderFields, createSupplierAutofill, createWarehouseCheck } from "./stockHeaderFields.js"
 import { createStockEntryAutofill } from "./stockEntryAutofill.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
+import { getDefaultFromSupplier } from "../../utils/supplierPreference.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -68,6 +87,7 @@ const props = defineProps({
 })
 const emit = defineEmits(["update:visible", "changed"])
 const confirmAction = useActionConfirmation()
+const toast = useToast()
 
 const labels = { stock_entry: "Stock Entry", stock_reconciliation: "Stock Reconciliation", stock_update: "Stock Update", lot_transfer: "Lot Transfer" }
 const loading = ref(false)
@@ -79,6 +99,12 @@ const currentName = ref(props.name)
 const cleanSignature = ref("")
 const editor = ref({ dimensions: [], permissions: {} })
 const itemDetails = ref([])
+const dcBaselineRows = ref([])
+const isDcCompletion = computed(() => Boolean(props.operation === "stock_entry" && form.purpose === "DC Completion" && form.against === "YRP Delivery Challan" && form.against_id))
+const isGrnCompletion = computed(() => Boolean(props.operation === "stock_entry" && form.purpose === "GRN Completion" && form.against === "YRP Goods Received Note" && form.against_id))
+const isCompletionEntry = computed(() => isDcCompletion.value || isGrnCompletion.value)
+const completionSourceLabel = computed(() => (isGrnCompletion.value ? "Goods Received Note" : "Delivery Challan"))
+const dcComparison = computed(() => (isCompletionEntry.value ? compareDcCompletionGroups(dcBaselineRows.value, itemDetails.value) : { rows: [], summary: {} }))
 const form = reactive(emptyForm())
 const signature = computed(() => JSON.stringify({ form, itemDetails: itemDetails.value }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
@@ -111,6 +137,11 @@ function updateField(fieldname, value) {
 	supplierAutofill.supplierChanged(props.operation, fieldname)
 	stockEntryAutofill.locationChanged(props.operation, fieldname)
 	if (fieldname === "purpose" && value === "Material Receipt") form.from_warehouse = ""
+	if (!currentName.value && props.operation === "stock_entry" && fieldname === "purpose" && value && value !== "Material Receipt" && !form.from_supplier) {
+		const mapped = getDefaultFromSupplier()
+		if (mapped) updateField("from_supplier", mapped)
+	}
+	if (fieldname === "purpose" && (value === "Material Issue" || value === "Material Consumed")) form.to_warehouse = ""
 	if (fieldname === "warehouse") refreshStockUpdateRates()
 }
 
@@ -136,6 +167,7 @@ async function load(reload = false) {
 		editor.value = (!reload && props.initialEditor) || await getFabricStockOperationEditor(props.operation, { name: currentName.value, sourceContext: props.sourceContext }) || { dimensions: [], permissions: {} }
 		Object.assign(form, editor.value.defaults || {})
 		itemDetails.value = clone(editor.value.item_groups || [])
+		dcBaselineRows.value = extractDcReceiptRows(itemDetails.value, { quantityKey: "qty" })
 		if (!currentName.value && !props.initialEditor && !Object.keys(props.sourceContext || {}).length) await applyNewDefaults()
 		cleanSignature.value = signature.value
 	} catch (reason) { error.value = reason?.message || "Unable to prepare this stock document." }
@@ -144,7 +176,11 @@ async function load(reload = false) {
 
 /** Fills the list's filter values into empty header fields, with the autofill a field change runs. */
 async function applyNewDefaults() {
-	const known = Object.fromEntries(Object.entries(props.newDefaults || {}).filter(([fieldname]) => fieldname in form))
+	const defaultFrom = props.operation === "stock_entry" && form.purpose !== "Material Receipt" ? getDefaultFromSupplier() : ""
+	const known = {
+		...(defaultFrom ? { from_supplier: defaultFrom } : {}),
+		...Object.fromEntries(Object.entries(props.newDefaults || {}).filter(([fieldname]) => fieldname in form)),
+	}
 	const next = withNewDocumentDefaults(form, known)
 	for (const fieldname of Object.keys(known)) if (next[fieldname] !== form[fieldname]) updateField(fieldname, next[fieldname])
 	await Promise.all([warehouseCheck.settled(), supplierAutofill.settled(), stockEntryAutofill.settled()])
@@ -171,6 +207,60 @@ async function save(submit) {
 	fieldErrors.value = requiredFieldErrors(headerFields.value, form)
 	if (Object.keys(fieldErrors.value).length) return
 	if (!itemDetails.value.some((group) => group.items?.length)) { error.value = "Add at least one Item."; return }
+	const mandatoryDimensions = (editor.value.dimensions || []).filter((dim) => dim.mandatory)
+	let positiveRows = 0
+	for (const group of itemDetails.value) {
+		for (const row of group.items || []) {
+			const cells = Object.values(row.values || {})
+			const rowHasQty = cells.some((cell) => Number(cell?.qty || 0) > 0)
+			if (!rowHasQty && props.operation !== "stock_reconciliation") continue
+			positiveRows += 1
+			for (const dim of mandatoryDimensions) {
+				if (!row.dimensions?.[dim.fieldname]) {
+					error.value = `${dim.label} is required for ${row.name || "every item"}.`
+					return
+				}
+			}
+			const rule = secondaryRule(row.secondary_uoms, row.secondary_uom)
+			if (props.operation === "stock_entry" && rule.mandatory.length) {
+				for (const cell of cells) {
+					if (Number(cell?.qty || 0) > 0 && !hasRequiredSecondaryQuantity(cell, rule, [form.from_warehouse, form.to_warehouse])) {
+						error.value = `Secondary Qty (${rule.mandatory.join(" / ")}) is required for ${row.name || "item"}.`
+						return
+					}
+				}
+			}
+		}
+	}
+	if (props.operation !== "stock_reconciliation" && positiveRows === 0) {
+		error.value = "Enter a quantity greater than zero for at least one Item."
+		return
+	}
+	if (submit && isCompletionEntry.value) {
+		const { summary } = dcComparison.value
+		if (summary.hasExceedsPending) {
+			error.value = `Quantity exceeds pending Transit quantity (${summary.exceedsPendingNotes.join(" · ")}).`
+			return
+		}
+		if (summary.allZero) {
+			error.value = "Enter a quantity greater than zero for at least one item."
+			return
+		}
+		const saved = await performSave(true)
+		if (saved && summary.hasPartial) {
+			toast.add({
+				severity: "success",
+				summary: "Partial transfer submitted",
+				detail: `Received ${summary.totalReceivingQty}; ${summary.totalRemainingQty} remains pending in Transit for ${form.against_id}.`,
+				life: 5000,
+			})
+		}
+		return
+	}
+	await performSave(submit)
+}
+
+async function performSave(submit) {
 	saving.value = true
 	saveMode.value = submit ? "submit" : "draft"
 	error.value = ""
@@ -181,10 +271,12 @@ async function save(submit) {
 		if (!submit) await load(true)
 		emit("changed", saved)
 		if (submit) emit("update:visible", false)
+		return saved
 	} catch (reason) {
 		const mapped = mapFieldError(reason, headerFields.value, "Unable to save this stock document.")
 		fieldErrors.value = mapped.fields
 		error.value = mapped.message
+		return null
 	}
 	finally { saving.value = false; saveMode.value = "" }
 }
@@ -221,7 +313,7 @@ function requestVisibility(value) {
 	})
 	emit("update:visible", false)
 }
-function emptyForm() { return { from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, comments: "" } }
+function emptyForm() { return { against: "", against_id: "", material_request: "", from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
 function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 </script>
 
@@ -235,7 +327,7 @@ function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 .fabric-stock-footer { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
 .fabric-stock-footer > div { display: flex; gap: 8px; }
 @media (max-width: 860px) { .fabric-operation-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
 	.fabric-operation-fields { grid-template-columns: 1fr; }
 	.fabric-stock-footer { align-items: stretch; flex-direction: column; }
 	.fabric-stock-footer > div { display: grid; grid-template-columns: 1fr; }

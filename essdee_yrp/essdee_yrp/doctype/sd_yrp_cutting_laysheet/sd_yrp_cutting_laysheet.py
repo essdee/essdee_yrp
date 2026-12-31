@@ -16,8 +16,7 @@ from six import string_types
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
-from yrp.stock.stock_ledger import make_sl_entries
-from yrp.utils import update_if_string_instance
+from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_get_warehouse_for_supplier,
 )
@@ -39,8 +38,9 @@ from essdee_yrp.cutting.parent_adapter import (
 	has_work_order,
 	increment_lay_no,
 	is_parent_completed,
+	reset_parent_status_on_laysheet_delete,
 	save_completed_incomplete_json,
-	update_parent_status_on_first_lay,
+	update_parent_status_on_laysheet_insert,
 	validate_parent_status,
 )
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_bundle_movement_ledger.sd_yrp_cut_bundle_movement_ledger import (
@@ -52,6 +52,8 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 from essdee_yrp.fabric_requirement import get_stich_details, get_stitching_combination
 from essdee_yrp.ipd_attribute_links import major_stitching_value
 from essdee_yrp.print_helpers import set_attribute_display_values
+from essdee_yrp.secondary_uom.ledger import make_sl_entries
+from essdee_yrp.time_and_action.cutting_dates import apply_cutting_plan
 
 
 def get_part_list(ipd_doc):
@@ -159,12 +161,17 @@ class SDYRPCuttingLaySheet(Document):
 
 	def after_insert(self):
 		parent_dt, parent_name = get_parent_ref(self)
-		if self.lay_no == 1:
-			update_parent_status_on_first_lay(parent_dt, parent_name)
+		update_parent_status_on_laysheet_insert(parent_dt, parent_name)
 		if parent_dt == "SD YRP Cutting Plan":
 			update_cutting_plan_dates(parent_name)
 		elif parent_dt == "SD YRP Cutting Order":
 			update_cutting_order_dates(parent_name)
+
+	def after_delete(self):
+		if not self.cutting_plan and not self.cutting_order:
+			return
+		parent_dt, parent_name = get_parent_ref(self)
+		reset_parent_status_on_laysheet_delete(parent_dt, parent_name)
 
 	def before_validate(self):
 		if not self.is_new():
@@ -278,6 +285,7 @@ class SDYRPCuttingLaySheet(Document):
 			self.item = ctx["item"]
 			self.lot = ctx.get("lot")
 			self.is_manual_entry = ctx.get("is_manual_entry") or 0
+			self.is_simple_cutting = ctx.get("is_simple_cutting") or 0
 			cut_marker_doc = frappe.get_doc("SD YRP Cutting Marker", self.cutting_marker)
 			detail_doc = get_detail_doc(parent_dt, parent_name)
 			self.is_set_item = detail_doc.is_set_item
@@ -742,7 +750,8 @@ def _web_parent_accepts_laysheet(parent_doc, parent_field):
 	if parent_doc.docstatus != 1:
 		return False
 	if parent_field == "cutting_plan":
-		return parent_doc.cp_status not in ("Planned", "Completed")
+		blocked = ("Completed",) if parent_doc.get("is_simple_cutting") else ("Planned", "Completed")
+		return parent_doc.cp_status not in blocked
 	return parent_doc.co_status != "Completed"
 
 
@@ -900,6 +909,8 @@ def create_web_laysheet(cutting_plan=None, values=None, cutting_order=None):
 		("SD YRP Cutter", "cutter", "Cutter"),
 	):
 		name = values.get(fieldname)
+		if not name and fieldname == "cutting_spreader" and parent_doc.get("is_simple_cutting"):
+			continue
 		if not name:
 			frappe.throw(f"Select {label}")
 		linked_doc = frappe.get_doc(doctype, name)
@@ -1093,7 +1104,7 @@ def get_cut_sheet_data(
 		for item in manual_details:
 			if item["multiplier"] == 0:
 				continue
-			if _attribute_value(item["colour"]) not in colours:
+			if not doc.is_simple_cutting and _attribute_value(item["colour"]) not in colours:
 				frappe.throw(f"There is no detail for Colour {_attribute_value(item['colour'])}")
 
 			for part_value in items:
@@ -1286,7 +1297,7 @@ def get_cut_sheet_data(
 	doc.save()
 
 	parent_dt, parent_name = get_parent_ref(doc)
-	if has_cloth_tracking(parent_dt) and not doc.get("cutting_bulk_lay_sheet"):
+	if has_cloth_tracking(parent_dt) and not doc.get("cutting_bulk_lay_sheet") and not doc.is_simple_cutting:
 		validate_cutting_plan_cloth_balance(doc, parent_name)
 
 	update_cutting_plan(doc_name, check_cp=True)
@@ -1516,20 +1527,27 @@ def print_labels(print_items, lay_no, doc_name, print_order, cutting_plan=None, 
 	# A retry with an already-submitted GRN must be a pure label regeneration.
 	# Reapplying update_cutting_plan here would count the same bundles twice.
 	if not work_order or not grn:
-		update_cutting_plan(doc_name)
-		if cutting_plan:
-			update_cutting_plan_dates(cutting_plan)
-		elif cutting_order:
-			update_cutting_order_dates(cutting_order)
-	if work_order and not grn:
-		update_cloth_stock(cls_doc, -1, 1)
-		grn = create_grn_entry(doc_name)
-		if _bundle_movement_enabled(cls_doc):
-			create_cut_bundle_ledger(cls_doc)
+		grn = post_laysheet_outputs(cls_doc, work_order) or grn
 	return {
 		"zpl": zpl,
 		"grn": grn,
 	}
+
+
+def post_laysheet_outputs(cls_doc, work_order, actual_date=None, size_secondary=None):
+	"""Book a LaySheet's cut quantities, cloth Dia conversion, GRN and bundle ledger; returns the GRN."""
+	update_cutting_plan(cls_doc.name)
+	if cls_doc.cutting_plan:
+		update_cutting_plan_dates(cls_doc.cutting_plan)
+	elif cls_doc.cutting_order:
+		update_cutting_order_dates(cls_doc.cutting_order)
+	if not work_order:
+		return None
+	update_cloth_stock(cls_doc, -1, 1)
+	grn = create_grn_entry(cls_doc.name, actual_date=actual_date, size_secondary=size_secondary)
+	if _bundle_movement_enabled(cls_doc):
+		create_cut_bundle_ledger(cls_doc)
+	return grn
 
 
 @frappe.whitelist()
@@ -1701,7 +1719,7 @@ def apply_laysheet_to_parent(cls_doc, check_cp=False):
 	ipd_doc = get_detail_doc(parent_dt, parent_name)
 	incomplete_items = json.loads(incomplete_items_json)
 	completed_items = json.loads(completed_items_json)
-	if cls_doc.is_manual_entry:
+	if cls_doc.is_manual_entry and not cls_doc.is_simple_cutting:
 		colours = []
 		for item in cls_doc.cutting_laysheet_details:
 			colours.append(_attribute_value(item.colour))
@@ -2057,13 +2075,22 @@ def apply_laysheet_to_parent(cls_doc, check_cp=False):
 @frappe.whitelist()
 def get_input_fields(cutting_marker, colour, select_attributes):
 	frappe.get_doc("SD YRP Cutting Marker", cutting_marker).check_permission("read")
-	inputs = []
 	select_attributes = update_if_string_instance(select_attributes)
 	cm_doc = frappe.get_doc("SD YRP Cutting Marker", cutting_marker)
-	panels = cm_doc.calculated_parts.split(",")
 	parent_dt, parent_name = get_parent_ref(cm_doc)
-	ipd_doc = get_detail_doc(parent_dt, parent_name)
-	if parent_dt == "SD YRP Cutting Order":
+	return get_panel_input_fields(
+		get_detail_doc(parent_dt, parent_name),
+		cm_doc.calculated_parts.split(","),
+		colour,
+		_attribute_value(select_attributes["colour"]),
+		is_cutting_order=parent_dt == "SD YRP Cutting Order",
+	)
+
+
+def get_panel_input_fields(ipd_doc, panels, colour, select_vals, is_cutting_order=False):
+	"""Major/set part and colour inputs for a lay of these panels in this colour."""
+	inputs = []
+	if is_cutting_order:
 		stich_attr_value = getattr(ipd_doc, "major_panel_value", None)
 		major_attr_value = getattr(ipd_doc, "major_attribute_value", None)
 		is_same_packing_attr = getattr(ipd_doc, "is_same_colour", False)
@@ -2071,7 +2098,6 @@ def get_input_fields(cutting_marker, colour, select_attributes):
 		stich_attr_value = major_stitching_value(ipd_doc)
 		major_attr_value = _attribute_value(ipd_doc.major_attribute_value)
 		is_same_packing_attr = ipd_doc.is_same_packing_attribute
-	select_vals = _attribute_value(select_attributes["colour"])
 	part_colours = {}
 	if ipd_doc.is_set_item:
 		stiching_details = {}
@@ -2592,33 +2618,50 @@ def _cutting_grn_output_rows(cls_doc, work_order, item_name, production_detail):
 			)
 			outputs[key]["quantity"] += flt(row.quantity) * flt(panel_qty.get(part) or 1)
 
-	for variant, quantity in _cutting_accessory_quantities(cls_doc).items():
-		outputs[(variant, _combination_key({}))] = {
+	for (variant, fabric_type), quantity in _cutting_accessory_quantities_by_type(cls_doc).items():
+		outputs[(variant, _combination_key({}), fabric_type)] = {
 			"item_variant": variant,
 			"quantity": quantity,
 			"set_combination": {},
+			"fabric_type": fabric_type,
 		}
 
 	default_received_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
 	pending_rows = []
+	from essdee_yrp.overrides.goods_received_note import (
+		_stamp_receivable_fabric_types,
+		normalize_cutting_grn_row_indexes,
+	)
 	from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 		get_work_order_defaults,
 	)
 
 	defaults = get_work_order_defaults(work_order.name)
+	_stamp_receivable_fabric_types(defaults.get("items") or [], work_order)
 	for row in defaults.get("items") or []:
 		row = frappe._dict(row)
 		row.quantity = 0
 		pending_rows.append(row)
 
-	for (variant, combination_key), output in outputs.items():
+	for output_key, output in outputs.items():
+		variant = output_key[0]
+		combination_key = output_key[1]
+		fabric_type = output.get("fabric_type") or ""
 		candidates = [
 			row
 			for row in pending_rows
 			if row.item_variant == variant and _combination_key(row.get("set_combination")) == combination_key
 		]
+		if fabric_type:
+			typed = [row for row in candidates if (row.get("fabric_type") or "") == fabric_type]
+			if typed:
+				candidates = typed
 		if not candidates:
 			variant_rows = [row for row in pending_rows if row.item_variant == variant]
+			if fabric_type:
+				typed = [row for row in variant_rows if (row.get("fabric_type") or "") == fabric_type]
+				if typed:
+					variant_rows = typed
 			if len(variant_rows) == 1:
 				candidates = variant_rows
 		if not candidates:
@@ -2628,10 +2671,6 @@ def _cutting_grn_output_rows(cls_doc, work_order, item_name, production_detail):
 			candidates[0],
 		)
 		target.quantity += output["quantity"]
-
-	from essdee_yrp.overrides.goods_received_note import (
-		normalize_cutting_grn_row_indexes,
-	)
 
 	return (
 		defaults,
@@ -2647,24 +2686,44 @@ def _cutting_accessory_quantities(cls_doc):
 	return quantities
 
 
-def _cutting_grn_consumed_rows(cls_doc):
+def _cutting_accessory_quantities_by_type(cls_doc):
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
 	quantities = {}
+	for row in cls_doc.get("cutting_laysheet_accessory_details") or []:
+		if flt(row.weight) > 0:
+			ft = get_fabric_type("accessory", row.get("accessory")) if row.get("accessory") else ""
+			key = (row.cloth_item_variant, ft)
+			quantities[key] = quantities.get(key, 0.0) + flt(row.weight)
+	return quantities
+
+
+def _cutting_grn_consumed_rows(cls_doc, *, split_by_fabric_type=False):
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
+	quantities = {}
+	colours = {}
+	main_label = get_fabric_type("cloth")
 	for row in cls_doc.cutting_laysheet_details:
-		quantities[row.cloth_item_variant] = quantities.get(row.cloth_item_variant, 0.0) + flt(
-			row.used_weight
-		)
+		key = (row.cloth_item_variant, main_label) if split_by_fabric_type else (row.cloth_item_variant, "")
+		quantities[key] = quantities.get(key, 0.0) + flt(row.used_weight)
+		colours.setdefault(key, set()).add(_attribute_value(row.colour))
 	for row in cls_doc.cutting_laysheet_accessory_details:
-		quantities[row.cloth_item_variant] = quantities.get(row.cloth_item_variant, 0.0) + flt(row.weight)
+		ft = get_fabric_type("accessory", row.get("accessory")) if (split_by_fabric_type and row.get("accessory")) else ""
+		key = (row.cloth_item_variant, ft)
+		quantities[key] = quantities.get(key, 0.0) + flt(row.weight)
 	rows = []
-	for variant, quantity in quantities.items():
+	for (variant, fabric_type), quantity in quantities.items():
 		if quantity <= 0:
 			continue
 		item = get_parent_item(variant)
 		rows.append(
 			{
 				"item_variant": variant,
+				"fabric_type": fabric_type,
 				"qty": quantity,
 				"uom": frappe.get_cached_value("Item", item, "stock_uom"),
+				"colours": colours.get((variant, fabric_type), set()),
 			}
 		)
 	return rows
@@ -2674,7 +2733,9 @@ def calculate_cutting_consumption_plan(grn):
 	"""Allocate weighed cloth/accessories across exact cutting output rows.
 
 	The physical input total is authoritative. Accessory inputs return to their
-	own receipt rows; the remaining cloth is distributed across panel quantities.
+	own receipt rows; the remaining cloth is distributed across the panel
+	quantities of the colours it was laid for, so each colour's panels carry
+	only that colour's cloth value.
 	The final panel receives the residual so rounding cannot lose cloth. Every output has
 	a deterministic production-value lineage without pretending that historical
 	multi-output GRNs can be reconstructed the same way after migration.
@@ -2698,16 +2759,27 @@ def calculate_cutting_consumption_plan(grn):
 		)
 	work_order = frappe.get_doc("YRP Work Order", grn.against_id)
 	deliverables = {}
+	has_typed_deliverables = False
 	for row in work_order.get("deliverables") or []:
 		if row.get("is_calculated"):
 			deliverables.setdefault((row.item_variant, row.uom), []).append(row)
+			if row.get("fabric_type"):
+				has_typed_deliverables = True
 	outputs = [row for row in grn.get("items") or [] if flt(row.get("stock_qty") or row.get("quantity")) > 0]
 	if not outputs:
 		return []
 	accessory_quantities = _cutting_accessory_quantities(cls_doc)
+	accessory_quantities_by_type = _cutting_accessory_quantities_by_type(cls_doc)
 	panel_outputs = [row for row in outputs if row.item_variant not in accessory_quantities]
+	packing_attribute = frappe.get_cached_value(
+		"YRP Item Production Detail", work_order.production_detail, "packing_attribute"
+	)
+	panel_colours = {
+		row.item_variant: get_variant_attr_details(row.item_variant).get(packing_attribute)
+		for row in panel_outputs
+	}
 	plan = []
-	for consumed in _cutting_grn_consumed_rows(cls_doc):
+	for consumed in _cutting_grn_consumed_rows(cls_doc, split_by_fabric_type=has_typed_deliverables):
 		candidates = deliverables.get((consumed["item_variant"], consumed.get("uom")), [])
 		if not candidates:
 			frappe.throw(
@@ -2715,6 +2787,11 @@ def calculate_cutting_consumption_plan(grn):
 					consumed["item_variant"], consumed.get("uom") or "", work_order.name
 				)
 			)
+		consumed_ft = consumed.get("fabric_type") or ""
+		if len(candidates) > 1 and consumed_ft:
+			typed_candidates = [row for row in candidates if (row.get("fabric_type") or "") == consumed_ft]
+			if typed_candidates:
+				candidates = typed_candidates
 		if len(candidates) > 1:
 			frappe.throw(
 				_(
@@ -2741,11 +2818,24 @@ def calculate_cutting_consumption_plan(grn):
 			with_valuation_rate=True,
 			**dimensions,
 		)
+		if has_typed_deliverables and consumed_ft:
+			acc_qty = flt(accessory_quantities_by_type.get((source.item_variant, consumed_ft))) * factor
+			acc_outputs = [
+				row
+				for row in outputs
+				if row.item_variant == source.item_variant
+				and (not row.get("fabric_type") or row.get("fabric_type") == consumed_ft)
+			]
+			if acc_qty <= 0:
+				acc_outputs = []
+		else:
+			acc_qty = flt(accessory_quantities.get(source.item_variant)) * factor
+			acc_outputs = [row for row in outputs if row.item_variant == source.item_variant]
 		allocations = _allocate_cutting_input(
 			input_stock_qty,
-			flt(accessory_quantities.get(source.item_variant)) * factor,
-			[row for row in outputs if row.item_variant == source.item_variant],
-			panel_outputs,
+			acc_qty,
+			acc_outputs,
+			[row for row in panel_outputs if panel_colours[row.item_variant] in consumed["colours"]],
 		)
 		assigned_stock_qty = 0.0
 		for output, share in allocations:
@@ -2799,7 +2889,7 @@ def _allocate_cutting_input(input_qty, accessory_qty, accessory_outputs, panel_o
 
 
 @frappe.whitelist()
-def create_grn_entry(doc_name):
+def create_grn_entry(doc_name, actual_date=None, size_secondary=None):
 	cls_doc = frappe.get_doc("SD YRP Cutting LaySheet", doc_name)
 	cls_doc.check_permission("write")
 	_lock_cutting_laysheet(doc_name)
@@ -2874,6 +2964,24 @@ def create_grn_entry(doc_name):
 	for dimension in ("lot", "received_type"):
 		if defaults.get(dimension) and grn.meta.get_field(dimension):
 			grn.set(dimension, defaults[dimension])
+	if actual_date and grn.meta.get_field("actual_date"):
+		grn.actual_date = getdate(actual_date)
+	if size_secondary:
+		from yrp.utils import get_variant_attr_details
+
+		from essdee_yrp.cutting.simple.secondary_uom import apply_managed_secondary_to_row
+
+		primary_attr = frappe.get_cached_value(
+			"YRP Item Production Detail", production_detail, "primary_item_attribute"
+		)
+		for receipt_row in receipt_rows:
+			if flt(receipt_row.get("quantity")) <= 0 or not primary_attr:
+				continue
+			size_val = get_variant_attr_details(receipt_row.get("item_variant")).get(primary_attr)
+			if size_val and size_secondary.get(size_val):
+				apply_managed_secondary_to_row(
+					receipt_row, size_secondary[size_val], receipt_row.get("item_variant")
+				)
 	grn.set("items", receipt_rows)
 
 	grn.flags.from_cls = True
@@ -2890,10 +2998,16 @@ def cancel_laysheet(doc_name):
 		frappe.throw("Only a System Manager can cancel a Cutting LaySheet")
 	_lock_cutting_laysheet(doc_name)
 	doc.reload()
+	cancel_laysheet_doc(doc)
+
+
+def cancel_laysheet_doc(doc):
+	"""Cancel a locked LaySheet: reverse its GRN, cloth conversion and bundle ledger, then recount the parent."""
 	if doc.status == "Cancelled":
 		frappe.throw("This Cutting LaySheet is already Cancelled")
-	if has_moved_bundles(doc_name):
+	if has_moved_bundles(doc.name):
 		frappe.throw("Some panels are moved, can't cancel the Cutting LaySheet")
+	previous_status = doc.status
 	doc.status = "Cancelled"
 	if doc.goods_received_note:
 		# Return the consumed input dia before converting it back to the Actual Dia.
@@ -2912,13 +3026,16 @@ def cancel_laysheet(doc_name):
 	doc.goods_received_note = None
 	# Save Cancelled first so the recalculation no longer counts this LaySheet as Label Printed.
 	_save_laysheet_terminal_transition(doc)
-	if doc.cutting_plan:
-		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import calculate_laysheets
+	if previous_status == "Label Printed":
+		if doc.cutting_plan:
+			from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import (
+				calculate_laysheets,
+			)
 
-		calculate_laysheets(doc.cutting_plan)
-		update_cutting_plan_dates(doc.cutting_plan)
-	elif doc.cutting_order:
-		calculate_cutting_order_laysheets(doc.cutting_order)
+			calculate_laysheets(doc.cutting_plan)
+			update_cutting_plan_dates(doc.cutting_plan)
+		elif doc.cutting_order:
+			calculate_cutting_order_laysheets(doc.cutting_order)
 
 
 @frappe.whitelist()
@@ -3001,6 +3118,7 @@ def update_cutting_plan_dates(cutting_plan):
 		},
 		update_modified=False,
 	)
+	apply_cutting_plan(cutting_plan)
 
 
 def update_cutting_order_dates(cutting_order):

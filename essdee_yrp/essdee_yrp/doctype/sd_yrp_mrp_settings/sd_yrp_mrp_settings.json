@@ -48,6 +48,7 @@
   "enable_grn_document_no_unique_restriction",
   "fiscal_year_start_date",
   "fiscal_year_end_date",
+  "supplier_bill_i2a_action",
   "work_order_tab",
   "work_order_section",
   "allow_excess_grn",
@@ -59,15 +60,21 @@
   "grn_cancellation_in_days",
   "dc_grn_letter_head",
   "time_and_action_tracking_order_report_days",
+  "ta_actual_date_percentage",
+  "ta_rescheduled_date_action",
   "column_break_xjuz",
   "received_type_list",
   "finishing_inward_process",
+  "finishing_inward_delivery_location",
   "additional_grn_submit_role",
+  "folding_lot_role",
   "quality_inspection_section",
   "default_major_aql_level",
   "column_break_aql",
   "default_minor_aql_level",
   "finishing_plan_ironing_process",
+  "secondary_stock_section",
+  "secondary_stock_warehouses",
   "sewing_plan_tab",
   "sewing_plan_status_summary",
   "type_wise_diff_summary",
@@ -79,6 +86,13 @@
   "sewing_input_qty_type",
   "partial_received_percentage",
   "partially_dispatched_percentage",
+  "sewing_ie_cadre_section",
+  "default_overhead_per_manday",
+  "default_target_cpm",
+  "ie_cadre_cb",
+  "default_target_npt_percent",
+  "ie_cadre_rates_sec",
+  "sewing_cadre_cost_rates",
   "cutting_plan_section",
   "cloth_allowance_percentage",
   "printer_list",
@@ -98,7 +112,10 @@
   "navigation_access_section",
   "desk_access_roles",
   "column_break_navigation_access",
-  "web_access_roles"
+  "web_access_roles",
+  "supplier_preference_tab",
+  "supplier_preference_section",
+  "supplier_preference"
  ],
  "fields": [
   {
@@ -225,9 +242,30 @@
    "label": "Time and Action Tracking Order Report Days"
   },
   {
+   "description": "Auto-set a Lot T&A action's actual date once production reaches this % of the cut quantity. Blank or 0 turns it off.",
+   "fieldname": "ta_actual_date_percentage",
+   "fieldtype": "Percent",
+   "label": "T&A Actual Date %"
+  },
+  {
+   "description": "Time and Action step whose Rescheduled Date is shown in the Planning Dashboard T&A Resc Date column. Defaults to DISPATCH when blank.",
+   "fieldname": "ta_rescheduled_date_action",
+   "fieldtype": "Link",
+   "label": "Dashboard T&A Resc Date Action",
+   "options": "SD YRP Action"
+  },
+  {
    "fieldname": "additional_grn_submit_role",
    "fieldtype": "Link",
    "label": "Additional GRN Submit Role",
+   "options": "Role"
+  },
+  {
+   "default": "Folding Lot Manager",
+   "description": "Only this role can mark a Lot as a Folding Lot and submit Work Orders for Folding Lots.",
+   "fieldname": "folding_lot_role",
+   "fieldtype": "Link",
+   "label": "Folding Lot Role",
    "options": "Role"
   },
   {
@@ -332,6 +370,12 @@
    "options": "YRP Process"
   },
   {
+   "fieldname": "finishing_inward_delivery_location",
+   "fieldtype": "Link",
+   "label": "Finishing Inward Delivery Location",
+   "options": "Supplier"
+  },
+  {
    "collapsible": 1,
    "fieldname": "purchase_invoice_section",
    "fieldtype": "Section Break",
@@ -371,6 +415,13 @@
    "fieldtype": "Date",
    "label": "Fiscal Year End Date",
    "mandatory_depends_on": "eval: doc.enable_vendor_bill_no_unique_restriction || doc.enable_grn_document_no_unique_restriction"
+  },
+  {
+   "description": "I2A Action that reads GRN numbers and the supplier from an uploaded supplier bill on Bill Tracking.",
+   "fieldname": "supplier_bill_i2a_action",
+   "fieldtype": "Link",
+   "label": "Supplier Bill I2A Action",
+   "options": "I2A Action"
   },
   {
    "fieldname": "senior_merch_role",
@@ -551,6 +602,17 @@
    "options": "YRP Process"
   },
   {
+   "fieldname": "secondary_stock_section",
+   "fieldtype": "Section Break",
+   "label": "Secondary Stock"
+  },
+  {
+   "fieldname": "secondary_stock_warehouses",
+   "fieldtype": "Table",
+   "label": "Secondary Stock Warehouses",
+   "options": "SD YRP Secondary Stock Warehouse"
+  },
+  {
    "fieldname": "sewing_plan_tab",
    "fieldtype": "Tab Break",
    "label": "Sewing Plan"
@@ -651,11 +713,66 @@
    "fieldtype": "Table MultiSelect",
    "label": "Web Access Roles",
    "options": "SD YRP Navigation Access Role"
+  },
+  {
+   "fieldname": "sewing_ie_cadre_section",
+   "fieldtype": "Section Break",
+   "label": "Sewing IE & Cadre Costing"
+  },
+  {
+   "fieldname": "default_overhead_per_manday",
+   "fieldtype": "Currency",
+   "label": "Default Overhead / Manday",
+   "default": "98.343"
+  },
+  {
+   "fieldname": "default_target_cpm",
+   "fieldtype": "Currency",
+   "label": "Default Target CPM",
+   "default": "1.9"
+  },
+  {
+   "fieldname": "ie_cadre_cb",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_target_npt_percent",
+   "fieldtype": "Percent",
+   "label": "Default Target NPT (%)",
+   "default": "1"
+  },
+  {
+   "fieldname": "ie_cadre_rates_sec",
+   "fieldtype": "Section Break",
+   "label": "Unit-wise Cadre Cost Rates"
+  },
+  {
+   "fieldname": "sewing_cadre_cost_rates",
+   "fieldtype": "Table",
+   "label": "Sewing Cadre Cost Rates",
+   "options": "SD YRP Sewing Cadre Cost Rate"
+  },
+  {
+   "fieldname": "supplier_preference_tab",
+   "fieldtype": "Tab Break",
+   "label": "Supplier Preference"
+  },
+  {
+   "fieldname": "supplier_preference_section",
+   "fieldtype": "Section Break",
+   "label": "Supplier Preference"
+  },
+  {
+   "description": "Map users to one or more documents (e.g. Supplier). When Supplier entries are mapped for a user, To Supplier pickers across Essdee YRP show only those suppliers.",
+   "fieldname": "supplier_preference",
+   "fieldtype": "Table",
+   "label": "Supplier Preference",
+   "options": "SD YRP Supplier Preference"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-06 12:00:00.000000",
+ "modified": "2026-12-31 10:40:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP MRP Settings",

@@ -792,6 +792,24 @@ class MigrationLiveAdapterTest(unittest.TestCase):
 			self.assertEqual(result["status"], status)
 			self.assertNotIn("source-hash", str(result["failures"]))
 
+	def test_approved_frappe_verifier_accepts_the_kept_login_hash_of_an_existing_user_only(self):
+		document = {"doctype": "User", "name": "user@example.test", "__migration_login_hash": "source-hash"}
+		source = SimpleNamespace(iter_approved_frappe_documents=lambda: iter([document]))
+		verification = {"documents": 1, "values": 1, "skipped_password_values": 0, "failures": []}
+		cases = (({document["name"]: document["name"]}, "Pass"), ({"other@example.test": "x"}, "Failed"))
+		for preserved_users, status in cases:
+			with (
+				self.subTest(preserved_users=preserved_users),
+				patch("essdee_yrp.migration.live._prepare_approved_frappe_document", return_value=document),
+				patch("essdee_yrp.migration.live._verify_transformed_value_batch", return_value=verification),
+				patch("essdee_yrp.migration.live._reconcile_approved_user_unique_values", return_value={}),
+				patch("essdee_yrp.migration.live.frappe.db.sql", return_value=(("target-hash",),)),
+			):
+				result = _verify_approved_frappe_data(
+					SimpleNamespace(), source, preserved_users=preserved_users
+				)
+			self.assertEqual(result["status"], status)
+
 	def test_purchase_invoice_flush_projects_rows_before_upsert(self):
 		target = Mock()
 		target_document = {"doctype": "YRP Purchase Invoice", "name": "MPI-1"}
@@ -3368,6 +3386,27 @@ class ItemMigrationRolesTest(unittest.TestCase):
 			self.assertRaisesRegex(ValueError, "Ambiguous Item names"),
 		):
 			get_canonical_item_names(["FABRIC"])
+
+	def merge_existing_item(self, source_flag, has_variants=1):
+		item = {"name": "Vest", "has_variants": has_variants}
+		with self.item_lookup([{**item, "is_stock_item": 0}]):
+			return _prepare_item_migration_documents("Item", [{**item, "is_stock_item": source_flag}])[0]
+
+	def test_source_stock_template_marks_the_existing_item(self):
+		self.assertEqual(self.merge_existing_item(1)["is_stock_item"], 1)
+
+	def test_existing_stock_flag_is_never_lowered_or_set_on_other_items(self):
+		self.assertNotIn("is_stock_item", self.merge_existing_item(0))
+		self.assertNotIn("is_stock_item", self.merge_existing_item(1, has_variants=0))
+
+	def test_verification_reports_a_source_stock_template_left_without_the_flag(self):
+		from essdee_yrp.migration.live import _verify_item_role
+
+		document = {"name": "Vest", "is_stock_item": 1}
+		for flag, expected in ((1, 0), (0, 1)):
+			failures = []
+			_verify_item_role(document, "template", {"has_variants": 1, "is_stock_item": flag}, {}, failures)
+			self.assertEqual(len(failures), expected)
 
 	def test_all_target_variant_parents_are_checked(self):
 		from essdee_yrp.migration.live import _verify_target_variant_parents

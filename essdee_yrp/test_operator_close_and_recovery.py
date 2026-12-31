@@ -1,5 +1,5 @@
 from unittest import TestCase
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import frappe
 from yrp.yrp.doctype.yrp_purchase_invoice import yrp_purchase_invoice as purchase_invoice
@@ -58,15 +58,22 @@ class TestWorkOrderCloseDetails(TestCase):
 			order_by="creation asc",
 			limit_page_length=0,
 		)
-		get_all.assert_called_once_with(
-			"SD YRP WO Recut Detail",
-			filters={
-				"parent": ["in", [row.name for row in parents]],
-				"parenttype": "SD YRP WO Recut",
-				"parentfield": "wo_recut_details",
-			},
-			fields=["*"],
-			order_by="parent asc, idx asc",
+		# Meta loading may also call get_all, so check only the recut child query.
+		recut_queries = [c for c in get_all.call_args_list if c.args[:1] == ("SD YRP WO Recut Detail",)]
+		self.assertEqual(
+			recut_queries,
+			[
+				call(
+					"SD YRP WO Recut Detail",
+					filters={
+						"parent": ["in", [row.name for row in parents]],
+						"parenttype": "SD YRP WO Recut",
+						"parentfield": "wo_recut_details",
+					},
+					fields=["*"],
+					order_by="parent asc, idx asc",
+				)
+			],
 		)
 
 	def test_no_visible_recuts_skips_child_query(self):
@@ -91,7 +98,7 @@ class TestWorkOrderCloseDetails(TestCase):
 		with (
 			patch.object(frappe, "get_doc", return_value=doc),
 			patch.object(purchase_invoice, "get_merch_roles", return_value="merch_manager"),
-			patch.object(purchase_invoice, "_override_pi_approve", return_value=False),
+			patch.object(purchase_invoice, "is_work_order_close_check_skipped", return_value=False),
 			patch.object(
 				purchase_invoice,
 				"check_all_wo_closed",
@@ -106,6 +113,24 @@ class TestWorkOrderCloseDetails(TestCase):
 			),
 		):
 			purchase_invoice.approve_invoice("PI-1")
+
+	def test_telegram_pi_approval_skips_work_order_close_check_for_system_manager(self):
+		from essdee_yrp.telegram_approval import adapters
+
+		doc = frappe._dict(name="PI-1", against="YRP Work Order")
+		status = {"all_closed": False, "open_work_orders": ["WO-OPEN"], "close_request_wos": []}
+		for roles, blocked in ((["System Manager"], False), (["Merch Manager"], True)):
+			with (
+				self.subTest(roles=roles),
+				patch.object(frappe, "get_roles", return_value=roles),
+				patch.object(purchase_invoice, "_override_pi_approve", return_value=False),
+				patch.object(purchase_invoice, "check_all_wo_closed", return_value=status),
+			):
+				if blocked:
+					with self.assertRaisesRegex(adapters.TelegramApprovalStateError, "WO-OPEN"):
+						adapters._validate_purchase_invoice_work_orders(doc)
+				else:
+					adapters._validate_purchase_invoice_work_orders(doc)
 
 
 class TestSewingPlanSkipNotice(TestCase):
@@ -192,7 +217,7 @@ class TestCutPanelTransactionRecovery(TestCase):
 					movement_workspace, "_get_submitted_movement", return_value=frappe._dict(name="CPM-1")
 				),
 				patch.object(frappe, "has_permission", return_value=True),
-				patch.object(movement_workspace, "get_active_root_transactions", return_value=[]),
+				patch.object(movement_workspace, "get_submitted_root_transactions", return_value=[]),
 				patch.object(movement_workspace, "build_stock_entry_defaults", return_value={}),
 				patch.object(movement_workspace, "new_transaction_from_defaults", return_value=doc),
 				patch.object(movement_workspace, "_transaction_record", return_value={}),

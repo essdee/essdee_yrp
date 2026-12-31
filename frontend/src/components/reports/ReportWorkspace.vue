@@ -22,7 +22,7 @@ import { useRoute, useRouter } from "vue-router"
 
 import { usePageTitle } from "../../composables/usePageTitle.js"
 import CollapsibleNavList from "../navigation/CollapsibleNavList.vue"
-import { chooseReport, readRememberedReport, rememberReport } from "./reportWorkspace.js"
+import { chooseReport, clearRememberedReport, readRememberedReport, rememberReport } from "./reportWorkspace.js"
 
 /** Master-detail report picker: searchable list of report links on the left, selected report on the right, kept in the URL. */
 const props = defineProps({
@@ -30,13 +30,17 @@ const props = defineProps({
 	label: { type: String, default: "Reports" },
 	queryKey: { type: String, default: "report" },
 	storageKey: { type: String, default: "" },
+	remember: { type: Boolean, default: false },
 	keepAlive: { type: Boolean, default: false },
 })
 const route = useRoute()
 const router = useRouter()
 const storageId = computed(() => props.storageKey || route.path || "reports")
 const mobileInputId = `report-workspace-${Math.random().toString(36).slice(2, 8)}`
-const remembered = ref(readRememberedReport(storageId.value))
+if (!props.remember) {
+	clearRememberedReport(storageId.value)
+}
+const remembered = ref(props.remember ? readRememberedReport(storageId.value) : "")
 
 const hasList = computed(() => props.reports.length > 1)
 const navItems = computed(() => props.reports.map(report => ({
@@ -47,14 +51,14 @@ const navItems = computed(() => props.reports.map(report => ({
 	to: { query: { ...route.query, [props.queryKey]: report.value }, hash: route.hash },
 })))
 const selected = computed({
-	get: () => chooseReport(props.reports, route.query?.[props.queryKey], remembered.value),
+	get: () => chooseReport(props.reports, route.query?.[props.queryKey], props.remember ? remembered.value : ""),
 	set: value => router.replace({ query: { ...route.query, [props.queryKey]: value }, hash: route.hash }),
 })
 const current = computed(() => props.reports.find(report => report.value === selected.value))
 usePageTitle(() => current.value?.label)
 
 watch(() => route.query?.[props.queryKey], value => {
-	if (!value || !props.reports.some(report => report.value === value)) return
+	if (!props.remember || !value || !props.reports.some(report => report.value === value)) return
 	remembered.value = value
 	rememberReport(storageId.value, value)
 })
@@ -89,7 +93,7 @@ watch(() => route.query?.[props.queryKey], value => {
 	min-width: 0;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
 	.report-workspace {
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--erp-space-2);

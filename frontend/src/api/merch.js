@@ -99,6 +99,10 @@ export function getIpdChanges(name) {
 	return callMethod(`${IPD_METHOD}.get_ipd_changes`, { name })
 }
 
+export function getIpdApprovalSummary(name) {
+	return callRead(`${IPD_METHOD}.get_ipd_approval_summary`, { name })
+}
+
 export function getAttributeValueUsage(name, attribute, values, draft = null) {
 	return callMethod(`${IPD_METHOD}.get_attribute_value_usage`, { name, attribute, values, draft })
 }
@@ -139,9 +143,9 @@ export function getProcessCostEditor(name = null, lot = null, duplicateFrom = nu
 	return callMethod(`${PROCESS_COST_METHOD}.get_process_cost_editor`, { name, lot, duplicate_from: duplicateFrom })
 }
 
-export function getProcessCostGrid(values) {
+export function getProcessCostGrid(values, prefillItem = false) {
 	const { lot, process_name, item, attribute } = values
-	return callMethod(`${PROCESS_COST_METHOD}.get_process_cost_grid`, { lot, process_name, item, attribute })
+	return callMethod(`${PROCESS_COST_METHOD}.get_process_cost_grid`, { lot, process_name, item, attribute, prefill_item: prefillItem ? 1 : 0 })
 }
 
 export function saveProcessCost(values, name = null, expectedModified = null) {
@@ -160,4 +164,26 @@ export async function searchProcessCostAttributes(values, text = "") {
 	return callMethod(`${PROCESS_COST_METHOD}.search_process_cost_attributes`, {
 		item: values.item, lot: values.lot, process_name: values.process_name, text,
 	})
+}
+
+const GRAMMAGE_METHOD = "essdee_yrp.merch.laysheet_grammage_approval"
+
+export function getPendingGrammageLaySheets(filters) {
+	return callMethod(`${GRAMMAGE_METHOD}.get_pending_laysheets`, filters)
+}
+
+export function approveGrammageLaySheets(laysheets) {
+	return callMethod(`${GRAMMAGE_METHOD}.approve_laysheets`, { laysheets })
+}
+
+const VALUATION_METHOD = "essdee_yrp.valuation_tree.api"
+
+/** Last computed valuation tree of a Lot and its job status; never computes. */
+export function getLotValuation(lot) {
+	return callMethod(`${VALUATION_METHOD}.get_lot_valuation`, { lot })
+}
+
+/** Queues the Lot's valuation job; a job already queued or running for the Lot is reused. */
+export function enqueueLotValuation(lot) {
+	return callMethod(`${VALUATION_METHOD}.enqueue_lot_valuation`, { lot })
 }

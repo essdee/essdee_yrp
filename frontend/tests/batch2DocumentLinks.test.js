@@ -13,6 +13,7 @@ import * as groups from '../src/engine/stock/groupItemsForDisplay.js'
 import * as workOrderTotals from '../src/departments/fabric-store/workOrderTotals.js'
 import * as stockItemComposer from '../src/utils/stockItemComposer.js'
 import * as stockItemTotals from '../src/engine/stock/stockItemTotals.js'
+import * as secondaryQuantities from '../src/engine/stock/secondaryQuantities.js'
 import * as lotViews from '../src/departments/purchase/lot/lotViews.js'
 import * as lotEditor from '../src/departments/purchase/lot/lotEditor.js'
 import * as lotLayout from '../src/departments/purchase/lot/lotLayout.js'
@@ -36,7 +37,7 @@ const defaults = {
  '../../utils/documentValues.js': values, '../../utils/documentOverview.js': overview,
  './entryGrid.js': grid, './childTableFields.js': childFields,
  '../../engine/stock/groupItemsForDisplay.js': groups,
- '../../utils/stockItemComposer.js': stockItemComposer, '../../engine/stock/stockItemTotals.js': stockItemTotals,
+ '../../utils/stockItemComposer.js': stockItemComposer, '../../engine/stock/stockItemTotals.js': stockItemTotals, '../../engine/stock/secondaryQuantities.js': secondaryQuantities,
  './lotViews.js': lotViews, './lotEditor.js': lotEditor, '../../purchase/lot/lotEditor.js': lotEditor,
  '../../purchase/lot/lotViews.js': lotViews, '../../../engine/lotClothProgram.js': program,
  './processCostViews.js': costViews, './purchaseViews.js': priceViews, './lotOcrView.js': lotOcrView,
@@ -130,7 +131,7 @@ function ipdFields(readonly) {
   { fieldname: 'stitching_process', label: 'Process' }, { fieldname: 'primary_item_attribute', label: 'Attribute' },
   { fieldname: 'pack_in_stage', label: 'Stage' }, { fieldname: 'data', label: 'Data', fieldtype: 'Data' },
  ]
- const editor = { readonly, context: { link_names: { fields: { pack_in_stage: { value: 'IAV/1', name: 'IAV/1' } } } }, draft: { copied_from: 'IPD/1', approved_by: 'U', stitching_process: 'Stitching', primary_item_attribute: 'Size', pack_in_stage: 'IAV/1', data: 'Plain' }, fields: Object.fromEntries(fields.slice(0, 5).map((field, index) => [field.fieldname, { fieldtype: 'Link', options: ['YRP Item Production Detail','User','YRP Process','Item Attribute','YRP Item Attribute Value'][index] }])), registerFocus: () => () => {} }
+ const editor = { readonly, canEdit: () => !readonly, context: { link_names: { fields: { pack_in_stage: { value: 'IAV/1', name: 'IAV/1' } } } }, draft: { copied_from: 'IPD/1', approved_by: 'U', stitching_process: 'Stitching', primary_item_attribute: 'Size', pack_in_stage: 'IAV/1', data: 'Plain' }, fields: Object.fromEntries(fields.slice(0, 5).map((field, index) => [field.fieldname, { fieldtype: 'Link', options: ['YRP Item Production Detail','User','YRP Process','Item Attribute','YRP Item Attribute Value'][index] }])), registerFocus: () => () => {} }
  const child = component('departments/merch/ipd/sections/IpdFields', { '../useIpdEditor.js': { IPD_EDITOR_KEY: ipdKey }, '../ipdEditor.js': { stableStringify: JSON.stringify } })
  return mountComponent({ setup() { Vue.provide(ipdKey, editor); return () => Vue.h(child, { fields }) } })
 }
@@ -240,7 +241,7 @@ test('B7 Item Price header, attribute and tiers retain labels and raw targets', 
 }))
 
 test('B5 IpdFields uses actual meta for Select presentations and normalized stage labels', () => readable(() => {
- const editor = { readonly: true, draft: { pack_in_stage: 'Cut' }, fields: { pack_in_stage: { fieldtype: 'Link', options: 'YRP Item Attribute Value' } }, context: { link_names: { fields: { pack_in_stage: { value: 'Cut', name: 'IAV/1' } } } }, registerFocus: () => () => {} }
+ const editor = { readonly: true, canEdit: () => false, draft: { pack_in_stage: 'Cut' }, fields: { pack_in_stage: { fieldtype: 'Link', options: 'YRP Item Attribute Value' } }, context: { link_names: { fields: { pack_in_stage: { value: 'Cut', name: 'IAV/1' } } } }, registerFocus: () => () => {} }
  const child = component('departments/merch/ipd/sections/IpdFields', { '../useIpdEditor.js': { IPD_EDITOR_KEY: ipdKey }, '../ipdEditor.js': { stableStringify: JSON.stringify } })
  const root = mountComponent({ setup() { Vue.provide(ipdKey, editor); return () => Vue.h(child, { fields: [{ fieldname: 'pack_in_stage', label: 'Stage', fieldtype: 'Select', options: ['Cut'] }] }) } })
  assert.deepEqual(links(root), [['Cut', '/desk/yrp-item-attribute-value/IAV%2F1']])
@@ -273,7 +274,6 @@ test('B5 IPD grid columns declare only their actual Link targets', () => {
   'sections/IpdProcessesSection.vue': { process_name: 'YRP Process', process_item: 'Item', in_stage: 'YRP Item Attribute Value' },
   'sections/IpdCuttingSection.vue': { cloth: 'Item' },
   'cloth/IpdYarnRatioSection.vue': { yarn_item: 'Item', colour: 'YRP Item Attribute Value', yarn_colour: 'YRP Item Attribute Value' },
-  'cloth/IpdFabricProcessesSection.vue': { fabric_process: 'YRP Process', input_item: 'Item', output_item: 'Item', attribute: 'Item Attribute' },
  }
  for (const [path, fields] of Object.entries(definitions)) {
   const source = readFileSync(resolve(`frontend/src/departments/merch/ipd/${path}`), 'utf8')

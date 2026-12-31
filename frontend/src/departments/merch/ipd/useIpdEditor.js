@@ -13,7 +13,7 @@ import {
 	saveIpdBomMapping,
 } from "../../../api/merch.js"
 import { preserveListNavigationState } from "../../../router/listDocumentNavigation.js"
-import { MERCH_ROUTES, ipdEditRoute, ipdRoute } from "../merchViews.js"
+import { MERCH_IPD_ROUTES, ipdEditRoute, ipdRoute } from "../merchViews.js"
 import {
 	CHOICES,
 	GRID_FIELDS,
@@ -45,7 +45,7 @@ export const IPD_EDITOR_KEY = Symbol("ipd-editor")
 const GRID_DEBOUNCE_MS = 400
 const CHECK_IDLE_MS = 1200
 
-export function useIpdEditor(initialName) {
+export function useIpdEditor(initialName, ipdRoutes = MERCH_IPD_ROUTES) {
 	const route = useRoute()
 	const router = useRouter()
 	const toast = useToast()
@@ -87,6 +87,12 @@ export function useIpdEditor(initialName) {
 	const isNew = computed(() => !name.value)
 	const capabilities = computed(() => payload.value?.capabilities || {})
 	const approvedEdits = computed(() => !capabilities.value.edit?.allowed && Boolean(capabilities.value.approved_edits?.allowed))
+	// Approved IPDs and users without IPD write permission get view-only editors.
+	const viewOnly = computed(() => Boolean(payload.value) && !capabilities.value.edit?.allowed)
+	// On approved IPDs only the server's approved-edit fields (IPD processes, packing mapping/combo, embellishment) open.
+	const approvedFields = computed(() => new Set(approvedEdits.value ? capabilities.value.approved_edits?.fields || [] : []))
+	const canEdit = (fieldname) => !viewOnly.value || approvedFields.value.has(fieldname)
+	const canEditMappings = computed(() => !viewOnly.value)
 	const fields = computed(() => payload.value?.fields || {})
 	const isDirty = computed(() => dirtyKeys.value.size > 0)
 	const sections = computed(() => sectionsFor(Boolean(record.value.is_cloth_item)))
@@ -240,7 +246,7 @@ export function useIpdEditor(initialName) {
 		if (!skeleton) { gridDrift.value = { ...gridDrift.value, [gridKey]: { differs: false, dropped: 0, error: error || "" } }; return }
 		if (snapshot !== undefined && snapshot !== stableStringify(draft[field])) { queueGrids([gridKey]); return }
 		const merged = mergeGrid(gridKey, skeleton, draft[field])
-		if (gridDiffers(gridKey, merged.value, draft[field])) setValue(field, merged.value, { skipGrids: wanted })
+		if (canEdit(field) && gridDiffers(gridKey, merged.value, draft[field])) setValue(field, merged.value, { skipGrids: wanted })
 		gridDrift.value = { ...gridDrift.value, [gridKey]: { differs: false, dropped: merged.dropped, error: "" } }
 	}
 	function applyGrid(gridKey) {
@@ -291,7 +297,14 @@ export function useIpdEditor(initialName) {
 		if (isNew.value) return createDraft()
 		if (acting.value || !isDirty.value || hasInvalidCells()) return
 		await persist("save", () => saveIpd(patch(), { name: name.value, expectedModified: record.value.modified }))
-		if (!actionError.value) toast.add({ severity: "success", summary: "IPD saved", detail: name.value, life: 3500 })
+		if (!actionError.value) {
+			toast.add({
+				severity: "success",
+				summary: payload.value?.matrix_regenerated ? "IPD saved & process matrix regenerated" : "IPD saved",
+				detail: name.value,
+				life: 3500,
+			})
+		}
 	}
 	async function createDraft() {
 		if (!isNew.value || acting.value || !draft.item || hasInvalidCells()) return
@@ -299,7 +312,7 @@ export function useIpdEditor(initialName) {
 		if (!created) return
 		navigatingInternally.value = true
 		try {
-			await router.replace(ipdEditRoute(created, { hash: route.hash, state: preserveListNavigationState(created, record.value.modified) }))
+			await router.replace(ipdEditRoute(created, { hash: route.hash, state: preserveListNavigationState(created, record.value.modified) }, ipdRoutes))
 		} finally {
 			navigatingInternally.value = false
 		}
@@ -387,7 +400,7 @@ export function useIpdEditor(initialName) {
 	}))
 	const api = reactive({
 		draft: readonly(draft), context, grids, gridDrift, fields, record, checks, isNew, sections, states,
-		capabilities, isDirty, acting, readonly: approvedEdits, approvedEdits, approve,
+		capabilities, isDirty, acting, readonly: viewOnly, approvedEdits, canEdit, canEditMappings, approve,
 		problemsFor: (sectionKey) => problemsFor(checks.value, sectionKey),
 		cellError: (field, rowKey, column) => gridErrors(checks.value, field)?.[rowKey]?.[column ?? ""] || "",
 		gridErrors: (field) => gridErrors(checks.value, field),
@@ -397,10 +410,10 @@ export function useIpdEditor(initialName) {
 	const invalidRegistry = { report: reportInvalidCells }
 
 	function recordLocation(recordName = name.value, modified = record.value.modified) {
-		return ipdRoute(recordName, { hash: route.hash, state: preserveListNavigationState(recordName, modified) })
+		return ipdRoute(recordName, { hash: route.hash, state: preserveListNavigationState(recordName, modified) }, ipdRoutes)
 	}
 	function cancel() {
-		return isNew.value ? router.push({ name: MERCH_ROUTES.ipds }) : router.push(recordLocation())
+		return isNew.value ? router.push({ name: ipdRoutes.list }) : router.push(recordLocation())
 	}
 	function followName(nextName) {
 		if ((nextName || "") === name.value) return

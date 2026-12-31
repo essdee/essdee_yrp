@@ -13,13 +13,14 @@
 			<EntryGrid
 				v-if="grid.rows.length"
 				ref="setGrid" validation-field="set_item_detail"
+				settings-doctype="YRP Item Production Detail" settings-child-doctype="set_item_detail" lock-columns
 				title="Colour of each part"
 				meta="Rows follow the packing colours"
 				:row-header-label="draft.packing_attribute || 'Colour'"
 				:rows="grid.rows"
 				:columns="grid.columns"
 				:model-value="grid.model"
-				:readonly="editor.readonly"
+				:readonly="!editor.canEdit('set_item_detail')"
 				:errors="editor.gridErrors('set_item_detail')"
 				:toolbar="[]"
 				:fill-shortcuts="false"

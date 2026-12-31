@@ -2,13 +2,16 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
+from frappe.utils import cint, flt
 
+from essdee_yrp.finishing.alternative_transfers import get_alternative_transfers
 from essdee_yrp.merch import lot_process_rules as rules
 from essdee_yrp.merch.lot_process_data import LotFlowData
 from essdee_yrp.merch.lot_process_flow import cutting_cloth, item_identity
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics
 from essdee_yrp.planning.dashboard.processes import LotProcesses
 from essdee_yrp.planning.dashboard.production_orders import LOT_FIELDS
+from essdee_yrp.planning.dashboard.set_quantities import get_set_ipd_info
 
 
 def get_process_row(lot, process):
@@ -31,13 +34,51 @@ def get_process_row(lot, process):
 	return row
 
 
+def _resolve_set_detail_info(data):
+	"""Return (parts_count, part_attribute, data_parts) for a LotFlowData instance."""
+	ipd = getattr(data, "ipd", None)
+	ipd_name = getattr(ipd, "name", None) or getattr(getattr(data, "doc", None), "production_detail", None)
+	data_parts = cint(getattr(data, "parts", 1)) or 1
+	if not ipd_name:
+		return 1, None, data_parts
+	info = get_set_ipd_info([ipd_name]).get(ipd_name)
+	if not info:
+		return 1, None, data_parts
+	parts_count = cint(info.get("parts_count")) or data_parts
+	return parts_count, info.get("part_attribute"), data_parts
+
+
+def _scale_whole_set_items(items, data, parts_count, part_attribute):
+	"""Scale whole-set (part-less) Calculated Item rows by `parts_count` so Process Detail shows component pieces."""
+	if parts_count <= 1 or not part_attribute or not items:
+		return items
+	variants = [item["item_variant"] for item in items if item.get("item_variant")]
+	attrs = data.attributes(variants) if variants and hasattr(data, "attributes") else {}
+	scaled = []
+	for item in items:
+		if attrs.get(item.get("item_variant"), {}).get(part_attribute):
+			scaled.append(item)
+		else:
+			scaled.append(
+				{
+					**item,
+					"quantity": flt(item.get("quantity")) * parts_count,
+					"delivered_quantity": flt(item.get("delivered_quantity")) * parts_count,
+					"received_qty": flt(item.get("received_qty")) * parts_count,
+				}
+			)
+	return scaled
+
+
 def get_process_detail(lot, process):
 	"""Size and colour detail of one process of a lot for the Size-wise and Colour-wise popups."""
 	row = get_process_row(lot, process)
 	data = LotFlowData(lot)
 	names = {order["name"] for order in row["work_orders"]}
 	is_cloth = row["kind"] == "cloth"
-	items = [item for item in data.calculated_items if item["parent"] in names]
+	raw_items = [item for item in data.calculated_items if item["parent"] in names]
+	parts_count, part_attribute, _data_parts = _resolve_set_detail_info(data)
+	items = _scale_whole_set_items(raw_items, data, parts_count, part_attribute) if not is_cloth else raw_items
 	return {
 		"lot": lot,
 		"item": data.doc.item,
@@ -46,16 +87,56 @@ def get_process_detail(lot, process):
 		"status": row["status"],
 		"sizes": data.sizes,
 		"grid": rules.size_grid(items, item_identity(data, items)) if data.ipd and not is_cloth else [],
-		"packing": get_packing(data, names) if row["kind"] == "packing" and data.ipd else None,
+		"packing": get_packing(data, names, scaled_items=items) if row["kind"] == "packing" and data.ipd else None,
 		"cloth": cutting_cloth(data, names) if row["kind"] == "cutting" else [],
 		"fabrics": get_fabrics(data, names) if is_cloth else [],
 		"work_orders": row["work_orders"],
 	}
 
 
-def get_packing(data, names):
+def get_packing(data, names, scaled_items=None):
 	packing = data.packing(names)
-	return {key: packing[key] for key in ("planned", "delivered", "received", "dispatch", "finishing_plans")}
+	parts_count, part_attribute, data_parts = _resolve_set_detail_info(data)
+
+	def scale(values, factor):
+		if factor <= 1 or not isinstance(values, dict):
+			return values
+		return {size: flt(quantity * factor, 3) for size, quantity in values.items()}
+
+	delivered = packing["delivered"]
+	if parts_count > 1 and part_attribute and hasattr(data, "size_of") and hasattr(data, "attributes"):
+		source_items = scaled_items
+		if source_items is None and hasattr(data, "calculated_items"):
+			raw_items = [item for item in data.calculated_items if item["parent"] in names]
+			source_items = _scale_whole_set_items(raw_items, data, parts_count, part_attribute)
+		if source_items:
+			size_of = data.size_of(data.attributes(item["item_variant"] for item in source_items if item.get("item_variant")))
+			recomputed = defaultdict(float)
+			for item in source_items:
+				recomputed[size_of(item["item_variant"])] += flt(item.get("delivered_quantity"))
+			delivered = dict(recomputed)
+
+	return {
+		"planned": scale(packing["planned"], data_parts),
+		"delivered": delivered,
+		"received": scale(packing["received"], parts_count),
+		"dispatch": scale(packing["dispatch"], parts_count),
+		"finishing_plans": packing["finishing_plans"],
+		"alternatives": get_alternative_sizes(data),
+	}
+
+
+def get_alternative_sizes(data):
+	"""Alternative lots of the lot with the pieces moved per size."""
+	rows = get_alternative_transfers([data.doc.name], per_variant=True).get(data.doc.name, [])
+	size_of = data.size_of(data.attributes(variant for row in rows for variant in row["variants"]))
+	result = []
+	for row in rows:
+		sizes = defaultdict(float)
+		for variant, quantity in row.pop("variants").items():
+			sizes[size_of(variant)] += quantity
+		result.append({**row, "sizes": dict(sizes)})
+	return result
 
 
 def get_fabrics(data, names):

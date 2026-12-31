@@ -33,6 +33,7 @@ ITEM_JSON = (
 
 
 def assert_editable(doc):
+	"""Reject attribute and BOM mapping edits on Approved IPDs."""
 	doc.check_permission("write")
 	if doc.approval_status == "Approved":
 		frappe.throw(_("Approved IPDs are read only. Revert approval to edit."))

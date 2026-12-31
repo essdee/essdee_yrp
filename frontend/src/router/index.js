@@ -1,7 +1,9 @@
 import { createRouter, createWebHistory } from "vue-router"
 
 import { departments } from "../departments/registry.js"
-import { getLockedRedirect, LAYOUT_UNAVAILABLE_PATH } from "./departmentLock.js"
+import { ensureFullBootPermissions } from "./bootPermissions.js"
+import { getLockedRedirect, getWorkspaceHomeRedirect, LAYOUT_UNAVAILABLE_PATH } from "./departmentLock.js"
+import { getBuilderRedirect } from "../departments/workspace/builderAccess.js"
 import { getPermissionRedirect, NO_PERMISSION_PATH } from "./listPermission.js"
 import { isChunkLoadError, reloadChunkTarget } from "./chunkReload.js"
 import { PD_ROUTES } from "../departments/pd/pdRoutes.js"
@@ -12,8 +14,12 @@ import { ACCOUNTS_ROUTES } from "../departments/accounts/accountsRoutes.js"
 import { MERCH_PD_ROUTES } from "../departments/merch-pd/merchPdRoutes.js"
 import { MERCH_PURCHASE_ROUTES } from "../departments/merch-purchase/merchPurchaseRoutes.js"
 import { QUALITY_ROUTES } from "../departments/quality/qualityRoutes.js"
+import { beginPrefetchNavigation, finishPrefetchNavigation } from "../departments/sales/portalListPrefetch.js"
+import { SALES_PORTAL_ROUTES } from "../departments/sales/salesPortalRoutes.js"
 
 const AdministratorPage = () => import("../components/AdministratorPage.vue")
+const ConfiguredWorkspace = () => import("../departments/workspace/ConfiguredWorkspace.vue")
+const LayoutBuilder = () => import("../departments/workspace/LayoutBuilder.vue")
 const DocumentUnavailable = () => import("../components/documents/DocumentUnavailable.vue")
 const CuttingPlan = () => import("../departments/CuttingPlan.vue")
 const CuttingPlanEditorPage = () => import("../departments/CuttingPlanEditorPage.vue")
@@ -28,9 +34,22 @@ const CuttingLaySheetPlanners = () => import("../departments/CuttingLaySheetPlan
 const CuttingLaySheetPlanner = () => import("../departments/CuttingLaySheetPlanner.vue")
 const CuttingLaySheetPlannerEditorPage = () => import("../departments/CuttingLaySheetPlannerEditorPage.vue")
 const CuttingReports = () => import("../departments/CuttingReports.vue")
+const CuttingRateListPage = () => import("../departments/cutting/work-entry/CuttingRateListPage.vue")
+const CuttingWorkEntryListPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryListPage.vue")
+const CuttingWorkEntryEditorPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryEditorPage.vue")
+const CuttingWorkEntryDocPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryDocPage.vue")
 const FabricPurchaseOrder = () => import("../departments/FabricPurchaseOrder.vue")
 const FabricPurchaseOrderEditorPage = () => import("../departments/FabricPurchaseOrderEditorPage.vue")
 const FabricWorkOrder = () => import("../departments/FabricWorkOrder.vue")
+const SimpleLotList = () => import("../departments/cutting/simple/SimpleLotList.vue")
+const SimpleLotPage = () => import("../departments/cutting/simple/SimpleLotPage.vue")
+const SimpleWorkOrderList = () => import("../departments/cutting/simple/SimpleWorkOrderList.vue")
+const SimpleWorkOrder = () => import("../departments/cutting/simple/SimpleWorkOrder.vue")
+const SimpleDeliveryChallan = () => import("../departments/cutting/simple/SimpleDeliveryChallan.vue")
+const SimpleGoodsReceivedNote = () => import("../departments/cutting/simple/SimpleGoodsReceivedNote.vue")
+const SimpleReports = () => import("../departments/cutting/simple/SimpleReports.vue")
+const CompactingDcList = () => import("../departments/cutting/compacting/CompactingDcList.vue")
+const CompactingReports = () => import("../departments/cutting/compacting/CompactingReports.vue")
 const FabricWorkOrderEditorPage = () => import("../departments/FabricWorkOrderEditorPage.vue")
 const FabricDeliveryChallan = () => import("../departments/FabricDeliveryChallan.vue")
 const FabricGoodsReceivedNote = () => import("../departments/FabricGoodsReceivedNote.vue")
@@ -40,12 +59,20 @@ const BoxStickerPrintPage = () => import("../departments/cut-panel-store/BoxStic
 const SewingPlans = () => import("../departments/sewing/SewingPlans.vue")
 const SewingReports = () => import("../departments/sewing/SewingReports.vue")
 const SewingAttendance = () => import("../departments/sewing/SewingAttendance.vue")
+const IeOperationBulletin = () => import("../departments/ie/IeOperationBulletin.vue")
+const IeLineAllocation = () => import("../departments/ie/IeLineAllocation.vue")
+const IeHourlyEntry = () => import("../departments/ie/IeHourlyEntry.vue")
+const IeNptEntry = () => import("../departments/ie/IeNptEntry.vue")
+const IeReports = () => import("../departments/ie/IeReports.vue")
 const FinishingPlans = () => import("../departments/finishing/FinishingPlans.vue")
 const FinishingPlan = () => import("../departments/finishing/FinishingPlan.vue")
 const FinishingReports = () => import("../departments/finishing/FinishingReports.vue")
 const FinishingReworkDetails = () => import("../departments/finishing/FinishingReworkDetails.vue")
 const FinishingDispatches = () => import("../departments/finishing/FinishingDispatches.vue")
 const FinishingDispatch = () => import("../departments/finishing/FinishingDispatch.vue")
+const FinishingRateListPage = () => import("../departments/finishing/work-entry/FinishingRateListPage.vue")
+const FinishingWorkEntryListPage = () => import("../departments/finishing/work-entry/FinishingWorkEntryListPage.vue")
+const FinishingWorkEntryEditorPage = () => import("../departments/finishing/work-entry/FinishingWorkEntryEditorPage.vue")
 const SalesSection = () => import("../departments/sales/SalesSection.vue")
 const ProductionOrder = () => import("../departments/sales/ProductionOrder.vue")
 const ProductionOrderEditorPage = () => import("../departments/sales/ProductionOrderEditorPage.vue")
@@ -63,6 +90,9 @@ const BillTrackings = () => import("../departments/hr/BillTrackings.vue")
 const BillTracking = () => import("../departments/hr/BillTracking.vue")
 const BillTrackingEditorPage = () => import("../departments/hr/BillTrackingEditorPage.vue")
 const HrReports = () => import("../departments/hr/HrReports.vue")
+const WeeklyEmployeeReportPage = () => import("../departments/hr/payroll/WeeklyEmployeeReportPage.vue")
+const PayrollProcessesListPage = () => import("../departments/hr/payroll/PayrollProcessesListPage.vue")
+const PayrollProcessPage = () => import("../departments/hr/payroll/PayrollProcessPage.vue")
 const QualityInspections = () => import("../departments/quality/QualityInspections.vue")
 const QualityInspection = () => import("../departments/quality/QualityInspection.vue")
 const QualityInspectionEditorPage = () => import("../departments/quality/QualityInspectionEditorPage.vue")
@@ -76,6 +106,12 @@ const PlanningLotEditorPage = () => import("../departments/planning/lot/LotEdito
 const PlanningReports = () => import("../departments/planning/PlanningReports.vue")
 const PlanningDashboard = () => import("../departments/planning/dashboard/PlanningDashboard.vue")
 const PlanningBulkClose = () => import("../departments/planning/PlanningBulkClose.vue")
+const PlanningTimeAndActionUpdate = () => import("../departments/planning/time-and-action/TimeAndActionUpdate.vue")
+const PlanningTimeAndActionSheet = () => import("../departments/planning/time-and-action/sheet/TimeAndActionSheet.vue")
+/** Lot departments with their own "Update dates" page, so a department-locked layout can open it; names match lotTimeAndActionUpdateRouteName. */
+const LOT_TIME_AND_ACTION_DEPARTMENTS = ["purchase", "merch", "merch-pd", "merch-purchase", "accounts", "quality"]
+const PlanningActionMasters = () => import("../departments/planning/action-master/ActionMasters.vue")
+const PlanningActionMasterPage = () => import("../departments/planning/action-master/ActionMasterPage.vue")
 const ItemsList = () => import("../departments/purchase/ItemsList.vue")
 const ItemPage = () => import("../departments/purchase/ItemPage.vue")
 const ItemEditorPage = () => import("../departments/purchase/ItemEditorPage.vue")
@@ -104,10 +140,47 @@ const IpdEditorPage = () => import("../departments/merch/ipd/IpdEditorPage.vue")
 const ProcessCostsList = () => import("../departments/merch/process-cost/ProcessCostsList.vue")
 const ProcessCostPage = () => import("../departments/merch/process-cost/ProcessCostPage.vue")
 const ProcessCostEditorPage = () => import("../departments/merch/process-cost/ProcessCostEditorPage.vue")
+const SuppliersList = () => import("../departments/merch/supplier/SuppliersList.vue")
+const SupplierPage = () => import("../departments/merch/supplier/SupplierPage.vue")
+const LaySheetGrammageApprovals = () => import("../departments/merch/laysheet-grammage/LaySheetGrammageApprovals.vue")
 
+const PLANNING_IPD_ROUTES = { department: "Planning", departmentPath: "/planning", listPath: "/planning/item-production-details", list: PLANNING_ROUTES.ipds, new: PLANNING_ROUTES.ipdNew, view: PLANNING_ROUTES.ipd, edit: PLANNING_ROUTES.ipdEdit }
+const PLANNING_PROCESS_COST_ROUTES = { department: "Planning", departmentPath: "/planning", listPath: "/planning/process-costs", list: PLANNING_ROUTES.processCosts, new: PLANNING_ROUTES.processCostNew, view: PLANNING_ROUTES.processCost, edit: PLANNING_ROUTES.processCostEdit, workOrder: PLANNING_ROUTES.workOrder }
+const MERCH_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch", departmentPath: "/merch", listPath: "/merch/po-material-requests", list: MERCH_ROUTES.poMaterialRequests, new: MERCH_ROUTES.poMaterialRequestNew, view: MERCH_ROUTES.poMaterialRequest }
+const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new", purchaseOrderViewPath: "/purchase/purchase-orders" }
+const PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Purchase", departmentPath: "/purchase", listPath: "/purchase/po-material-requests", list: PURCHASE_ROUTES.poMaterialRequests, new: PURCHASE_ROUTES.poMaterialRequestNew, view: PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new", purchaseOrderViewPath: "/purchase/purchase-orders" }
+const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", departmentPath: "/merch-pd", listPath: "/merch-pd/po-material-requests", list: MERCH_PD_ROUTES.poMaterialRequests, new: MERCH_PD_ROUTES.poMaterialRequestNew, view: MERCH_PD_ROUTES.poMaterialRequest, purchaseOrderViewPath: "/purchase/purchase-orders" }
 const idProps = (param, extra) => (route) => ({ [param]: String(route.params[param] || ""), ...extra })
 
 const Debits = () => import("../departments/accounts/Debits.vue")
+const BulkWorkOrders = () => import("../departments/bulk-work-order/BulkWorkOrders.vue")
+const BulkWorkOrderEditorPage = () => import("../departments/bulk-work-order/BulkWorkOrderEditorPage.vue")
+const MaterialRequestsList = () => import("../departments/fabric-store/material-request/MaterialRequestsList.vue")
+const MaterialRequestPage = () => import("../departments/fabric-store/material-request/MaterialRequestPage.vue")
+
+const FABRIC_MATERIAL_REQUEST_ROUTES = {
+	department: "Fabric Store",
+	departmentPath: "/fabric-store",
+	listPath: "/fabric-store/material-requests",
+	list: "fabric-material-requests",
+	new: "fabric-material-request-new",
+	view: "fabric-material-request",
+}
+const ACCESSORY_MATERIAL_REQUEST_ROUTES = {
+	department: "Accessory Store",
+	departmentPath: "/accessory-store",
+	listPath: "/accessory-store/material-requests",
+	list: "accessory-material-requests",
+	new: "accessory-material-request-new",
+	view: "accessory-material-request",
+}
+function materialRequestPages(routesConfig) {
+	return [
+		{ path: routesConfig.listPath, name: routesConfig.list, component: MaterialRequestsList, props: { materialRequestRoutes: routesConfig } },
+		{ path: `${routesConfig.listPath}/new`, name: routesConfig.new, component: MaterialRequestPage, props: { materialRequestRoutes: routesConfig } },
+		{ path: `${routesConfig.listPath}/:requestId`, name: routesConfig.view, component: MaterialRequestPage, props: idProps("requestId", { materialRequestRoutes: routesConfig }) },
+	]
+}
 
 /** New and document pages of the Box Sticker Print list at `listPath`; the list links to them by these route names. */
 function boxStickerPrintPages(listPath, { newRouteName, viewRouteName }) {
@@ -115,6 +188,52 @@ function boxStickerPrintPages(listPath, { newRouteName, viewRouteName }) {
 	return [
 		{ path: `${listPath}/new`, name: newRouteName, component: BoxStickerPrintPage, props },
 		{ path: `${listPath}/:boxStickerPrintId`, name: viewRouteName, component: BoxStickerPrintPage, props: idProps("boxStickerPrintId", props) },
+	]
+}
+/** List, new and document pages of the Bulk Work Orders at `listPath`, beside a department's Work Orders. */
+function bulkWorkOrderPages(listPath, backLabel) {
+	const list = listPath.slice(1).replace(/\//g, "-")
+	const routeNames = { list, new: `${list}-new`, view: `${list}-view` }
+	const props = { listPath, routeNames }
+	return [
+		{ path: listPath, name: list, component: BulkWorkOrders, props: { backTo: listPath.slice(0, listPath.lastIndexOf("/")), backLabel, routeNames } },
+		{ path: `${listPath}/new`, name: routeNames.new, component: BulkWorkOrderEditorPage, props },
+		{ path: `${listPath}/:bulkWorkOrderId`, name: routeNames.view, component: BulkWorkOrderEditorPage, props },
+	]
+}
+const FabricBills = () => import("../departments/fabric-bill/FabricBills.vue")
+const FabricBillPage = () => import("../departments/fabric-bill/FabricBillPage.vue")
+/** Shared read-only Fabric Bill list and page of department `key`; one without its own Work Orders workspace gets Work Order pages under its bills. */
+function fabricBillPages(key, listPath, ownsWorkOrders = false) {
+	const names = { list: `${key}-fabric-bills`, view: `${key}-fabric-bill`, workOrder: `${key}-fabric-bill-work-order` }
+	const props = (route) => ({ fabricBillId: String(route.params.fabricBillId || ""), departmentKey: key })
+	const editor = { backTo: listPath, backLabel: "Fabric Bills", listRouteName: names.list, viewRouteName: names.workOrder }
+	const workOrderPages = [
+		{ path: `${listPath}/work-orders/new`, name: `${names.workOrder}-new`, component: FabricWorkOrderEditorPage, props: editor },
+		{ path: `${listPath}/work-orders/:workOrderId/edit`, name: `${names.workOrder}-edit`, component: FabricWorkOrderEditorPage, props: editor },
+		{ path: `${listPath}/work-orders/:workOrderId`, name: names.workOrder, component: FabricWorkOrder, props: { backTo: listPath, backLabel: "Fabric Bills", viewRouteName: names.workOrder, newRouteName: `${names.workOrder}-new`, editRouteName: `${names.workOrder}-edit` } },
+	]
+	return [
+		{ path: listPath, name: names.list, component: FabricBills, props: { departmentKey: key } },
+		...(ownsWorkOrders ? workOrderPages : []),
+		{ path: `${listPath}/:fabricBillId`, name: names.view, component: FabricBillPage, props },
+	]
+}
+const WO_ASSIGNMENT_PATH = "/merch-pd/work-order-assignments"
+/** Merch PD Work Order Assignment pages, with the Work Order and Bulk Work Order pages they create kept inside Merch PD. */
+function workOrderAssignmentPages() {
+	const names = MERCH_PD_ROUTES
+	const workOrderEditor = { backTo: WO_ASSIGNMENT_PATH, backLabel: "Work Order Assignments", listRouteName: names.workOrderAssignments, viewRouteName: names.assignmentWorkOrder }
+	const bulk = { listPath: WO_ASSIGNMENT_PATH, routeNames: { list: names.workOrderAssignments, new: names.assignmentBulkWorkOrderNew, view: names.assignmentBulkWorkOrder } }
+	return [
+		{ path: WO_ASSIGNMENT_PATH, name: names.workOrderAssignments, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentsList.vue") },
+		{ path: `${WO_ASSIGNMENT_PATH}/new`, name: names.workOrderAssignmentNew, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentPage.vue") },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/new`, name: names.assignmentWorkOrderNew, component: FabricWorkOrderEditorPage, props: workOrderEditor },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/:workOrderId/edit`, name: names.assignmentWorkOrderEdit, component: FabricWorkOrderEditorPage, props: workOrderEditor },
+		{ path: `${WO_ASSIGNMENT_PATH}/work-orders/:workOrderId`, name: names.assignmentWorkOrder, component: FabricWorkOrder, props: { backTo: WO_ASSIGNMENT_PATH, backLabel: "Work Order Assignments", viewRouteName: names.assignmentWorkOrder, newRouteName: names.assignmentWorkOrderNew, editRouteName: names.assignmentWorkOrderEdit } },
+		{ path: `${WO_ASSIGNMENT_PATH}/bulk-work-orders/new`, name: names.assignmentBulkWorkOrderNew, component: BulkWorkOrderEditorPage, props: bulk },
+		{ path: `${WO_ASSIGNMENT_PATH}/bulk-work-orders/:bulkWorkOrderId`, name: names.assignmentBulkWorkOrder, component: BulkWorkOrderEditorPage, props: bulk },
+		{ path: `${WO_ASSIGNMENT_PATH}/:assignmentId`, name: names.workOrderAssignment, component: () => import("../departments/merch-pd/wo-assignment/WoAssignmentPage.vue"), props: idProps("assignmentId") },
 	]
 }
 const CUT_PANEL_BOX_STICKER_PAGES = { newRouteName: "cut-panel-box-sticker-print-new", viewRouteName: "cut-panel-box-sticker-print" }
@@ -146,6 +265,10 @@ function departmentDocumentRoutes(prefix, storeName, listPaths, { pages = true, 
 }
 
 const routes = [
+	...bulkWorkOrderPages("/merch/bulk-work-orders", "Merch"),
+	...fabricBillPages("merch", "/merch/fabric-bills"),
+	...fabricBillPages("purchase", "/purchase/fabric-bills", true),
+	...fabricBillPages("fabric-store", "/fabric-store/fabric-bills"),
 	{
 		path: "/quality/work-orders", name: "quality-work-orders", component: FabricStoreSection,
 		props: { section: "work_orders", storeName: "Quality", basePath: "/quality", workOrderViewRouteName: "quality-work-order" },
@@ -167,6 +290,8 @@ const routes = [
 		name: "administrator",
 		component: AdministratorPage,
 	},
+	{ path: "/workspace", name: "workspace", component: ConfiguredWorkspace, beforeEnter: () => getWorkspaceHomeRedirect() },
+	{ path: "/layout-builder", name: "layout-builder", component: LayoutBuilder, beforeEnter: () => getBuilderRedirect() },
 	...departments.map((department) => ({
 		path: department.path,
 		name: department.key,
@@ -258,6 +383,11 @@ const routes = [
 	...departmentDocumentRoutes("sewing", "Sewing", ["/sewing/delivery-challans", "/sewing/goods-received-notes"], { pages: false }),
 	{ path: "/sewing/reports", name: "sewing-reports", component: SewingReports },
 	{ path: "/sewing/attendance", name: "sewing-attendance", component: SewingAttendance },
+	{ path: "/ie/ob", name: "ie-ob", component: IeOperationBulletin },
+	{ path: "/ie/line-allocation", name: "ie-line-allocation", component: IeLineAllocation },
+	{ path: "/ie/hourly", name: "ie-hourly", component: IeHourlyEntry },
+	{ path: "/ie/npt", name: "ie-npt", component: IeNptEntry },
+	{ path: "/ie/reports", name: "ie-reports", component: IeReports },
 	{
 		path: "/sewing/finishing-plans", name: "sewing-finishing-plans", component: FinishingPlans,
 		props: { backTo: "/sewing", backLabel: "Sewing", viewRouteName: "sewing-finishing-plan" },
@@ -295,6 +425,10 @@ const routes = [
 	{ path: "/finishing/dispatches", name: "finishing-dispatches", component: FinishingDispatches },
 	{ path: "/finishing/dispatches/new", name: "finishing-dispatch-new", component: FinishingDispatch },
 	{ path: "/finishing/dispatches/:dispatchId", name: "finishing-dispatch", component: FinishingDispatch },
+	{ path: "/finishing/rate-list", name: "finishing-rate-list", component: FinishingRateListPage },
+	{ path: "/finishing/work-entry", name: "finishing-work-entry", component: FinishingWorkEntryListPage },
+	{ path: "/finishing/work-entry/new", name: "finishing-work-entry-new", component: FinishingWorkEntryEditorPage },
+	{ path: "/finishing/work-entry/:entryId", name: "finishing-work-entry-doc", component: FinishingWorkEntryEditorPage, props: true },
 	...[["/planning/dispatches", "planning-dispatches", FinishingDispatches], ["/planning/dispatches/new", "planning-dispatch-new", FinishingDispatch], ["/planning/dispatches/:dispatchId", "planning-dispatch", FinishingDispatch]].map(([path, name, component]) => (
 		{ path, name, component, props: { basePath: "/planning", backLabel: "Planning", viewRouteName: "planning-dispatch" } }
 	)),
@@ -304,6 +438,7 @@ const routes = [
 	{ path: "/sales/production-orders/:productionOrderId", name: "sales-production-order", component: ProductionOrder, props: true },
 	{ path: "/sales/item-prices", name: "sales-item-prices", component: SalesItemPricePage },
 	{ path: "/sales/reports", name: "sales-reports", component: SalesReports },
+	...(typeof SALES_PORTAL_ROUTES === "undefined" ? [] : SALES_PORTAL_ROUTES),
 	{ path: "/pd/products", name: PD_ROUTES.products, component: PdSection, props: { section: "products" } },
 	{ path: "/pd/products/new", name: PD_ROUTES.productNew, component: ProductPage },
 	{ path: "/pd/products/:productId/edit", name: PD_ROUTES.productEdit, component: ProductPage, props: true },
@@ -410,6 +545,103 @@ const routes = [
 		path: "/cutting/stock-transfers", name: "cutting-stock-transfers", component: FabricStoreSection,
 		props: { section: "stock_transfers", storeName: "Cutting", basePath: "/cutting" },
 	},
+	{ path: "/cutting/simple-lots", name: "cutting-simple-lots", component: SimpleLotList },
+	{ path: "/cutting/simple-lots/:lot", name: "cutting-simple-lot", component: SimpleLotPage },
+	{ path: "/cutting/work-orders", name: "cutting-work-orders", component: SimpleWorkOrderList },
+	{ path: "/cutting/compacting-dcs", name: "cutting-compacting-dcs", component: CompactingDcList },
+	{ path: "/cutting/compacting-reports", name: "cutting-compacting-reports", component: CompactingReports },
+	{
+		path: "/cutting/compacting-dcs/delivery-challans/new", name: "cutting-compacting-delivery-challan-new", component: FabricDeliveryChallan,
+		props: { backTo: "/cutting/compacting-dcs", backLabel: "Cutting DC", viewRouteName: "cutting-compacting-delivery-challan", duplicateRouteName: "cutting-compacting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/compacting-dcs/delivery-challans/:deliveryChallanId/edit", name: "cutting-compacting-delivery-challan-edit", component: FabricDeliveryChallan,
+		props: { backTo: "/cutting/compacting-dcs", backLabel: "Cutting DC", viewRouteName: "cutting-compacting-delivery-challan", duplicateRouteName: "cutting-compacting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/compacting-dcs/delivery-challans/:deliveryChallanId", name: "cutting-compacting-delivery-challan", component: FabricDeliveryChallan,
+		props: { backTo: "/cutting/compacting-dcs", backLabel: "Cutting DC", viewRouteName: "cutting-compacting-delivery-challan", duplicateRouteName: "cutting-compacting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/compacting-dcs/:workOrderId", name: "cutting-compacting-work-order", component: FabricWorkOrder,
+		props: { backTo: "/cutting/compacting-dcs", backLabel: "Cutting DC", viewRouteName: "cutting-compacting-work-order", showEditorActions: false },
+	},
+	{
+		path: "/cutting/work-orders/new", name: "cutting-work-order-new", component: FabricWorkOrderEditorPage,
+		props: { backTo: "/cutting/work-orders", backLabel: "Work Orders", listRouteName: "cutting-work-orders", viewRouteName: "cutting-work-order", isSimpleCutting: true },
+	},
+	{
+		path: "/cutting/work-orders/:workOrderId", name: "cutting-work-order", component: SimpleWorkOrder,
+		props: { backTo: "/cutting/work-orders", backLabel: "Work Order", viewRouteName: "cutting-work-order", showEditorActions: false },
+	},
+	{
+		path: "/cutting/delivery-challans", name: "cutting-delivery-challans", component: FabricStoreSection,
+		props: {
+			section: "delivery_challans",
+			storeName: "Cutting",
+			basePath: "/cutting",
+			deliveryChallanViewRouteName: "cutting-delivery-challan",
+			deliveryChallanNewRouteName: "cutting-delivery-challan-new",
+		},
+	},
+	{
+		path: "/cutting/delivery-challans/new", name: "cutting-delivery-challan-new", component: SimpleDeliveryChallan,
+		props: { backTo: "/cutting/delivery-challans", backLabel: "Delivery Challan", viewRouteName: "cutting-delivery-challan", duplicateRouteName: "cutting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/delivery-challans/:deliveryChallanId/edit", name: "cutting-delivery-challan-edit", component: SimpleDeliveryChallan,
+		props: { backTo: "/cutting/delivery-challans", backLabel: "Delivery Challan", viewRouteName: "cutting-delivery-challan", duplicateRouteName: "cutting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/delivery-challans/:deliveryChallanId", name: "cutting-delivery-challan", component: SimpleDeliveryChallan,
+		props: { backTo: "/cutting/delivery-challans", backLabel: "Delivery Challan", viewRouteName: "cutting-delivery-challan", duplicateRouteName: "cutting-delivery-challan-new" },
+	},
+	{
+		path: "/cutting/goods-received-notes", name: "cutting-goods-received-notes", component: FabricStoreSection,
+		props: {
+			section: "goods_received_notes",
+			storeName: "Cutting",
+			basePath: "/cutting",
+			goodsReceivedNoteViewRouteName: "cutting-goods-received-note",
+			goodsReceivedNoteNewRouteName: "cutting-goods-received-note-new",
+		},
+	},
+	{
+		path: "/cutting/goods-received-notes/new", name: "cutting-goods-received-note-new", component: SimpleGoodsReceivedNote,
+		props: { backTo: "/cutting/goods-received-notes", backLabel: "Goods Received Note", viewRouteName: "cutting-goods-received-note", duplicateRouteName: "cutting-goods-received-note-new" },
+	},
+	{
+		path: "/cutting/goods-received-notes/:goodsReceivedNoteId/edit", name: "cutting-goods-received-note-edit", component: SimpleGoodsReceivedNote,
+		props: { backTo: "/cutting/goods-received-notes", backLabel: "Goods Received Note", viewRouteName: "cutting-goods-received-note", duplicateRouteName: "cutting-goods-received-note-new" },
+	},
+	{
+		path: "/cutting/goods-received-notes/:goodsReceivedNoteId", name: "cutting-goods-received-note", component: SimpleGoodsReceivedNote,
+		props: { backTo: "/cutting/goods-received-notes", backLabel: "Goods Received Note", viewRouteName: "cutting-goods-received-note", duplicateRouteName: "cutting-goods-received-note-new" },
+	},
+	{
+		path: "/cutting/simple-reports", name: "cutting-simple-reports", component: SimpleReports,
+	},
+	{
+		path: "/cutting/rate-list",
+		name: "cutting-rate-list",
+		component: CuttingRateListPage,
+	},
+	{
+		path: "/cutting/work-entry",
+		name: "cutting-work-entry",
+		component: CuttingWorkEntryListPage,
+	},
+	{
+		path: "/cutting/work-entry/new",
+		name: "cutting-work-entry-new",
+		component: CuttingWorkEntryEditorPage,
+	},
+	{
+		path: "/cutting/work-entry/:entryId",
+		name: "cutting-work-entry-doc",
+		component: CuttingWorkEntryDocPage,
+		props: true,
+	},
 	{
 		path: "/cutting/plans/:cuttingPlanId",
 		name: "cutting-plan",
@@ -428,6 +660,7 @@ const routes = [
 		component: FabricStoreSection,
 		props: { section: "work_orders" },
 	},
+	...materialRequestPages(FABRIC_MATERIAL_REQUEST_ROUTES),
 	{
 		path: "/cut-panel-store/movements",
 		name: "cut-panel-movements",
@@ -726,6 +959,7 @@ const routes = [
 			editRouteName: "accessory-purchase-order-edit",
 		},
 	},
+	...materialRequestPages(ACCESSORY_MATERIAL_REQUEST_ROUTES),
 	...departmentDocumentRoutes("accessory", "Accessory Store", ["/accessory-store/delivery-challans", "/accessory-store/goods-received-notes"], { pages: false }),
 	{
 		path: "/accessory-store/delivery-challans/new",
@@ -776,10 +1010,29 @@ const routes = [
 		},
 	},
 	...departmentDocumentRoutes("purchase", "Purchase", [null, "/purchase/goods-received-notes"]),
+	{ path: "/purchase/po-material-requests", name: PURCHASE_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/purchase/po-material-requests/new", name: PURCHASE_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/purchase/po-material-requests/:requestId", name: PURCHASE_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: PURCHASE_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/purchase/lots", name: PURCHASE_ROUTES.lots, component: LotsList },
 	{ path: "/purchase/lots/new", name: PURCHASE_ROUTES.lotNew, component: LotEditorPage },
 	{ path: "/purchase/lots/:lotId", name: PURCHASE_ROUTES.lot, component: LotPage, props: true },
 	{ path: "/purchase/lots/:lotId/edit", name: PURCHASE_ROUTES.lotEdit, component: LotEditorPage, props: true },
+	{
+		path: "/purchase/production-orders", name: PURCHASE_ROUTES.productionOrders, component: SalesSection,
+		props: { backTo: "/purchase", backLabel: "Purchase", viewRouteName: PURCHASE_ROUTES.productionOrder, newRouteName: PURCHASE_ROUTES.productionOrderNew, eyebrow: "Purchase" },
+	},
+	{
+		path: "/purchase/production-orders/new", name: PURCHASE_ROUTES.productionOrderNew, component: ProductionOrderEditorPage,
+		props: { backTo: "/purchase/production-orders", backLabel: "Production Orders", viewRouteName: PURCHASE_ROUTES.productionOrder },
+	},
+	{
+		path: "/purchase/production-orders/:productionOrderId/edit", name: PURCHASE_ROUTES.productionOrderEdit, component: ProductionOrderEditorPage,
+		props: idProps("productionOrderId", { backTo: "/purchase/production-orders", backLabel: "Production Orders", viewRouteName: PURCHASE_ROUTES.productionOrder }),
+	},
+	{
+		path: "/purchase/production-orders/:productionOrderId", name: PURCHASE_ROUTES.productionOrder, component: ProductionOrder,
+		props: { backTo: "/purchase/production-orders", backLabel: "Production Orders", viewRouteName: PURCHASE_ROUTES.productionOrder, transferViewRouteName: PURCHASE_ROUTES.productionOrder, editRouteName: PURCHASE_ROUTES.productionOrderEdit, listRouteName: PURCHASE_ROUTES.productionOrders },
+	},
 	{
 		path: "/planning/cutting-plans", name: PLANNING_ROUTES.cuttingPlans, component: CuttingPlans,
 		props: { backTo: "/planning", backLabel: "Planning", viewRouteName: PLANNING_ROUTES.cuttingPlan, newRouteName: PLANNING_ROUTES.cuttingPlanNew },
@@ -807,6 +1060,14 @@ const routes = [
 	{ path: "/planning/lots", name: PLANNING_ROUTES.lots, component: PlanningLotsList },
 	{ path: "/planning/lots/:lotId", name: PLANNING_ROUTES.lot, component: PlanningLotPage, props: true },
 	{ path: "/planning/lots/:lotId/edit", name: PLANNING_ROUTES.lotEdit, component: PlanningLotEditorPage, props: true },
+	{ path: "/planning/item-production-details", name: PLANNING_ROUTES.ipds, component: IpdList, props: { ipdRoutes: PLANNING_IPD_ROUTES } },
+	{ path: "/planning/item-production-details/new", name: PLANNING_ROUTES.ipdNew, component: IpdEditorPage, props: { ipdRoutes: PLANNING_IPD_ROUTES } },
+	{ path: "/planning/item-production-details/:ipdId", name: PLANNING_ROUTES.ipd, component: IpdPage, props: idProps("ipdId", { ipdRoutes: PLANNING_IPD_ROUTES }) },
+	{ path: "/planning/item-production-details/:ipdId/edit", name: PLANNING_ROUTES.ipdEdit, component: IpdEditorPage, props: idProps("ipdId", { ipdRoutes: PLANNING_IPD_ROUTES }) },
+	{ path: "/planning/process-costs", name: PLANNING_ROUTES.processCosts, component: ProcessCostsList, props: { processCostRoutes: PLANNING_PROCESS_COST_ROUTES } },
+	{ path: "/planning/process-costs/new", name: PLANNING_ROUTES.processCostNew, component: ProcessCostEditorPage, props: { processCostRoutes: PLANNING_PROCESS_COST_ROUTES } },
+	{ path: "/planning/process-costs/:processCostId", name: PLANNING_ROUTES.processCost, component: ProcessCostPage, props: idProps("processCostId", { processCostRoutes: PLANNING_PROCESS_COST_ROUTES }) },
+	{ path: "/planning/process-costs/:processCostId/edit", name: PLANNING_ROUTES.processCostEdit, component: ProcessCostEditorPage, props: idProps("processCostId", { processCostRoutes: PLANNING_PROCESS_COST_ROUTES }) },
 	{
 		path: "/planning/production-orders", name: PLANNING_ROUTES.productionOrders, component: SalesSection,
 		props: { backTo: "/planning", backLabel: "Planning", viewRouteName: PLANNING_ROUTES.productionOrder, newRouteName: PLANNING_ROUTES.productionOrderNew },
@@ -821,7 +1082,7 @@ const routes = [
 	},
 	{
 		path: "/planning/production-orders/:productionOrderId", name: PLANNING_ROUTES.productionOrder, component: ProductionOrder,
-		props: { backTo: "/planning/production-orders", backLabel: "Production Orders", viewRouteName: PLANNING_ROUTES.productionOrder, editRouteName: PLANNING_ROUTES.productionOrderEdit, listRouteName: PLANNING_ROUTES.productionOrders },
+		props: { backTo: "/planning/production-orders", backLabel: "Production Orders", viewRouteName: PLANNING_ROUTES.productionOrder, editRouteName: PLANNING_ROUTES.productionOrderEdit, listRouteName: PLANNING_ROUTES.productionOrders, showTimeAndAction: true },
 	},
 	{
 		path: "/planning/work-orders", name: PLANNING_ROUTES.workOrders, component: FabricStoreSection,
@@ -837,7 +1098,7 @@ const routes = [
 	},
 	{
 		path: "/planning/work-orders/:workOrderId", name: PLANNING_ROUTES.workOrder, component: FabricWorkOrder,
-		props: { backTo: "/planning/work-orders", backLabel: "Work Orders", viewRouteName: PLANNING_ROUTES.workOrder, newRouteName: PLANNING_ROUTES.workOrderNew, editRouteName: PLANNING_ROUTES.workOrderEdit },
+		props: { backTo: "/planning/work-orders", backLabel: "Work Orders", viewRouteName: PLANNING_ROUTES.workOrder, newRouteName: PLANNING_ROUTES.workOrderNew, editRouteName: PLANNING_ROUTES.workOrderEdit, processCostViewRouteName: PLANNING_ROUTES.processCost },
 	},
 	...departmentDocumentRoutes("planning", "Planning", ["/planning/delivery-challans", "/planning/goods-received-notes"]),
 	{
@@ -862,21 +1123,49 @@ const routes = [
 	},
 	...boxStickerPrintPages("/planning/box-sticker-prints", PLANNING_BOX_STICKER_PAGES),
 	{ path: "/planning/bulk-close", name: PLANNING_ROUTES.bulkClose, component: PlanningBulkClose },
+	{ path: "/planning/time-and-action-update", name: PLANNING_ROUTES.timeAndActionUpdate, component: PlanningTimeAndActionUpdate },
+	{ path: "/planning/time-and-action", name: PLANNING_ROUTES.timeAndActionSheet, component: PlanningTimeAndActionSheet },
+	{ path: "/planning/action-masters", name: PLANNING_ROUTES.actionMasters, component: PlanningActionMasters, props: { kind: "master" } },
+	{ path: "/planning/action-masters/new", name: PLANNING_ROUTES.actionMasterNew, component: PlanningActionMasterPage, props: { kind: "master" } },
+	{ path: "/planning/action-masters/:documentName", name: PLANNING_ROUTES.actionMaster, component: PlanningActionMasterPage, props: (route) => ({ kind: "master", documentName: route.params.documentName }) },
+	{ path: "/planning/action-master-templates", name: PLANNING_ROUTES.actionMasterTemplates, component: PlanningActionMasters, props: { kind: "template" } },
+	{ path: "/planning/action-master-templates/new", name: PLANNING_ROUTES.actionMasterTemplateNew, component: PlanningActionMasterPage, props: { kind: "template" } },
+	{ path: "/planning/action-master-templates/:documentName", name: PLANNING_ROUTES.actionMasterTemplate, component: PlanningActionMasterPage, props: (route) => ({ kind: "template", documentName: route.params.documentName }) },
+	{ path: "/planning/product-seasons", name: PLANNING_ROUTES.productSeasons, component: () => import("../departments/planning/product-season/ProductSeasonsList.vue") },
+	{ path: "/planning/product-seasons/new", name: PLANNING_ROUTES.productSeasonNew, component: () => import("../departments/planning/product-season/ProductSeasonPage.vue") },
+	{ path: "/planning/product-seasons/:seasonId", name: PLANNING_ROUTES.productSeason, component: () => import("../departments/planning/product-season/ProductSeasonPage.vue"), props: true },
 	{ path: "/planning/reports", name: PLANNING_ROUTES.reports, component: PlanningReports },
 	{ path: "/planning/dashboard", name: PLANNING_ROUTES.dashboard, component: PlanningDashboard },
 	{ path: "/merch/item-production-details", name: MERCH_ROUTES.ipds, component: IpdList },
 	{ path: "/merch/lots", name: MERCH_ROUTES.lots, component: MerchLotsList },
 	{ path: "/merch/lots/new", name: MERCH_ROUTES.lotNew, component: MerchLotEditorPage },
+	...LOT_TIME_AND_ACTION_DEPARTMENTS.map((department) => ({
+		path: `/${department}/lots/time-and-action-update`, name: `${department}-lot-time-and-action-update`, component: PlanningTimeAndActionUpdate,
+		props: { backTo: `/${department}/lots`, backLabel: "Lots" },
+	})),
 	{ path: "/merch/lots/:lotId", name: MERCH_ROUTES.lot, component: MerchLotPage, props: true },
 	{ path: "/merch/lots/:lotId/edit", name: MERCH_ROUTES.lotEdit, component: MerchLotEditorPage, props: true },
+	{ path: "/merch/po-material-requests", name: MERCH_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch/po-material-requests/new", name: MERCH_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch/po-material-requests/:requestId", name: MERCH_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PO_MATERIAL_REQUEST_ROUTES }) },
 	{ path: "/merch-pd/lots", name: MERCH_PD_ROUTES.lots, component: MerchPdLotsList },
 	{ path: "/merch-pd/lots/new", name: MERCH_PD_ROUTES.lotNew, component: MerchPdLotEditorPage },
 	{ path: "/merch-pd/lots/:lotId", name: MERCH_PD_ROUTES.lot, component: MerchPdLotPage, props: true },
 	{ path: "/merch-pd/lots/:lotId/edit", name: MERCH_PD_ROUTES.lotEdit, component: MerchPdLotEditorPage, props: true },
+	{ path: "/merch-pd/po-material-requests", name: MERCH_PD_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-pd/po-material-requests/new", name: MERCH_PD_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-pd/po-material-requests/:requestId", name: MERCH_PD_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PD_PO_MATERIAL_REQUEST_ROUTES }) },
+	...workOrderAssignmentPages(),
 	{ path: "/merch-purchase/lots", name: MERCH_PURCHASE_ROUTES.lots, component: MerchPurchaseLotsList },
 	{ path: "/merch-purchase/lots/new", name: MERCH_PURCHASE_ROUTES.lotNew, component: MerchPurchaseLotEditorPage },
 	{ path: "/merch-purchase/lots/:lotId", name: MERCH_PURCHASE_ROUTES.lot, component: MerchPurchaseLotPage, props: true },
 	{ path: "/merch-purchase/lots/:lotId/edit", name: MERCH_PURCHASE_ROUTES.lotEdit, component: MerchPurchaseLotEditorPage, props: true },
+	{ path: "/merch-purchase/po-material-requests", name: MERCH_PURCHASE_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-purchase/po-material-requests/new", name: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
+	{ path: "/merch-purchase/po-material-requests/:requestId", name: MERCH_PURCHASE_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES }) },
+	{ path: "/merch-purchase/item-attribute-values", name: MERCH_PURCHASE_ROUTES.itemAttributeValues, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuesList.vue") },
+	{ path: "/merch-purchase/item-attribute-values/new", name: MERCH_PURCHASE_ROUTES.itemAttributeValueNew, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuePage.vue") },
+	{ path: "/merch-purchase/item-attribute-values/:valueId", name: MERCH_PURCHASE_ROUTES.itemAttributeValue, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuePage.vue"), props: true },
 	{ path: "/accounts/lots", name: ACCOUNTS_ROUTES.lots, component: AccountsLotsList },
 	{ path: "/accounts/lots/new", name: ACCOUNTS_ROUTES.lotNew, component: AccountsLotEditorPage },
 	{ path: "/accounts/lots/:lotId", name: ACCOUNTS_ROUTES.lot, component: AccountsLotPage, props: true },
@@ -903,7 +1192,7 @@ const routes = [
 	},
 	{
 		path: "/merch/production-orders/:productionOrderId", name: MERCH_ROUTES.productionOrder, component: ProductionOrder,
-		props: { backTo: "/merch/production-orders", backLabel: "Production Orders", viewRouteName: MERCH_ROUTES.productionOrder, transferViewRouteName: MERCH_ROUTES.productionOrder, editRouteName: MERCH_ROUTES.productionOrderEdit, listRouteName: MERCH_ROUTES.productionOrders },
+		props: { backTo: "/merch/production-orders", backLabel: "Production Orders", viewRouteName: MERCH_ROUTES.productionOrder, transferViewRouteName: MERCH_ROUTES.productionOrder, editRouteName: MERCH_ROUTES.productionOrderEdit, listRouteName: MERCH_ROUTES.productionOrders, showTimeAndAction: true, timeAndActionUpdateRouteName: "merch-lot-time-and-action-update" },
 	},
 	{
 		path: "/merch/work-orders", name: MERCH_ROUTES.workOrders, component: FabricStoreSection,
@@ -970,6 +1259,10 @@ const routes = [
 	{ path: "/merch/process-costs/new", name: MERCH_ROUTES.processCostNew, component: ProcessCostEditorPage },
 	{ path: "/merch/process-costs/:processCostId", name: MERCH_ROUTES.processCost, component: ProcessCostPage, props: true },
 	{ path: "/merch/process-costs/:processCostId/edit", name: MERCH_ROUTES.processCostEdit, component: ProcessCostEditorPage, props: true },
+	{ path: "/merch/suppliers", name: MERCH_ROUTES.suppliers, component: SuppliersList },
+	{ path: "/merch/suppliers/new", name: MERCH_ROUTES.supplierNew, component: SupplierPage },
+	{ path: "/merch/suppliers/:supplierId", name: MERCH_ROUTES.supplier, component: SupplierPage, props: true },
+	{ path: "/merch/laysheet-grammage-approvals", name: MERCH_ROUTES.laysheetGrammageApprovals, component: LaySheetGrammageApprovals },
 	{
 		path: "/purchase/items",
 		name: PURCHASE_ROUTES.items,
@@ -1028,7 +1321,23 @@ const routes = [
 	},
 	{
 		path: "/purchase/bill-tracking/:billTrackingId", name: PURCHASE_ROUTES.billTracking, component: BillTracking,
-		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit }),
+		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit, purchaseInvoiceNewRouteName: PURCHASE_ROUTES.purchaseInvoiceNew, purchaseInvoiceViewRouteName: PURCHASE_ROUTES.purchaseInvoice }),
+	},
+	{
+		path: "/purchase/purchase-invoices", name: PURCHASE_ROUTES.purchaseInvoices, component: PurchaseInvoices,
+		props: { backTo: "/purchase", backLabel: "Purchase", eyebrow: "Purchase", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, newRouteName: PURCHASE_ROUTES.purchaseInvoiceNew },
+	},
+	{
+		path: "/purchase/purchase-invoices/new", name: PURCHASE_ROUTES.purchaseInvoiceNew, component: PurchaseInvoiceEditorPage,
+		props: { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices },
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId/edit", name: PURCHASE_ROUTES.purchaseInvoiceEdit, component: PurchaseInvoiceEditorPage,
+		props: idProps("purchaseInvoiceId", { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices }),
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId", name: PURCHASE_ROUTES.purchaseInvoice, component: PurchaseInvoice,
+		props: idProps("purchaseInvoiceId", { backTo: "/purchase/purchase-invoices", backLabel: "Purchase Invoices", listRouteName: PURCHASE_ROUTES.purchaseInvoices, editRouteName: PURCHASE_ROUTES.purchaseInvoiceEdit }),
 	},
 	{
 		path: "/purchase/stock-transfers",
@@ -1176,6 +1485,22 @@ const routes = [
 		component: HrReports,
 	},
 	{
+		path: "/hr/payroll-process",
+		name: "hr-payroll-process",
+		component: WeeklyEmployeeReportPage,
+	},
+	{
+		path: "/hr/payroll-process/list",
+		name: "hr-payroll-process-list",
+		component: PayrollProcessesListPage,
+	},
+	{
+		path: "/hr/payroll-process/:processId",
+		name: "hr-payroll-process-doc",
+		component: PayrollProcessPage,
+		props: true,
+	},
+	{
 		path: LAYOUT_UNAVAILABLE_PATH,
 		name: "not-in-your-layout",
 		component: DocumentUnavailable,
@@ -1198,10 +1523,46 @@ const router = createRouter({
 	routes,
 })
 
+let didStartInitialNav = false
+let activePrefetchNavId = null
+router.beforeEach((to, from) => {
+	const isInitial = !didStartInitialNav && !from?.matched?.length
+	didStartInitialNav = true
+	activePrefetchNavId = beginPrefetchNavigation({ isInitial: isInitial && Boolean(to.meta?.salesPortal) })
+})
+router.afterEach((_to, _from, failure) => {
+	if (activePrefetchNavId !== null) {
+		const navId = activePrefetchNavId
+		activePrefetchNavId = null
+		finishPrefetchNavigation(navId, { cancelled: Boolean(failure) })
+	}
+})
+router.onError(() => {
+	if (activePrefetchNavId !== null) {
+		const navId = activePrefetchNavId
+		activePrefetchNavId = null
+		finishPrefetchNavigation(navId, { cancelled: true })
+	}
+})
+
 let chunkReloadTarget = null
-router.beforeEach((to) => {
+router.beforeEach(async (to, from) => {
 	chunkReloadTarget = to
-	return getLockedRedirect(to) || getPermissionRedirect(to)
+	if (!to.meta?.salesPortal && globalThis.window?.frappe?.boot?.user?._partial_perms) {
+		await ensureFullBootPermissions()
+	}
+	const redirect = getLockedRedirect(to) || getPermissionRedirect(to)
+	if (redirect) return redirect
+	if (to.meta?.salesPortal) {
+		// Start matched portal component chunks in parallel with the guard and boot instead of waiting for beforeEach.
+		for (const record of to.matched) {
+			const component = record.components?.default
+			if (typeof component === "function") Promise.resolve().then(component).catch(() => null)
+		}
+		const { guardSalesPortalRoute } = await import("../departments/sales/portalGuard.js")
+		return guardSalesPortalRoute(to, from)
+	}
+	return undefined
 })
 router.afterEach(() => { chunkReloadTarget = null })
 

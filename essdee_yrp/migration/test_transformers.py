@@ -455,7 +455,7 @@ class ReviewedTransformerTest(unittest.TestCase):
 			},
 			self.plan,
 		)
-		self.assertEqual(row["doctype"], "SD YRP GRN Deliverable")
+		self.assertEqual(row["doctype"], "YRP GRN Deliverable")
 		self.assertNotIn("goods_received_note_item", row)
 		self.assertNotIn("received_item_variant", row)
 		self.assertNotIn("consumption_sle", row)

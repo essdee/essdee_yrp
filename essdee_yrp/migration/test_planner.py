@@ -21,12 +21,13 @@ class MigrationPlannerTest(unittest.TestCase):
 		self.assertFalse(self.payload["writes_site_data"])
 
 	def test_complete_source_inventory_is_classified(self):
-		self.assertEqual(self.payload["source_doctypes"], 269)
-		self.assertEqual(sum(self.payload["migration_kinds"].values()), 269)
-		self.assertEqual(len(self.payload["doctype_details"]), 269)
+		# The retired Lot Time and Action Detail is not planned.
+		self.assertEqual(self.payload["source_doctypes"], 268)
+		self.assertEqual(sum(self.payload["migration_kinds"].values()), 268)
+		self.assertEqual(len(self.payload["doctype_details"]), 268)
 		self.assertEqual(
 			self.payload["migration_kinds"],
-			{"custom": 5, "identity": 12, "mapped": 252},
+			{"custom": 5, "identity": 11, "mapped": 252},
 		)
 
 	def test_frappe_tools_configuration_is_included_but_spine_data_is_not(self):
@@ -78,7 +79,7 @@ class MigrationPlannerTest(unittest.TestCase):
 		self.assertEqual(details["SMS Settings"]["target_doctype"], "SMS Settings")
 		self.assertEqual(details["Department User"]["target_doctype"], "YRP Department User")
 		self.assertEqual(details["GRN Item Type"]["target_doctype"], "YRP Received Type")
-		self.assertEqual(details["GRN Deliverable"]["target_doctype"], "SD YRP GRN Deliverable")
+		self.assertEqual(details["GRN Deliverable"]["target_doctype"], "YRP GRN Deliverable")
 		self.assertEqual(details["Lot Transfer Item"]["target_doctype"], "SD YRP Lot Transfer Item")
 		self.assertEqual(details["Stock Settings"]["target_doctype"], "YRP Stock Settings")
 		self.assertEqual(details["Purchase Order Lot"]["target_doctype"], "SD YRP Lot MultiSelect")

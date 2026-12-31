@@ -16,7 +16,12 @@ from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_holiday_list.yrp_holiday_list import get_next_date
-from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details, get_or_create_variant, get_parent_item
+from yrp.yrp.doctype.yrp_item.yrp_item import (
+	get_attribute_details,
+	get_or_create_variant,
+	get_parent_item,
+	get_variant,
+)
 from yrp.yrp.doctype.yrp_item_dependent_attribute_mapping.yrp_item_dependent_attribute_mapping import (
 	get_dependent_attribute_details,
 )
@@ -86,6 +91,7 @@ class SDYRPLot(Document):
 		if self.get("fabric_program_details"):
 			save_fabric_program_details(self)
 		save_fabric_requirement_details(self)
+		self.clear_removed_ipd_rows()
 
 		if self.get("item_details"):
 			items = save_item_details(self.item_details)
@@ -127,6 +133,21 @@ class SDYRPLot(Document):
 		for item in self.lot_order_details:
 			total_qty += vars(item)["quantity"]
 		self.total_order_quantity = total_qty
+
+	def clear_removed_ipd_rows(self):
+		"""Removing the IPD drops the box and order rows built from it."""
+		previous = self.get_doc_before_save()
+		if self.production_detail or not (previous and previous.production_detail):
+			return
+		self.set("items", [])
+		self.set("lot_order_details", [])
+
+	def validate(self):
+		from essdee_yrp.folding_lot import validate_lot
+		from essdee_yrp.time_and_action.production_order import validate_lot_link
+
+		validate_lot(self)
+		validate_lot_link(self)
 
 	def before_save(self):
 		if not self.is_new():
@@ -439,23 +460,31 @@ def save_order_item_details(name, lot_order_details, item_details):
 		table_index += 1
 		for item in group["items"]:
 			item_name = item["name"]
-			item_attributes = item["attributes"]
+			item_attributes = item["attributes"].copy()
+			set_comb = update_if_string_instance(item["item_keys"])
+			set_comb_key = tuple(sorted(set_comb.items()))
 			for attr, values in item["values"].items():
-				item1 = {}
 				quantity = values.get("qty")
 				if not quantity:
 					quantity = 0
-				item_attributes[item.get("primary_attribute")] = attr
-				variant = get_or_create_variant(item_name, item_attributes)
+				if item.get("primary_attribute"):
+					item_attributes[item.get("primary_attribute")] = attr
+				variant = (
+					get_or_create_variant(item_name, item_attributes)
+					if flt(quantity) > 0
+					else get_variant(item_name, item_attributes)
+				)
+				stored = qty_dict.get((variant, set_comb_key)) if variant else None
+				if stored is None and flt(quantity) <= 0:
+					continue
+				item1 = {}
 				item1["item_variant"] = variant
 				item1["quantity"] = quantity
 				item1["row_index"] = row_index
 				item1["table_index"] = 0
-				set_comb = update_if_string_instance(item["item_keys"])
-				key = (variant, tuple(sorted(set_comb.items())))
-				item1["cut_qty"] = qty_dict[key]["cut_qty"]
-				item1["pack_qty"] = qty_dict[key]["pack_qty"]
-				item1["stich_qty"] = qty_dict[key]["stich_qty"]
+				item1["cut_qty"] = stored["cut_qty"] if stored is not None else 0
+				item1["pack_qty"] = stored["pack_qty"] if stored is not None else 0
+				item1["stich_qty"] = stored["stich_qty"] if stored is not None else 0
 				item1["set_combination"] = item["item_keys"]
 				items.append(item1)
 			row_index += 1
@@ -946,8 +975,6 @@ def get_packing_attributes(ipd):
 def update_order_details(doc_name):
 	doc = frappe.get_doc("SD YRP Lot", doc_name)
 	doc.check_permission("write")
-	if doc.has_time_and_action:
-		frappe.throw("Order Items cannot be recalculated after Time and Action is created.")
 	doc.calculate_order()
 	doc.save()
 
@@ -1439,6 +1466,21 @@ def _get_lot_variant_demands(lot_doc):
 	]
 
 
+def drop_non_bom_cloth_rows(ipd_name, rows):
+	"""Keep Production API's Lot BOM rule: Cloth Detail rows not marked Is BOM Item stay out of the Lot BOM."""
+	cloth_detail = frappe.get_cached_doc("YRP Item Production Detail", ipd_name).get("cloth_detail") or []
+	bom_cloths = {row.cloth for row in cloth_detail if row.cloth and row.is_bom_item}
+	non_bom_cloths = {row.cloth for row in cloth_detail if row.cloth and not row.is_bom_item} - bom_cloths
+	if not non_bom_cloths:
+		return rows or []
+	return [
+		row
+		for row in rows or []
+		if (frappe.db.get_value("Item", row.get("item_variant"), "variant_of") or row.get("item_variant"))
+		not in non_bom_cloths
+	]
+
+
 def _build_lot_bom_rows(calculation):
 	"""Convert the generic YRP engine response into Essdee's Lot BOM rows."""
 	aggregated = {}
@@ -1543,6 +1585,9 @@ def calculate_bom(lot_name):
 		variant_demands,
 	)
 	calculation["accessories"] = essdee_accessories
+	calculation["major_deliverables"] = drop_non_bom_cloth_rows(
+		lot_doc.production_detail, calculation.get("major_deliverables")
+	)
 	bom_rows = _build_lot_bom_rows(calculation)
 	if not bom_rows:
 		frappe.throw("The IPD Process Matrix and Item BOM did not produce any BOM rows.")

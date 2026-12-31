@@ -18,8 +18,9 @@ function gridCell(detail, group, size) {
 }
 
 function packingSizeCell(detail, size) {
-	const planned = (detail.grid || []).reduce((total, group) => total + amount(group.planned, size), 0)
+	const gridPlanned = (detail.grid || []).reduce((total, group) => total + amount(group.planned, size), 0)
 	const packing = detail.packing
+	const planned = gridPlanned || amount(packing.planned, size)
 	return [planned, amount(packing.delivered, size), amount(packing.received, size), amount(packing.dispatch, size)]
 }
 

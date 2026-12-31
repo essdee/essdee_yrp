@@ -158,6 +158,8 @@ class TestFinishingDeliveryChallanQuantity(TestCase):
 
 	def test_conversion_creates_an_unflagged_dc_for_the_entered_quantity(self):
 		work_order = MagicMock(supplier="S-1")
+		delivery_challan = MagicMock()
+		delivery_challan.name = "DC-1"
 		real_get_doc = frappe.get_doc
 		with (
 			patch.object(
@@ -174,15 +176,20 @@ class TestFinishingDeliveryChallanQuantity(TestCase):
 				"get_single_value",
 				side_effect=accepted_or_db(frappe.db.get_single_value),
 			),
-			patch.object(transactions, "create_delivery_challan", return_value="DC-1") as create_dc,
+			patch.object(transactions.frappe, "new_doc", return_value=delivery_challan),
+			patch.object(transactions, "set_delivery_challan_values") as set_values,
+			patch.object(transactions.drafts, "save_draft_then_submit") as keep_draft,
 			patch.object(transactions, "return_items", return_value="GRN-1") as return_items,
 		):
 			created = transactions.convert_to_loose_piece_items(
 				{"data": {}}, "WO-1", "LOT-1", "EC-TEST", "S-1"
 			)
 		self.assertEqual(created, {"delivery_challan": "DC-1", "goods_received_note": "GRN-1"})
-		self.assertEqual(create_dc.call_args.args[0]["selected_type"], "balance")
-		self.assertEqual(create_dc.call_args.kwargs["quantity_field"], "return_qty")
+		self.assertEqual(set_values.call_args.args[1]["selected_type"], "balance")
+		self.assertEqual(set_values.call_args.kwargs["quantity_field"], "return_qty")
+		delivery_challan.insert.assert_called_once()
+		delivery_challan.submit.assert_called_once()
+		keep_draft.assert_not_called()
 		self.assertEqual(return_items.call_args.args[4]["received_type"], "Accepted")
 
 	def test_conversion_from_another_location_names_the_packing_unit(self):
@@ -190,7 +197,7 @@ class TestFinishingDeliveryChallanQuantity(TestCase):
 		with (
 			patch.object(frappe, "get_doc", return_value=work_order),
 			patch.object(transactions, "_validate_work_order_context"),
-			patch.object(transactions, "create_delivery_challan") as create_dc,
+			patch.object(transactions, "set_delivery_challan_values") as create_dc,
 			self.assertRaisesRegex(frappe.ValidationError, "already at S-0171"),
 		):
 			transactions.convert_to_loose_piece_items({"data": {}}, "WO-1", "LOT-1", "EC-TEST", "S-0172")

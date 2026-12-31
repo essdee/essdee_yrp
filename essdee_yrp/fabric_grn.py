@@ -2,19 +2,20 @@
 
 Every newly calculated input remains mapped to the exact received GRN row whose
 valuation it contributes. Base YRP owns physical stock posting, actual FIFO or
-Moving Average valuation, persisted production lineage, and cancellation. This
-module owns only Essdee's IPD/BOM calculation and Work Order ``stock_update``
-bookkeeping. Historical all-unmapped rows retain the explicit legacy hook at
-the bottom of this module.
+Moving Average valuation, persisted production lineage, the Work Order
+``stock_update``, and cancellation. This module owns only Essdee's IPD/BOM
+calculation. Historical all-unmapped rows retain the explicit legacy hook at the
+bottom of this module.
 """
 
 from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import flt
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.shortage import get_stock_qty_precision, get_stock_shortage
+from yrp.stock.work_order_consumption import apply_work_order_stock_update
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
@@ -49,6 +50,40 @@ def get_actual_dia_context(work_order):
 	}
 
 
+def is_dia_locked_work_order(work_order):
+	"""True for a fabric-chain process after Default Knitting: it keeps the knitted Dia."""
+	if not (work_order.get("production_detail") and work_order.get("process_name")):
+		return False
+	default_knitting = frappe.db.get_single_value(
+		"SD YRP IPD Settings", "default_knitting_process"
+	)
+	if work_order.process_name == default_knitting:
+		return False
+	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
+	return bool(get_fabric_step(ipd, work_order.process_name))
+
+
+def validate_dia_locked_receipt_rows(grn):
+	"""Reject split or new-Dia receivable rows on a Dia-locked fabric Work Order."""
+	if grn.get("against") != "YRP Work Order" or not grn.get("against_id"):
+		return
+	work_order = frappe.get_cached_doc("YRP Work Order", grn.against_id)
+	if not is_dia_locked_work_order(work_order):
+		return
+	variants = {row.name: row.item_variant for row in work_order.get("receivables") or []}
+	seen = set()
+	for row in grn.get("items") or []:
+		reference = row.get("ref_docname")
+		if reference not in variants:
+			continue
+		if reference in seen or row.get("item_variant") != variants[reference]:
+			frappe.throw(
+				_("Row {0}: Dia can be changed only in Knitting GRNs. Remove the split row.").format(row.idx),
+				title=_("Split Not Allowed"),
+			)
+		seen.add(reference)
+
+
 def _configured_dia_values():
 	return frappe.get_all(
 		"Item Attribute Value",
@@ -80,6 +115,7 @@ def get_saved_actual_dia_rows(grn, work_order, *, planned_rows=()):
 		payload["pending_quantity"] = flt(source.pending_quantity)
 		payload["max_receivable_quantity"] = None
 		payload["rate"] = flt(source.cost)
+		payload["fabric_type"] = row.get("fabric_type") or source.get("fabric_type") or ""
 		rows.append(payload)
 	return rows
 
@@ -225,9 +261,10 @@ def is_calculable_fabric_grn(grn):
 	from essdee_yrp.garment_grn import (
 		_is_identity_garment_grn,
 		_is_stitching_garment_grn,
+		_is_stitching_packing_grn,
 	)
 
-	if _is_identity_garment_grn(grn) or _is_stitching_garment_grn(grn):
+	if _is_identity_garment_grn(grn) or _is_stitching_garment_grn(grn) or _is_stitching_packing_grn(grn):
 		return False
 	wo = frappe.get_cached_doc("YRP Work Order", grn.against_id)
 	return bool(wo.get("production_detail") and wo.get("process_name"))
@@ -256,9 +293,11 @@ def calculate_consumption_plan(grn, work_order_doc=None):
 	if not demands:
 		return []
 	rows = _calculate_saved_execution_inputs(wo, demands)
-	if rows is None and step and cint(wo.get("cloth_execution_version")) == 1:
+	if rows is None and step:
 		from essdee_yrp.api.work_order import _step_kind
 
+		# A knitting WO's saved inputs are the agreed contract on every route,
+		# so an Actual-Dia receipt never re-reads the IPD matrix.
 		if _step_kind(ipd, step) == "knitting":
 			rows = _calculate_saved_work_order_inputs(wo, demands)
 	if rows is None:
@@ -267,6 +306,7 @@ def calculate_consumption_plan(grn, work_order_doc=None):
 			wo.process_name,
 			demands,
 			identity=bool(identity_row or (step and step.get("shape") == "identity")),
+			dia_locked=is_dia_locked_work_order(wo),
 		)
 		rows = _align_cloth_input_rounding(
 			rows,
@@ -274,7 +314,7 @@ def calculate_consumption_plan(grn, work_order_doc=None):
 			ipd,
 			identity=bool(identity_row or (step and step.get("shape") == "identity")),
 		)
-	return _allocate_to_work_order_deliverables(rows, wo, grn)
+	return _allocate_to_work_order_deliverables(rows, wo, grn, allow_process_excess=True)
 
 
 def _align_cloth_input_rounding(rows, wo, ipd, *, identity=False):
@@ -303,6 +343,7 @@ def _align_cloth_input_rounding(rows, wo, ipd, *, identity=False):
 		wo.process_name,
 		_get_output_demands(planned_grn, wo),
 		identity=identity,
+		dia_locked=is_dia_locked_work_order(wo),
 	)
 
 	def key(row, reference):
@@ -372,6 +413,7 @@ def _get_output_demands(grn, wo):
 				"attrs": physical_attrs,
 				"qty": actual_qty,
 				"item_variant": row.item_variant,
+				"fabric_type": source.get("fabric_type") or row.get("fabric_type") or "",
 				"reference_item_variant": reference,
 				"reference_allocations": actual_allocations,
 				"execution_key": get_row_execution_parameters(source).get(
@@ -511,10 +553,26 @@ def _calculate_saved_work_order_inputs(wo, demands):
 	return _aggregate_rows(rows)
 
 
-def _calculate_consumed_rows(ipd, process_name, demands, identity=False):
-	"""Return matrix principal inputs plus Item BOM process consumables."""
+def get_route_dia_demand(demand):
+	"""Return (matrix demand, physical Dia) for an Actual-Dia output booked on another Dia's route."""
+	dia_attribute = get_dia_attribute()
+	physical_dia = demand["attrs"].get(dia_attribute)
+	reference = demand.get("reference_item_variant")
+	route_dia = _variant_attrs(reference).get(dia_attribute) if reference else None
+	if not (physical_dia and route_dia) or physical_dia == route_dia:
+		return demand, None
+	return {**demand, "attrs": {**demand["attrs"], dia_attribute: route_dia}}, physical_dia
+
+
+def _calculate_consumed_rows(ipd, process_name, demands, identity=False, dia_locked=False):
+	"""Return matrix principal inputs plus Item BOM process consumables.
+
+	On a Dia-locked WO an Actual-Dia output matches its route's matrix by the
+	route Dia; its inputs then carry the physical Dia back.
+	"""
 	from yrp.yrp.utils.ipd_engine import get_consumables, get_process_io
 
+	dia_attribute = get_dia_attribute()
 	rows = []
 	for physical_demand in demands:
 		for demand in _route_demands(physical_demand):
@@ -523,6 +581,7 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False):
 				"received_item_variant": demand["received_item_variant"],
 				"reference_item_variant": demand.get("reference_item_variant"),
 			}
+			fabric_type = demand.get("fabric_type") or ""
 			if identity:
 				parent_item = get_parent_item(demand["item_variant"])
 				rows.append(
@@ -531,19 +590,23 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False):
 						"item_variant": demand["item_variant"],
 						"qty": demand["qty"],
 						"uom": frappe.db.get_value("Item", parent_item, "stock_uom"),
+						"fabric_type": fabric_type,
 					}
 				)
 			else:
 				# Calculate each output separately so exact valuation lineage survives.
-				for input_row in get_process_io(ipd.name, process_name, [demand])["inputs"]:
+				lookup, physical_dia = get_route_dia_demand(demand) if dia_locked else (demand, None)
+				for input_row in get_process_io(ipd.name, process_name, [lookup])["inputs"]:
+					attrs = input_row.get("attrs") or {}
+					if physical_dia and attrs.get(dia_attribute):
+						attrs = {**attrs, dia_attribute: physical_dia}
 					rows.append(
 						{
 							**mapping,
-							"item_variant": _resolve_variant(
-								input_row["item"], input_row.get("attrs") or {}
-							),
+							"item_variant": _resolve_variant(input_row["item"], attrs),
 							"qty": input_row["qty"],
 							"uom": input_row.get("uom"),
+							"fabric_type": fabric_type if input_row.get("item") == ipd.item else "",
 						}
 					)
 
@@ -581,6 +644,7 @@ def _aggregate_rows(rows):
 			row["item_variant"],
 			row.get("uom"),
 			row.get("reference_item_variant"),
+			row.get("fabric_type") or "",
 		)
 		if key not in aggregated:
 			aggregated[key] = {
@@ -591,6 +655,7 @@ def _aggregate_rows(rows):
 				"qty": 0.0,
 				"uom": row.get("uom"),
 				"reference_item_variant": row.get("reference_item_variant"),
+				"fabric_type": row.get("fabric_type") or "",
 			}
 		aggregated[key]["qty"] += flt(row.get("qty"))
 	return [
@@ -603,16 +668,28 @@ def _aggregate_rows(rows):
 	]
 
 
-def _allocate_to_work_order_deliverables(rows, wo, grn, *, exact_business_key=False):
+def _allocate_to_work_order_deliverables(
+	rows,
+	wo,
+	grn,
+	*,
+	exact_business_key=False,
+	allow_process_excess=False,
+	problems=None,
+	include_manual=False,
+):
 	"""Allocate each exact input demand to its Work Order input rows.
 
 	Delivered-and-unconsumed quantity is taken first. Like Production API, any
 	remainder is still consumed from the preferred matching row; the gate is the
-	supplier's stock balance, checked once for the whole GRN.
+	supplier's stock balance, checked once for the whole GRN. With
+	``allow_process_excess`` a shortage within the Process excess % consumes
+	only the available stock. A ``problems`` list collects the missing-input and
+	stock messages instead of raising them.
 	"""
 	from yrp.stock.utils import get_conversion_factor
 
-	sources = _work_order_input_sources(wo)
+	sources = _work_order_input_sources(wo, include_manual=include_manual)
 	stock_cache = {}
 	plan = []
 	missing = []
@@ -633,18 +710,31 @@ def _allocate_to_work_order_deliverables(rows, wo, grn, *, exact_business_key=Fa
 		if remaining_stock_qty > QTY_TOLERANCE:
 			plan.append(_input_plan_row(required, candidates[0], remaining_stock_qty, grn, stock_cache))
 	if missing:
-		frappe.throw(
-			_("Work Order {0} has no input row for {1}, which the Item Production Detail requires.").format(
-				wo.name, ", ".join(sorted(set(missing)))
-			),
-			title=_("Input Not On Work Order"),
-		)
+		message = _(
+			"Work Order {0} has no input row for {1}, which the Item Production Detail requires."
+		).format(wo.name, ", ".join(sorted(set(missing))))
+		if problems is None:
+			frappe.throw(message, title=_("Input Not On Work Order"))
+		problems.append(message)
 	if not (getattr(grn, "flags", None) or {}).get("skip_input_stock_check"):
-		validate_supplier_input_stock(wo, grn, plan, stock_cache)
+		excess_percentage = get_process_excess_percentage(wo) if allow_process_excess else 0
+		if problems is None:
+			validate_supplier_input_stock(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+		else:
+			problems.extend(
+				get_supplier_input_shortages(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+			)
 	return plan
 
 
-def _work_order_input_sources(wo):
+def get_process_excess_percentage(wo):
+	"""The Work Order Process's ``default_excess`` (Default Excess %)."""
+	if not wo.get("process_name"):
+		return 0
+	return flt(frappe.get_cached_value("YRP Process", wo.process_name, "default_excess"))
+
+
+def _work_order_input_sources(wo, *, include_manual=False):
 	from yrp.stock.utils import get_conversion_factor
 	from yrp.yrp.doctype.yrp_work_order.yrp_work_order import _stock_dimension_values
 
@@ -652,7 +742,7 @@ def _work_order_input_sources(wo):
 
 	sources = []
 	for deliverable in wo.get("deliverables") or []:
-		if not deliverable.get("is_calculated"):
+		if not include_manual and not deliverable.get("is_calculated"):
 			continue
 		conversion = get_conversion_factor(deliverable.item_variant, deliverable.uom)
 		factor = flt(conversion.get("conversion_factor")) or 1
@@ -698,8 +788,10 @@ def _matching_input_sources(sources, required, wo, exact_business_key):
 				"Calculated input {0} matches {1} Work Order Deliverables in {2}; expected exactly one."
 			).format(required["item_variant"], len(candidates), wo.name)
 		)
+	required_fabric_type = required.get("fabric_type") or ""
 	candidates.sort(
 		key=lambda item: (
+			0 if required_fabric_type and (item["row"].get("fabric_type") or "") == required_fabric_type else 1,
 			0 if reference and reference in item["references"] else 1,
 			item["row"].idx or 0,
 			item["row"].name or "",
@@ -745,16 +837,30 @@ def _supplier_stock(item_variant, dimensions, grn, stock_cache):
 	return stock_cache[key]
 
 
-def validate_supplier_input_stock(wo, grn, plan, stock_cache):
-	"""Reject the GRN when the supplier lacks stock for its consumed inputs.
+def validate_supplier_input_stock(wo, grn, plan, stock_cache, *, excess_percentage=0):
+	"""Reject the GRN when the supplier lacks stock for its consumed inputs."""
+	throw_input_problems(
+		get_supplier_input_shortages(wo, grn, plan, stock_cache, excess_percentage=excess_percentage)
+	)
 
-	Mirrors Production API's ``validate_deliverable_stock``: one line per
-	short item and stock bucket.
+
+def throw_input_problems(lines):
+	if lines:
+		frappe.throw("<br>".join(lines), title=_("Not enough stock"))
+
+
+def get_supplier_input_shortages(wo, grn, plan, stock_cache, *, excess_percentage=0):
+	"""One line per short item and stock bucket, like Production API's ``validate_deliverable_stock``.
+
+	A shortage within ``excess_percentage`` of the stock is a process gain: that
+	bucket's plan rows shrink to the stock instead.
 	"""
 	need = defaultdict(float)
+	rows_by_key = defaultdict(list)
 	for item in plan:
 		key = (item["item_variant"], tuple(sorted(item["dimensions"].items())))
 		need[key] += flt(item["stock_qty"])
+		rows_by_key[key].append(item)
 	precision = get_stock_qty_precision()
 	lines = []
 	for key, required_qty in need.items():
@@ -762,6 +868,11 @@ def validate_supplier_input_stock(wo, grn, plan, stock_cache):
 		balance = flt(_supplier_stock(item_variant, dict(dimensions), grn, stock_cache)[0])
 		shortage = get_stock_shortage(balance, required_qty, precision)
 		if not shortage:
+			continue
+		if balance > 0 and flt(required_qty, precision) <= flt(
+			balance * (1 + flt(excess_percentage) / 100), precision
+		):
+			scale_plan_rows_to_stock(rows_by_key[key], required_qty, balance)
 			continue
 		lines.append(
 			_("{0} - Need: {1}, Stock: {2}, Short: {3}").format(
@@ -771,8 +882,18 @@ def validate_supplier_input_stock(wo, grn, plan, stock_cache):
 				f"{shortage:g}",
 			)
 		)
-	if lines:
-		frappe.throw("<br>".join(lines), title=_("Not enough stock"))
+	return lines
+
+
+def scale_plan_rows_to_stock(rows, required_qty, balance):
+	"""Shrink one stock bucket's plan rows pro rata so they consume exactly ``balance``."""
+	remaining = flt(balance, 6)
+	for position, row in enumerate(rows):
+		is_last = position == len(rows) - 1
+		stock_qty = remaining if is_last else flt(flt(row["stock_qty"]) * balance / required_qty, 6)
+		remaining = flt(remaining - stock_qty, 6)
+		row["stock_qty"] = stock_qty
+		row["quantity"] = stock_qty / (flt(row.get("conversion_factor")) or 1)
 
 
 def populate_grn_deliverables(grn, plan):
@@ -826,45 +947,6 @@ def load_submitted_consumption_plan(grn):
 	return plan
 
 
-def apply_work_order_stock_update(work_order, plan, cancel=False, work_order_doc=None):
-	"""Apply mapped input quantities exactly once to their Work Order rows."""
-	if not plan:
-		return
-	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
-		_update_work_order_status,
-	)
-
-	rows = {
-		row.name: row
-		for row in (work_order_doc or frappe.get_doc("YRP Work Order", work_order)).get("deliverables") or []
-	}
-	qty_by_row = defaultdict(float)
-	for item in plan:
-		row_name = item.get("work_order_deliverable")
-		if not row_name:
-			frappe.throw(_("A new mapped GRN input is missing its Work Order Deliverable."))
-		qty_by_row[row_name] += flt(item["quantity"])
-
-	for row_name, qty in qty_by_row.items():
-		row = rows.get(row_name)
-		if not row:
-			frappe.throw(
-				_("Work Order Deliverable {0} no longer exists on {1}.").format(row_name, work_order)
-			)
-		current = flt(row.stock_update)
-		if cancel and current + QTY_TOLERANCE < qty:
-			frappe.throw(_("Consumed stock audit mismatch for Work Order Deliverable {0}.").format(row_name))
-		new_value = current - qty if cancel else current + qty
-		frappe.db.set_value(
-			"YRP Work Order Deliverables",
-			row_name,
-			"stock_update",
-			flt(max(new_value, 0), 6),
-			update_modified=False,
-		)
-	_update_work_order_status(work_order)
-
-
 def _apply_consumption(grn, cancel=False):
 	if grn.get("against") != "YRP Work Order" or not grn.get("against_id") or not grn.get("grn_deliverables"):
 		return
@@ -876,11 +958,12 @@ def _apply_consumption(grn, cancel=False):
 		return
 
 	from yrp.stock.dimensions import get_dimension_fieldnames
-	from yrp.stock.stock_ledger import make_sl_entries
 	from yrp.stock.utils import get_stock_balance
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 		_update_work_order_status,
 	)
+
+	from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 	frappe.db.get_value("YRP Work Order", grn.against_id, "name", for_update=True)
 	wo = frappe.get_doc("YRP Work Order", grn.against_id)

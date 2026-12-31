@@ -1,7 +1,7 @@
 <template>
 	<DepartmentPage title="Purchase Order" :back-to="backTo" :back-label="backLabel" :show-title="false" flat full-width>
 		<div class="fabric-purchase-order-editor-page erp-workspace">
-			<PurchaseOrderEditor :key="`${purchaseOrderId || 'new'}-${duplicateFrom}`" :name="purchaseOrderId" :source="duplicateSource" :new-defaults="newDefaults" @saved="saved" @cancel="cancel" />
+			<PurchaseOrderEditor :key="`${purchaseOrderId || 'new'}-${duplicateFrom}-${poMaterialRequest}`" :name="purchaseOrderId" :source="duplicateSource" :new-defaults="newDefaults" @saved="saved" @cancel="cancel" />
 		</div>
 	</DepartmentPage>
 </template>
@@ -26,9 +26,17 @@ const route = useRoute()
 const router = useRouter()
 const purchaseOrderId = computed(() => String(route.params.purchaseOrderId || ""))
 const duplicateFrom = computed(() => String(route.query.duplicate_from || ""))
-const duplicateSource = computed(() => duplicateFrom.value ? { duplicate_from: duplicateFrom.value } : {})
+const poMaterialRequest = computed(() => String(route.query.po_material_request || ""))
+const duplicateSource = computed(() => ({
+	...(duplicateFrom.value ? { duplicate_from: duplicateFrom.value } : {}),
+	...(poMaterialRequest.value ? {
+		po_material_request: poMaterialRequest.value,
+		delivery_location: String(route.query.delivery_location || ""),
+		delivery_date: String(route.query.delivery_date || ""),
+	} : {}),
+}))
 const filterDefaults = takeNewDocumentDefaults("Purchase Order")
-const newDefaults = purchaseOrderId.value || duplicateFrom.value ? {} : filterDefaults
+const newDefaults = purchaseOrderId.value || duplicateFrom.value || poMaterialRequest.value ? {} : filterDefaults
 
 function saved(record) {
 	if (!record?.name) return

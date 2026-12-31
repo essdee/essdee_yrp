@@ -47,7 +47,7 @@ test("Quality registry follows Finishing and automatically feeds the landing car
 		sections: { lots: "lots", inspections: "inspections", work_orders: "work-orders", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", reports: "reports" },
 	})
 	assert.match(read("components/AdministratorPage.vue"), /v-for="department in visibleDepartments"/)
-	assert.match(String(departments[index].component), /Quality.vue/)
+	assert.match(read("departments/registry.js"), /component: landing\("quality", \(\) => import\("\.\/Quality\.vue"\)\)/)
 })
 
 test("actual router resolves the Quality launcher, list, create, edit and view", () => {
@@ -95,6 +95,28 @@ test("inspection list columns, result tones and strict permission-based primary 
 		assert.ok(!actions.some(({ key }) => key === "share"))
 	}
 	assert.deepEqual(views.inspectionActionItems(), [])
+})
+
+test("inspection list leaves link cells to ListView click-to-filter and opens rows", async () => {
+	let listSlots = {}, listProps = {}
+	const ListView = (props, { slots }) => { listSlots = slots; listProps = props; return Vue.h("list-view", props) }
+	const opened = []
+	mountComponent(component("QualityInspections", {
+		"primevue/button": Button, "primevue/message": () => null,
+		"vue-router": { useRouter: () => ({}) },
+		"../../api/quality.js": { getQualityCapabilities: async () => ({ sections: { inspections: { can_read: 1 } } }) },
+		"../../components/DepartmentPage.vue": container,
+		"../../components/common/ListView.vue": ListView,
+		"../../components/common/WorkspaceLoadError.vue": () => null,
+		"../../components/documents/DocumentStatusBadge.vue": (props) => Vue.h("badge", props),
+		"../../router/listDocumentNavigation.js": { openListDocument: (...args) => opened.push(args) },
+		"./qualityViews.js": views,
+	}))
+	await tick(); await tick()
+	for (const field of ["against_id", "lot", "item", "supplier"]) assert.equal(listSlots[`cell-${field}`], undefined, field)
+	listProps.onRowClick({ name: "EQI-1" })
+	assert.equal(opened[0][1].name, "EQI-1")
+	assert.equal(opened[0][3].routeName, "quality-inspection")
 })
 
 test("inspection field types, options and required flags match the DocType", () => {

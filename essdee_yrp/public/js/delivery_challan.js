@@ -4,14 +4,32 @@ frappe.ui.form.on("YRP Delivery Challan", {
 		if (frm.doc.cut_panel_movement) return;
 		// Source location and warehouse are specific to this dispatch. Never
 		// retain or inherit the Work Order's delivery location when the operator
-		// selects or changes the Work Order.
+		// selects or changes the Work Order; fall back to the user's mapped supplier if any.
+		const mapped = frappe.boot?.essdee_yrp_user_suppliers?.[0] || "";
 		frm.set_value({
-			from_location: "",
+			from_location: mapped,
 			from_warehouse: "",
 		});
 	},
 
+	from_location(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "from_location", "from_warehouse");
+	},
+	supplier(frm) {
+		return essdee_yrp.follow_location_warehouse(frm, "supplier", "to_warehouse");
+	},
+
+	fetch_from_other_lot(frm) {
+		if (!frm.doc.fetch_from_other_lot && frm.doc.source_lot) {
+			frm.set_value("source_lot", "");
+		}
+	},
+
 	refresh(frm) {
+		autofill_from_location_from_user_mapping(frm);
+		frm.set_query("source_lot", () => (
+			frm.doc.lot ? {filters: {name: ["!=", frm.doc.lot]}} : {}
+		));
 		exclude_cut_panel_movement_from_cancel_all(frm);
 		setTimeout(() => {
 			replace_return_button(frm);
@@ -36,7 +54,7 @@ function replace_return_button(frm) {
 
 function load_return_matrix(frm) {
 	frappe.call({
-		method: "yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan.get_return_delivery_items",
+		method: "essdee_yrp.delivery_challan_hooks.get_return_delivery_items",
 		args: {doc_name: frm.doc.name},
 		freeze: true,
 		freeze_message: __("Loading returnable items..."),
@@ -114,4 +132,14 @@ function exclude_cut_panel_movement_from_cancel_all(frm) {
 	const ignored = new Set(frm.ignore_doctypes_on_cancel_all || []);
 	ignored.add("SD YRP Cut Panel Movement");
 	frm.ignore_doctypes_on_cancel_all = [...ignored];
+}
+
+function autofill_from_location_from_user_mapping(frm) {
+	if (!frm.is_new() || frm.doc.from_location || frm.doc.cut_panel_movement || frm.__essdee_from_location_autofilled) {
+		return;
+	}
+	const mapped = frappe.boot?.essdee_yrp_user_suppliers?.[0];
+	if (!mapped) return;
+	frm.__essdee_from_location_autofilled = true;
+	frm.set_value("from_location", mapped);
 }

@@ -5,6 +5,7 @@ essdee_yrp.patches.rename_ipd_consumption_to_ipd_compacting
 essdee_yrp.patches.prefix_owned_doctypes_and_reports
 
 essdee_yrp.patches.link_stitching_major_value
+essdee_yrp.patches.move_grn_deliverables_to_yrp
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -54,4 +55,8 @@ essdee_yrp.patches.space_size_type_slots
 essdee_yrp.patches.add_web_read_indexes
 essdee_yrp.patches.restore_web_read_indexes
 essdee_yrp.patches.remove_purchase_order_against_custom_fields
+essdee_yrp.patches.seed_folding_lot_role
+essdee_yrp.patches.backfill_finishing_dispatch_actual_date
+essdee_yrp.patches.renumber_open_cutting_queues
+essdee_yrp.patches.secondary_uom.migrate_secondary_uom_to_table
 essdee_yrp.patches.disable_out_of_range_size_variants

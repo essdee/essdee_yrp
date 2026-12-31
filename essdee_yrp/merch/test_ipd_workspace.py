@@ -334,6 +334,8 @@ class TestIpdWorkspace(IntegrationTestCase):
 				workspace.save_ipd_attribute_values(
 					EDITABLE, "Colour", entry["values"], entry["mapping_modified"]
 				)
+
+	def test_attribute_values_are_locked_on_approved_ipd(self):
 		approved = colour_context(APPROVED)
 		with self.assertRaisesRegex(frappe.ValidationError, "Approved IPDs are read only"):
 			workspace.save_ipd_attribute_values(

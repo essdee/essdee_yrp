@@ -61,23 +61,15 @@ def _step_shape(row):
 	master's declared shape (the reusable template owns it — 2026-06-25 rule); fall
 	back to the row's own value-mapping roles so an unmaintained master still
 	resolves. Returns ("identity", None) for a real no-change process row; None is
-	reserved for same-value route declarations that intentionally create no work."""
-	from essdee_yrp.fabric_ipd import get_process_shape
+	reserved for Dyeing route declarations that intentionally create no work."""
+	from essdee_yrp.fabric_ipd import get_process_shape, is_dyeing_route_declaration
 
-	# Same-value Change rows are route declarations, not operational work.
-	# AMEL -> AMEL (optionally pinned to one Dia) tells the knitting matrix which
-	# finished route it serves, while deliberately bypassing dyeing.  When every
-	# Change in a same-item row is a no-op, exclude the process from the tracked
-	# chain entirely.  Mixed rows still stay in the chain because their real
-	# groups build real matrices.
+	# AMEL -> AMEL on the designated Dyeing Process tells the knitting matrix
+	# which finished route it serves while bypassing dyeing. A same-value row on
+	# any other process (Grey Melange -> Grey Melange Bleaching) is real work.
 	changes = [m for m in (row.get("value_mappings") or []) if m.get("role") == "Change"]
 	in_item, out_item = row.get("input_item"), row.get("output_item")
-	if (
-		changes
-		and in_item
-		and in_item == out_item
-		and all(m.get("from_value") == m.get("to_value") for m in changes)
-	):
+	if in_item and in_item == out_item and is_dyeing_route_declaration(row.get("fabric_process"), changes):
 		return None, None
 
 	shape, attribute = get_process_shape(row.get("fabric_process"))

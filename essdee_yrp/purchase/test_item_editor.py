@@ -1122,6 +1122,107 @@ class TestPurchaseItemEditor(TestCase):
 			[self.colour, self.size],
 		)
 
+	def _make_price(self, item, *, state="Draft", docstatus=0, attribute=None, value=None):
+		frappe.set_user("Administrator")
+		price = frappe.get_doc(
+			{
+				"doctype": "YRP Item Price",
+				"item_name": item,
+				"supplier": self.supplier,
+				"uom": self.uom,
+				"from_date": nowdate(),
+				"tax": self.tax,
+				"depends_on_attribute": int(bool(attribute)),
+				"attribute": attribute,
+				"item_price_values": [
+					{
+						"moq": 0,
+						"price": 10,
+						"lead_time": 1,
+						"attribute_value": attribute_value_name(attribute, value) if attribute else None,
+					}
+				],
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value(
+			"YRP Item Price", price.name, {"workflow_state": state, "docstatus": docstatus}
+		)
+		return price.name
+
+	def _update_attributes(self, item, attributes):
+		from essdee_yrp.purchase.item_editor import update_item
+
+		doc = frappe.get_doc("Item", item)
+		modified = {
+			row.attribute: frappe.db.get_value("YRP Item Item Attribute Mapping", row.mapping, "modified")
+			for row in doc.attributes
+		}
+		rows = [{**row, "mapping_modified": modified.get(row["attribute"])} for row in attributes]
+		frappe.set_user(self.fixture_users["item_manager"])
+		return update_item(item, self._values(doc.item_name, attributes=rows), doc.modified)
+
+	def test_cancelled_price_does_not_lock_a_plain_item(self):
+		item = self._create_as("item_manager")["name"]
+		self._make_price(item, state="Expired", docstatus=2)
+
+		payload = self._update_attributes(item, [self._attribute_row(self.colour, "Red")])
+
+		self.assertEqual([row["attribute"] for row in payload["values"]["attributes"]], [self.colour])
+		self.assertEqual(frappe.db.get_value("Item", item, "has_variants"), 1)
+
+	def test_cancelled_price_does_not_lock_the_removal_of_every_attribute(self):
+		item = self._create_as(
+			"item_manager", self._values(attributes=[self._attribute_row(self.colour, "Red")])
+		)["name"]
+		self._make_price(item, state="Expired", docstatus=2, attribute=self.colour, value="Red")
+
+		payload = self._update_attributes(item, [])
+
+		self.assertEqual(payload["values"]["attributes"], [])
+		self.assertEqual(frappe.db.get_value("Item", item, "has_variants"), 0)
+
+	def test_every_price_that_is_not_cancelled_locks_a_plain_item(self):
+		for state, docstatus in (("Draft", 0), ("Approval Pending", 0), ("Rejected", 0), ("Approved", 1)):
+			with self.subTest(state=state):
+				item = self._create_as("item_manager")["name"]
+				self._make_price(item, state="Expired", docstatus=2)
+				self._make_price(item, state=state, docstatus=docstatus)
+				with self.assertRaisesRegex(frappe.ValidationError, "after stock or prices exist"):
+					self._update_attributes(item, [self._attribute_row(self.colour, "Red")])
+
+	def test_cancelled_price_locks_a_plain_item_used_in_a_submitted_order(self):
+		item = self._create_as("item_manager")["name"]
+		self._make_price(item, state="Expired", docstatus=2)
+		order = self._insert_transaction_row("Purchase Order", "Purchase Order Item", "item_code", item)
+		frappe.db.set_value("Purchase Order", order.name, "docstatus", 1)
+		attributes = [self._attribute_row(self.colour, "Red")]
+
+		with self.assertRaisesRegex(frappe.ValidationError, "after stock or prices exist"):
+			self._update_attributes(item, attributes)
+
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Purchase Order", order.name, "docstatus", 2)
+		payload = self._update_attributes(item, attributes)
+		self.assertEqual([row["attribute"] for row in payload["values"]["attributes"]], [self.colour])
+
+	def test_only_a_price_that_is_not_cancelled_holds_a_removed_attribute(self):
+		size_only = [self._attribute_row(self.size, "Small")]
+		for state, docstatus, is_held in (("Expired", 2, False), ("Approved", 1, True), ("Draft", 0, True)):
+			with self.subTest(state=state):
+				item = self._create_as(
+					"item_manager",
+					self._values(attributes=[self._attribute_row(self.colour, "Red"), *size_only]),
+				)["name"]
+				self._make_price(item, state=state, docstatus=docstatus, attribute=self.colour, value="Red")
+				if is_held:
+					with self.assertRaisesRegex(frappe.ValidationError, "price tier still references"):
+						self._update_attributes(item, size_only)
+				else:
+					payload = self._update_attributes(item, size_only)
+					self.assertEqual(
+						[row["attribute"] for row in payload["values"]["attributes"]], [self.size]
+					)
+
 	def test_item_prices_list_every_state_with_current_approved_first(self):
 		from essdee_yrp.purchase.item_editor import get_item_editor
 

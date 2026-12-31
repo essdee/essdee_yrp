@@ -24,7 +24,7 @@ from essdee_yrp.cutting.lot_transfer_quantities import apply_quantities, get_qua
 from essdee_yrp.cutting.movement import (
 	build_delivery_challan_defaults,
 	build_stock_entry_defaults,
-	get_active_root_transactions_by_movement,
+	get_submitted_root_transactions_by_movement,
 	new_transaction_from_defaults,
 )
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_panel_movement.sd_yrp_cut_panel_movement import (
@@ -247,21 +247,21 @@ def _movement_totals(value):
 	}
 
 
-def _movement_payload(doc, *, include_data=False, active_root_rows=None):
-	"""`active_root_rows`: the movement's active root transactions when the caller already read them."""
-	if active_root_rows is None:
-		active_root_rows = []
+def _movement_payload(doc, *, include_data=False, submitted_root_rows=None):
+	"""`submitted_root_rows`: the movement's submitted root transactions when the caller already read them."""
+	if submitted_root_rows is None:
+		submitted_root_rows = []
 		if doc.docstatus == 1:
-			from essdee_yrp.cutting.movement import get_active_root_transactions
+			from essdee_yrp.cutting.movement import get_submitted_root_transactions
 
-			active_root_rows = get_active_root_transactions(doc.name)
-	active_roots = [
+			submitted_root_rows = get_submitted_root_transactions(doc.name)
+	submitted_roots = [
 		{
 			"doctype": row.doctype,
 			"name": row.name,
 			"docstatus": row.docstatus,
 		}
-		for row in active_root_rows
+		for row in submitted_root_rows
 	]
 	payload = {
 		"name": doc.name,
@@ -277,7 +277,7 @@ def _movement_payload(doc, *, include_data=False, active_root_rows=None):
 		"against_id": doc.against_id,
 		"modified": doc.modified,
 		"totals": _movement_totals(doc.cut_panel_movement_json),
-		"active_root_transactions": active_roots,
+		"submitted_root_transactions": submitted_roots,
 		"permissions": {
 			"can_write": bool(doc.docstatus == 0 and frappe.has_permission(doc.doctype, "write", doc=doc)),
 			"can_submit": bool(doc.docstatus == 0 and frappe.has_permission(doc.doctype, "submit", doc=doc)),
@@ -302,8 +302,8 @@ def _get_movements(plan):
 		limit_page_length=500,
 	)
 	docs = [frappe.get_doc(MOVEMENT_DOCTYPE, name) for name in names]
-	roots = get_active_root_transactions_by_movement(doc.name for doc in docs if doc.docstatus == 1)
-	return [_movement_payload(doc, active_root_rows=roots.get(doc.name, [])) for doc in docs]
+	roots = get_submitted_root_transactions_by_movement(doc.name for doc in docs if doc.docstatus == 1)
+	return [_movement_payload(doc, submitted_root_rows=roots.get(doc.name, [])) for doc in docs]
 
 
 def _transaction_permissions(doc):
@@ -327,9 +327,8 @@ def _transaction_item_groups(doc, table_field):
 	if not rows:
 		return []
 
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	if doc.doctype == "SD YRP Lot Transfer":
 		from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer import (
@@ -765,9 +764,8 @@ def _plan_stock_item_groups(rows):
 	"""Project live stock balances into the Desk parent-item matrix shape."""
 	if not rows:
 		return []
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	display_rows = []
 	for source in rows:
@@ -923,12 +921,13 @@ def get_stock_operation_editor(cutting_plan, operation):
 def _get_stock_item_schema_data(item, require_stock_item=True):
 	"""Return the attribute matrix schema; purchase callers also allow non-stock Items."""
 	from yrp.yrp.doctype.yrp_item.yrp_item import (
-		get_attribute_details,
 		get_attribute_values,
 		validate_cancelled_item,
 		validate_disabled,
 		validate_is_stock_item,
 	)
+
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	selected = frappe.get_doc("Item", item)
 	selected.check_permission("read")
@@ -1076,7 +1075,8 @@ def _applicable_item_schema(schema, attributes):
 	return primary, primary_values, default_uom
 
 
-def _normalize_value_cells(operation, entry, primary, primary_values, secondary_uom=None):
+def _normalize_value_cells(operation, entry, primary, primary_values, secondary_uoms=()):
+	"""secondary_uoms: the UOMs a cell may record, first used when the browser sends another."""
 	values = entry.get("values") or {}
 	if not isinstance(values, dict) or not values:
 		frappe.throw(_("At least one quantity value is required for Item {0}.").format(entry.get("name")))
@@ -1100,8 +1100,9 @@ def _normalize_value_cells(operation, entry, primary, primary_values, secondary_
 			cell["secondary_qty"] = _as_non_negative_number(
 				source.get("secondary_qty"), _("Secondary Quantity")
 			)
-			if secondary_uom:
-				cell["secondary_uom"] = secondary_uom
+			if secondary_uoms:
+				chosen = source.get("secondary_uom")
+				cell["secondary_uom"] = chosen if chosen in secondary_uoms else secondary_uoms[0]
 		normalized[key] = cell
 	if operation != "stock_reconciliation" and not positive_qty:
 		frappe.throw(_("Quantity must be greater than zero for Item {0}.").format(entry.get("name")))
@@ -1140,9 +1141,13 @@ def _normalize_stock_item_details(plan, context, operation, item_details):
 				)
 			attributes = dict(entry.get("attributes") or {})
 			primary, primary_values, default_uom = _applicable_item_schema(schema, attributes)
-			values = _normalize_value_cells(
-				operation, entry, primary, primary_values, schema.get("secondary_uom")
-			)
+			from essdee_yrp.secondary_uom.editor import get_stage_secondary_rule
+
+			secondary_rule = get_stage_secondary_rule(schema, attributes) or {}
+			secondary_uoms = secondary_rule.get("uoms") or [
+				uom for uom in [schema.get("secondary_uom")] if uom
+			]
+			values = _normalize_value_cells(operation, entry, primary, primary_values, secondary_uoms)
 
 			row_label = get_stock_row_label(group_number, row_number, multiple_groups)
 			identity_dimensions = (
@@ -1331,7 +1336,7 @@ def _create_grouped_stock_document(plan, context, operation, values):
 	# balance for every primary-attribute variant; the generic controller's
 	# default flattening intentionally drops zero cells for most transactions.
 	if operation == "stock_reconciliation":
-		from yrp.stock.save_stock_items import ungroup_items_from_ui
+		from essdee_yrp.secondary_uom.editor import ungroup_items_from_ui
 
 		for row in ungroup_items_from_ui(
 			item_details, "YRP Stock Reconciliation", keep_zero=True

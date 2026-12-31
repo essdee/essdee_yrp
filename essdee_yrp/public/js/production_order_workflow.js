@@ -402,6 +402,9 @@ frappe.ui.form.on("YRP Production Order", {
                   label: "Lot Name",
                   reqd: 1,
                   options: "SD YRP Lot",
+                  get_query: () => ({
+                    query: "essdee_yrp.sales.ppo_lot_link.get_unlinked_lots",
+                  }),
                 },
               ],
               primary_action: function () {

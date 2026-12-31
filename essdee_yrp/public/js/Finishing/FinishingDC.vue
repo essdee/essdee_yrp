@@ -101,9 +101,24 @@ function fill_quantity(){
     })
 }
 
+function apply_draft(draft){
+    selected_type.value = draft.selected_type || 'balance'
+    Object.keys(items.value.data.data).forEach((colour)=> {
+        const row = items.value.data.data[colour]
+        const sizes = draft.quantities[colour]
+        row['check_value'] = Boolean(sizes)
+        row['colour_total']['balance_dc'] = 0
+        Object.keys(row['values']).forEach((size)=> {
+            row['values'][size]['balance_dc'] = Number(sizes?.[size]) || 0
+            row['colour_total']['balance_dc'] += row['values'][size]['balance_dc']
+        })
+    })
+}
+
 defineExpose({
     getData,
-    update_qty
+    update_qty,
+    apply_draft
 });
 
 </script>

@@ -8,7 +8,9 @@ const { parse, compileScript } = require("@vue/compiler-sfc")
 // Pure display helpers every component may import; resolved to the real module by default.
 const { resolveGridColumns } = await import("../../frontend/src/components/common/childGrid/childGridColumns.js")
 const sharedModules = {
+	"attributeDisplay.js": await import("../../frontend/src/utils/attributeDisplay.js"),
 	"dateFormat.js": await import("../../frontend/src/utils/dateFormat.js"),
+	"supplierPreference.js": await import("../../frontend/src/utils/supplierPreference.js"),
 	"listBulkActions.js": await import("../../frontend/src/components/common/listBulkActions.js"),
 	"listClickFilters.js": await import("../../frontend/src/components/common/listClickFilters.js"),
 	"listDateRangeFilters.js": await import("../../frontend/src/components/common/listDateRangeFilters.js"),
@@ -41,6 +43,11 @@ const sharedModules = {
 	"usePageTitle.js": { usePageTitle() {} },
 	// The activity footer loads its own data; tests that cover it pass the real component explicitly.
 	"DocumentActivity.vue": () => null,
+	// The Links dialog loads its own data; showLinks.test.js covers it.
+	"LinkedDocumentsDialog.vue": () => null,
+	// Rename loads DocType meta and permissions; documentRename.test.js covers it.
+	"DocumentRenameDialog.vue": () => null,
+	"useRenameAction.js": { useRenameAction: () => ({ action: Vue.computed(() => null), visible: Vue.ref(false) }) },
 	// Live document chrome needs a socket and dialogs; liveDocument.test.js covers it.
 	"DocumentLiveBar.vue": () => null,
 	"DocumentSaveState.vue": () => null,
@@ -51,6 +58,7 @@ const sharedModules = {
 	"useDocumentShortcuts.js": { useDocumentShortcuts() {} },
 	"departmentReports.js": await import("../../frontend/src/departments/departmentReports.js"),
 	"workspaceSearch.js": await import("../../frontend/src/components/common/workspaceSearch.js"),
+	"launcherCards.js": await import("../../frontend/src/departments/launcherCards.js"),
 	// The launcher search binds to window and the router; tests that cover it pass the real component explicitly.
 	"WorkspaceSearch.vue": () => null,
 	"childGridColumns.js": await import("../../frontend/src/components/common/childGrid/childGridColumns.js"),
@@ -68,6 +76,9 @@ const sharedModules = {
 		useContainerWidth: () => Vue.ref(0),
 	},
 	"ChildGridSettings.vue": () => null,
+	"useColumnResize.js": {
+		useColumnResize: () => ({ liveWidths: Vue.ref(null), isResizable: () => false, start() {}, fit() {} }),
+	},
 	// Column resize and move handles need a real DOM; tables render their columns in the given order.
 	"useReportColumnLayout.js": {
 		provideReportColumnLayout: () => ({ isCustomized: Vue.computed(() => false), reset() {} }),

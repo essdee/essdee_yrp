@@ -618,9 +618,9 @@ def _custom_route_candidates(doc, row, state):
 		if after is None:
 			continue
 		real_change = _fabric_state_key(after) != _fabric_state_key(state)
-		# Same-value Change rows are route declarations, not work. The identical
+		# Same-value Dyeing rows are route declarations, not work. The identical
 		# same-item bypass below represents them without manufacturing ambiguity.
-		if real_change:
+		if real_change or not is_dyeing_process(row.get("fabric_process")):
 			candidates.append((after, 1, mapping_index))
 	input_item = row.get("input_item") or doc.item
 	output_item = row.get("output_item") or doc.item
@@ -1556,7 +1556,7 @@ def build_stage_route_matrices(doc, rows, base_matrices):
 			for part in path:
 				before_key = _fabric_state_key(part["before"])
 				after_key = _fabric_state_key(part["after"])
-				if before_key == after_key:
+				if part["mapping_index"] is None and before_key == after_key:
 					continue
 				process = part["row"].get("fabric_process")
 				key = (
@@ -1697,14 +1697,15 @@ def build_fabric_matrix(doc, row, uom):
 	groups = _group_by_mapping_index(entries)
 	groups = _add_carry_pins(doc, row, groups)
 	expanded = _expand_mapping_indexes(doc, position, groups)
-	# A route whose value is already the required finished value is routing
-	# metadata, not manufacturing work.  Example: AMEL -> AMEL at the Colour
-	# step records that knitting returns finished AMEL, but must not create a
+	# On the default Dyeing Process, a route whose value is already the required
+	# finished value is routing metadata, not manufacturing work.  Example: AMEL ->
+	# AMEL at the Colour step records that knitting returns finished AMEL, but must not create a
 	# dyeing matrix/WO row.  Keep the persisted mapping so the exact
 	# (finished-colour, Dia) knitting route remains derivable, and omit only its
 	# no-op matrix group.  Mixed steps can therefore contain both real dye
 	# groups (Greige -> Red) and direct groups (AMEL -> AMEL).
-	expanded = [group for group in expanded if not _is_noop_change_group(group)]
+	if is_dyeing_process(row.get("fabric_process")):
+		expanded = [group for group in expanded if not _is_noop_change_group(group)]
 	if not expanded:
 		return None
 
@@ -1777,6 +1778,22 @@ def build_fabric_matrix(doc, row, uom):
 				},
 			)
 	return matrix
+
+
+def is_dyeing_process(process_name):
+	"""Whether `process_name` is the IPD Settings default Dyeing Process."""
+	return bool(process_name) and process_name == frappe.db.get_single_value(
+		"SD YRP IPD Settings", "default_dyeing_process"
+	)
+
+
+def is_dyeing_route_declaration(process_name, changes):
+	"""Same-value Change rows on the Dyeing Process declare a bypass route, not work."""
+	return (
+		bool(changes)
+		and is_dyeing_process(process_name)
+		and all(change.get("from_value") == change.get("to_value") for change in changes)
+	)
 
 
 def _is_noop_change_group(group):

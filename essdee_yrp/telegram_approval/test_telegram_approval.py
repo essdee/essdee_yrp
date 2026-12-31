@@ -341,6 +341,15 @@ class TestPurchaseOrderTelegramRuntime(TestCase):
 		approve.assert_called_once_with("YRP-PO-0012")
 		self.assertEqual(result.status, "To Receive")
 
+	@patch("essdee_yrp.telegram_approval.adapters.frappe.get_roles", return_value=["Purchase Manager"])
+	def test_purchase_order_skips_snapshot_roles_for_live_route_check(self, get_roles):
+		from essdee_yrp.telegram_approval import adapters
+
+		apply_action = Mock()
+		with patch.dict(adapters.FIELD_STATE_ACTION_HANDLERS, {"Purchase Order": apply_action}):
+			adapters._apply_field_state_action(self._doc(), self._route(), "a", "Approve PO")
+		apply_action.assert_called_once()
+
 	def test_target_value_manipulation_is_rejected(self):
 		from essdee_yrp.telegram_approval.adapters import (
 			TelegramApprovalStateError,

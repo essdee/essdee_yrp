@@ -9,11 +9,13 @@ from yrp.namespace_migration import (
 
 PREFIX = "SD YRP "
 OWNED_MODULES = {"Essdee YRP"}
+# Retired since; an unprefixed site still needs this name for move_grn_deliverables_to_yrp.
+RETIRED_DOCTYPES = ("SD YRP GRN Deliverable",)
 
 
 def _metadata_renames():
 	app_path = Path(frappe.get_app_path("essdee_yrp"))
-	records = []
+	records = [(1, "DocType", name.removeprefix(PREFIX), name) for name in RETIRED_DOCTYPES]
 	for path in sorted(app_path.rglob("*.json")):
 		try:
 			data = json.loads(path.read_text())

@@ -8,6 +8,8 @@ from frappe.utils import cstr, flt
 from yrp import attribute_links as attribute_db
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
+from essdee_yrp.folding_lot import is_folding_lot, validate_work_order
+
 
 def onload(doc, method=None):
 	"""Render Essdee Work Order items as logical rows with Size columns."""
@@ -15,9 +17,8 @@ def onload(doc, method=None):
 	if not doc.get("production_detail"):
 		return
 
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	doc.set_onload(
 		"deliverable_details",
@@ -38,22 +39,23 @@ def onload(doc, method=None):
 def validate(doc, method=None):
 	set_includes_packing(doc)
 	preserve_dynamic_packing_piece_uom(doc)
-	validate_lot_process_selection(doc)
+	if is_folding_lot(doc.get("lot")):
+		validate_work_order(doc)
+	else:
+		validate_lot_process_selection(doc)
 	if doc.is_new():
 		from essdee_yrp.cloth_execution import stamp_cloth_execution_version
+		from essdee_yrp.cutting.simple.add_lot import validate_new_work_order
 
+		validate_new_work_order(doc)
 		# API/import callers can reach validation with Production Detail derived
 		# by the hook above, after controller.before_insert had no value to stamp.
 		stamp_cloth_execution_version(doc)
 	validate_fabric_execution_immutable(doc)
-	# Draft reservations must still be current when their execution contract is
-	# saved. Submitted lifecycle updates are protected by immutability and are
-	# rechecked by the DC/GRN authority instead of trapping a valid submitted WO
-	# after another Work Order consumes later stock.
 	if int(doc.get("docstatus") or 0) == 0:
-		from essdee_yrp.fabric_source import validate_work_order_source_allocations
+		from essdee_yrp.fabric_source import validate_execution_keys
 
-		validate_work_order_source_allocations(doc)
+		validate_execution_keys(doc)
 
 
 def before_update_after_submit(doc, method=None):
@@ -82,8 +84,9 @@ def validate_fabric_execution_immutable(doc):
 
 
 def _fabric_execution_snapshot(doc):
-	from essdee_yrp.cloth_execution import get_row_execution_parameters
 	from yrp.stock.dimensions import get_dimension_fieldnames
+
+	from essdee_yrp.cloth_execution import get_row_execution_parameters
 
 	managed = any(
 		get_row_execution_parameters(row).get("fabric_execution_key")
@@ -99,21 +102,25 @@ def _fabric_execution_snapshot(doc):
 			"is_calculated",
 			"received_type",
 			"set_combination",
+			"fabric_type",
 			"fabric_reference_variant",
 			"fabric_reference_allocations",
 			"additional_parameters",
 			"source_grn",
 			"source_grn_item",
-		) + dimension_fields,
+			*dimension_fields,
+		),
 		"receivables": (
 			"item_variant",
 			"qty",
 			"uom",
 			"set_combination",
+			"fabric_type",
 			"fabric_reference_variant",
 			"fabric_reference_allocations",
 			"additional_parameters",
-		) + dimension_fields,
+			*dimension_fields,
+		),
 	}
 	rows = []
 	if managed:

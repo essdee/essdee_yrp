@@ -1,6 +1,8 @@
 const ISO_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{1,2}))?)?/
 const DISPLAY_PATTERN = /^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{1,2}))?)?/
 const EMBEDDED_ISO_DATE = /(?<![\w-])(\d{4})-(\d{2})-(\d{2})(?![\w-])/g
+const TYPED_DATE = /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{2}|\d{4})$/
+const TYPED_TIME = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
 
 const pad = (part) => String(part ?? 0).padStart(2, "0")
 
@@ -51,4 +53,26 @@ export function formatDisplayByFieldtype(value, fieldtype, options = {}) {
 export function formatDatesInText(text) {
 	if (text === null || text === undefined) return text
 	return String(text).replace(EMBEDDED_ISO_DATE, (_, year, month, day) => `${day}-${month}-${year}`)
+}
+
+/** A typed day-first date (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY; 2-digit years are 20YY) as a local Date, else null. */
+export function parseTypedDate(text) {
+	const match = String(text ?? "").trim().match(TYPED_DATE)
+	if (!match) return null
+	const [day, month] = [Number(match[1]), Number(match[2])]
+	const year = Number(match[3].length === 2 ? `20${match[3]}` : match[3])
+	const value = new Date(year, month - 1, day)
+	return value.getFullYear() === year && value.getMonth() === month - 1 && value.getDate() === day ? value : null
+}
+
+/** A typed day-first date with optional `HH:mm[:ss]` (24h) as a local Date; a date alone takes `defaultTime`. */
+export function parseTypedDatetime(text, defaultTime = "00:00") {
+	const [datePart, timePart = defaultTime || "00:00"] = String(text ?? "").trim().split(/\s+(?=\d{1,2}:)/)
+	const date = parseTypedDate(datePart)
+	const time = String(timePart).match(TYPED_TIME)
+	if (!date || !time) return null
+	const [hours, minutes, seconds] = [Number(time[1]), Number(time[2]), Number(time[3] || 0)]
+	if (hours > 23 || minutes > 59 || seconds > 59) return null
+	date.setHours(hours, minutes, seconds, 0)
+	return date
 }

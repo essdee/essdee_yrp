@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from essdee_yrp.migration.engine import DocTypeRule, MigrationPlan, build_plan
-from essdee_yrp.migration.rules import DOCTYPE_RENAMES, RULES
+from essdee_yrp.migration.rules import DOCTYPE_RENAMES, RETIRED_SOURCE_DOCTYPES, RULES
 from essdee_yrp.migration.schema import (
 	apply_custom_field_fixture,
 	apply_declared_stock_dimensions,
@@ -256,6 +256,8 @@ def build_schema_analysis(
 		)
 	else:
 		source_schema_index = {str(name): dict(schema) for name, schema in source_schemas.items()}
+	for doctype in RETIRED_SOURCE_DOCTYPES:
+		source_schema_index.pop(doctype, None)
 	target_schemas = load_schema_index(
 		*target_roots,
 		TARGET_SMS_SCHEMA_ROOT / "sms_settings",

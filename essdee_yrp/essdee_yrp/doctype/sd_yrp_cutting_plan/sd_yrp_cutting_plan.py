@@ -28,7 +28,12 @@ from essdee_yrp.fabric_substitution import substitution_index
 from essdee_yrp.print_helpers import set_attribute_display_values
 
 DEFAULT_PIECE_WEIGHT_TOLERANCE = 0.003
-LAYSHEET_LOCKED_FIELDS = {"cutting_location": "Cutting Location", "is_manual_entry": "Is Manual Entry"}
+VERIFIED = "Verified"
+LAYSHEET_LOCKED_FIELDS = {
+	"cutting_location": "Cutting Location",
+	"is_manual_entry": "Is Manual Entry",
+	"is_simple_cutting": "Is Simple Cutting",
+}
 
 
 def _get_submitted_cutting_plan(name, permission="write"):
@@ -146,6 +151,38 @@ def change_approval_grammage(doc_name, piece_weight_tolerance):
 	}
 
 
+def has_merchandising_manager_role(user=None):
+	role = frappe.db.get_single_value("SD YRP MRP Settings", "merchandising_manager_role")
+	return bool(role and role in frappe.get_roles(user))
+
+
+def get_verification_blocker(cutting_plan_doc):
+	"""Why the session user cannot verify this plan, or "" when they can."""
+	if not has_merchandising_manager_role():
+		return _("Only the Merchandising Manager Role set in SD YRP MRP Settings can verify Cutting Plans.")
+	if cutting_plan_doc.cp_status != "Completed":
+		return _("Cutting Plan {0} must be Completed before it can be verified. Its status is {1}.").format(
+			cutting_plan_doc.name, cutting_plan_doc.cp_status or _("Draft")
+		)
+	if cutting_plan_doc.verification_status == VERIFIED:
+		return _("Cutting Plan {0} is already Verified.").format(cutting_plan_doc.name)
+	return ""
+
+
+@frappe.whitelist(methods=["POST"])
+def verify_cutting_plan(cutting_plan, comments=None):
+	"""Mark a Completed plan Verified without re-running submit-time status updates; records a Version."""
+	cutting_plan_doc = frappe.get_doc("SD YRP Cutting Plan", cutting_plan)
+	if blocker := get_verification_blocker(cutting_plan_doc):
+		frappe.throw(blocker, title=_("Cannot Verify Cutting Plan"))
+	cutting_plan_doc.load_doc_before_save()
+	cutting_plan_doc.db_set(
+		{"verification_status": VERIFIED, "verification_comments": (comments or "").strip() or None}, notify=True
+	)
+	cutting_plan_doc.save_version()
+	return cutting_plan_doc.verification_status
+
+
 def has_cutting_laysheets(cutting_plan):
 	"""Any LaySheet (draft, submitted or cancelled) created against this plan."""
 	return bool(cutting_plan and frappe.db.exists("SD YRP Cutting LaySheet", {"cutting_plan": cutting_plan}))
@@ -201,16 +238,16 @@ class SDYRPCuttingPlan(Document):
 		frappe.db.set_value(self.doctype, self.name, "no_of_colours", self.no_of_colours)
 		self.reload()
 
-	def _fabric_receipt_status(self):
-		if self.cp_status not in ["Planned", "Ready to Cut", "Fabric Partially Received"]:
+	def _fabric_receipt_status(self, *, force=False):
+		if not force and self.cp_status not in ["Planned", "Ready to Cut", "Fabric Partially Received"]:
 			return None
 		if not any(flt(row.weight) > 0 for row in self.cutting_plan_cloth_details or []):
 			return "Planned"
-		percent = frappe.db.get_single_value("SD YRP MRP Settings", "cloth_allowance_percentage")
+		percent = flt(frappe.db.get_single_value("SD YRP MRP Settings", "cloth_allowance_percentage"))
 		for row in self.cutting_plan_cloth_details:
-			if row.weight < row.required_weight:
-				percent_weight = (row.weight / 100) * percent
-				if row.weight < (row.required_weight - percent_weight):
+			if flt(row.weight) < flt(row.required_weight):
+				percent_weight = (flt(row.weight) / 100) * percent
+				if flt(row.weight) < (flt(row.required_weight) - percent_weight):
 					return "Fabric Partially Received"
 		return "Ready to Cut"
 
@@ -307,6 +344,7 @@ class SDYRPCuttingPlan(Document):
 		accessory_items = fetch_cloth_details(self.cutting_plan_accessory_details)
 		self.set_onload("item_accessory_details", accessory_items)
 		self.set_onload("has_laysheets", has_cutting_laysheets(self.name))
+		self.set_onload("can_verify", not get_verification_blocker(self))
 
 	def validate_work_order_lot(self):
 		if not self.work_order:
@@ -534,10 +572,19 @@ def get_items(lot):
 
 @frappe.whitelist()
 def get_cloth1(cutting_plan):
+	from essdee_yrp.cutting.plan_lot_refresh import refresh_items_from_lot
+
 	cutting_plan_doc = _get_submitted_cutting_plan(cutting_plan)
+	kept_colours = refresh_items_from_lot(cutting_plan_doc)
 	counts = _generate_cloth_requirements(cutting_plan_doc)
+	counts["kept_colours"] = kept_colours
 	text = f"Cloth Generated on {datetime.now().strftime('%d-%m-%Y %H:%M')} by {frappe.session.user}"
 	cutting_plan_doc.add_comment("Comment", text=text)
+	if kept_colours:
+		cutting_plan_doc.add_comment(
+			"Comment",
+			text=f"Kept {', '.join(kept_colours)}: no longer in the Lot but already on LaySheets.",
+		)
 	if counts["substituted_rows"] > 0:
 		n = counts["substituted_rows"]
 		cutting_plan_doc.add_comment(
@@ -918,6 +965,10 @@ def get_ccr_laysheets(cutting_plan, include_bundles):
 	return laysheets
 
 
+def new_ccr_marker_row():
+	return {"used_weight": 0, "received_weight": 0, "balance_weight": 0, "total_pieces": 0, "reqd_weight": 0}
+
+
 def build_ccr(cp_doc):
 	print_panel_details = _get_recut_print_panel_details(cp_doc, "Print Panel")
 	recut_details = _get_recut_print_panel_details(cp_doc, "Recut")
@@ -939,16 +990,7 @@ def build_ccr(cp_doc):
 		for row in cls_doc.cutting_laysheet_details:
 			key = (_attribute_value(row.colour), row.cloth_type)
 			cloth_type.setdefault(_attribute_value(row.colour), row.cloth_type)
-			markers[tup_panels].setdefault(
-				key,
-				{
-					"used_weight": 0,
-					"received_weight": 0,
-					"balance_weight": 0,
-					"total_pieces": 0,
-					"reqd_weight": 0,
-				},
-			)
+			markers[tup_panels].setdefault(key, new_ccr_marker_row())
 			if key not in keys:
 				keys.append(key)
 				markers[tup_panels][key]["reqd_weight"] += cls_doc.required_pcs_weight
@@ -962,9 +1004,11 @@ def build_ccr(cp_doc):
 
 		if cp_doc.is_manual_entry:
 			for row in cls_doc.cutting_laysheet_bundles:
-				key = (_attribute_value(row.colour), cloth_type[_attribute_value(row.colour)])
-				markers[tup_panels][key][_attribute_value(row.size)]["bits"] += row.quantity
-				markers[tup_panels][key]["total_pieces"] += row.quantity
+				# Simple Cutting entries may have no cloth rows; their pieces count without a cloth type.
+				key = (_attribute_value(row.colour), cloth_type.get(_attribute_value(row.colour)))
+				marker = markers[tup_panels].setdefault(key, new_ccr_marker_row())
+				marker.setdefault(_attribute_value(row.size), {"bits": 0})["bits"] += row.quantity
+				marker["total_pieces"] += row.quantity
 		sizes = {}
 
 	cp_doc_colours = {}
@@ -1489,6 +1533,7 @@ def _get_web_cutting_plan_permissions(cutting_plan_doc):
 		"can_change_approval_grammage": bool(
 			is_submitted and can_write and has_cls_grammage_approval_role()
 		),
+		"can_verify": not get_verification_blocker(cutting_plan_doc),
 		# Keep authorised actions visible in the rail. State gates are returned
 		# separately so the UI can explain why an action is temporarily disabled.
 		"can_create_marker": bool(can_create_marker),

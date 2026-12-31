@@ -153,6 +153,26 @@ export function lotTransferErrors(rows, transfers) {
 	return errors
 }
 
+export function accessoryKey(row) {
+	return `${row.lot}|${row.warehouse}|${row.item}|${row.received_type}`
+}
+
+export function accessoryTransferPayload(rows, quantities) {
+	return rows.filter((row) => number(quantities[accessoryKey(row)]) > 0).map((row) => ({
+		source_fp: row.source_fp,
+		lot: row.lot,
+		warehouse: row.warehouse,
+		item: row.item,
+		received_type: row.received_type,
+		qty: number(quantities[accessoryKey(row)]),
+	}))
+}
+
+export function accessoryTransferErrors(rows, quantities) {
+	return rows.filter((row) => number(quantities[accessoryKey(row)]) > number(row.available_qty))
+		.map((row) => `Transfer (${number(quantities[accessoryKey(row)])}) exceeds available (${number(row.available_qty)}) for ${row.item} in ${row.lot}`)
+}
+
 /** Server sends `sizes` in Item mapping order; object keys would put numeric sizes first. */
 export function dispatchRowSizes(row) {
 	return row.sizes || Object.keys(row.values || {})

@@ -105,6 +105,13 @@ def get_cloth_combination(ipd_doc):
 				"can be calculated. Refresh the Accessory consumption grid in the IPD and fill it."
 			).format(", ".join(unmapped), ipd_doc.get("name") or "")
 		)
+	if unlisted := get_unlisted_grid_accessories(ipd_doc, "cloth_accessory_json", "Accessory"):
+		frappe.throw(
+			_(
+				"Accessory {0} on IPD {1} is in Accessory consumption but missing from Accessory names, "
+				"so no accessory cloth can be calculated. Re-add it in Accessory names or clear the grid."
+			).format(", ".join(unlisted), ipd_doc.get("name") or "")
+		)
 	if accessory_items:
 		for item in accessory_items["items"]:
 			accessory_combination[get_key(item, accessory_attributes)] = (item["Dia"], item["Weight"])
@@ -126,6 +133,22 @@ def get_unmapped_accessories(ipd_doc, fieldname, accessory_key):
 		return []
 	mapped = {row.get(accessory_key) for row in rows}
 	return [name for name in _as_json(ipd_doc.get("accessory_clothtype_json")) if name not in mapped]
+
+
+def get_unlisted_grid_accessories(ipd_doc, fieldname, accessory_key):
+	"""Grid accessories missing from accessory_clothtype_json, e.g. after accessory names are cleared."""
+	rows = _as_json(ipd_doc.get(fieldname)).get("items") or []
+	if not rows:
+		return []
+	named = set(_as_json(ipd_doc.get("accessory_clothtype_json")))
+	seen = set()
+	missing = []
+	for row in rows:
+		name = row.get(accessory_key)
+		if name and name not in named and name not in seen:
+			seen.add(name)
+			missing.append(name)
+	return missing
 
 
 def get_stitching_combination(ipd_doc):

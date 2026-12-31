@@ -3,7 +3,7 @@ import { PURCHASE_ROUTES } from "./purchaseRoutes.js"
 
 export { PURCHASE_ROUTES }
 
-export const PURCHASE_STORE_WORKSPACE_KEYS = ["goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"]
+export const PURCHASE_STORE_WORKSPACE_KEYS = ["fabric_bills", "goods_received_notes", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"]
 export const PURCHASE_REPORT_KEYS = ["stock_balance", "purchase_order_itemwise", "lot_cut_quantity"]
 
 export function purchaseLauncherItems() {
@@ -14,6 +14,13 @@ export function purchaseLauncherItems() {
 			description: "Order quantities, BOM, OCR and cloth program for each lot.",
 			icon: "pi pi-th-large",
 			to: "/purchase/lots",
+		},
+		{
+			key: "production_orders",
+			label: "Production Order",
+			description: "Production Orders and the Purchase Orders raised against them.",
+			icon: "pi pi-file-edit",
+			to: "/purchase/production-orders",
 		},
 		{
 			key: "items",
@@ -35,6 +42,20 @@ export function purchaseLauncherItems() {
 			description: "Assign and follow supplier bills from receipt to invoice.",
 			icon: "pi pi-receipt",
 			to: "/purchase/bill-tracking",
+		},
+		{
+			key: "purchase_invoices",
+			label: "Purchase Invoice",
+			description: "Supplier bills against GRNs, with approval and ERP sync.",
+			icon: "pi pi-file",
+			to: "/purchase/purchase-invoices",
+		},
+		{
+			key: "po_material_requests",
+			label: "PO Material Request",
+			description: "Yarn needed for Lots’ cloth programs; raise yarn Purchase Orders.",
+			icon: "pi pi-list-check",
+			to: "/purchase/po-material-requests",
 		},
 	]
 }
@@ -211,10 +232,8 @@ export function itemKindLabel(attributes = []) {
 	return names.length ? `Item with variants (${names.join(" × ")})` : "Plain item"
 }
 
-export function itemListFilters(mode = "purchase") {
-	if (mode === "disabled") return [["disabled", "=", 1]]
-	const filters = mode === "purchase" ? [["is_purchase_item", "=", 1]] : []
-	return [...filters, ["disabled", "=", 0]]
+export function itemListFilters(mode = "all") {
+	return [["disabled", "=", mode === "disabled" ? 1 : 0]]
 }
 
 export function itemRoutePath(name) {

@@ -22,7 +22,7 @@
 				</template>
 
 				<template #header-actions>
-					<DocumentActionStrip :actions="workOrderActions" />
+					<DocumentActionStrip :actions="workOrderActions" doctype="YRP Work Order" :docname="workspace.record?.name || ''" />
 				</template>
 
 				<template #matrix>
@@ -31,13 +31,35 @@
 							<Tab value="overview">Overview</Tab>
 							<Tab v-if="deliverables.length" value="deliverables">Deliverables {{ deliverableCount }}</Tab>
 							<Tab v-if="receivables.length" value="receivables">Receivables {{ receivableCount }}</Tab>
+							<Tab v-if="corrections.length" value="corrections">Corrections {{ corrections.length }}</Tab>
 							<Tab v-if="showSummary" value="summary">Summary</Tab>
+							<Tab v-if="showMaterialRequests" value="material-requests">Material Request{{ materialRequests.length ? ` ${materialRequests.length}` : "" }}</Tab>
 						</TabList>
 						<TabPanels class="work-order-panels">
 							<TabPanel value="overview"><WorkOrderOverview :details="visibleFields" /></TabPanel>
 							<TabPanel v-if="deliverables.length" value="deliverables"><WorkOrderDetails :deliverables="deliverables" :process-cost-view-route-name="processCostViewRouteName" matrices-only /></TabPanel>
 							<TabPanel v-if="receivables.length" value="receivables"><WorkOrderDetails :receivables="receivables" :process-cost-view-route-name="processCostViewRouteName" matrices-only /></TabPanel>
+							<TabPanel v-if="corrections.length" value="corrections">
+								<section v-for="correction in corrections" :key="correction.name" class="work-order-correction-block">
+									<header><DocumentLink doctype="YRP Work Order Correction" :name="correction.name" :label="correction.name" /><span>{{ formatDisplayDate(correction.correction_date) }}</span><DocumentStatusBadge :docstatus="1" :label="correction.status" /><small v-if="correction.reason">{{ correction.reason }}</small></header>
+									<WorkOrderDetails :deliverables="correction.deliverables" :receivables="correction.receivables" :process-cost-view-route-name="processCostViewRouteName" matrices-only />
+								</section>
+							</TabPanel>
 							<TabPanel v-if="showSummary" value="summary"><WorkOrderSummary :summary="workspace.summary || {}" :process-cost-view-route-name="processCostViewRouteName" /></TabPanel>
+							<TabPanel v-if="showMaterialRequests" value="material-requests">
+								<WorkOrderMaterialRequests
+									:rows="materialRequests"
+									:can-create="Boolean(capabilities.create_material_request)"
+									:can-create-dc="Boolean(capabilities.create_delivery_challan)"
+									:can-create-stock-entry="Boolean(capabilities.create_stock_entry_from_mr)"
+									@create="mrCreateVisible = true"
+									@open="openMaterialRequestDetail"
+									@create-dc="createDcFromMaterialRequest"
+									@open-dc="openRelated('YRP Delivery Challan', $event)"
+									@create-stock-entry="createStockEntryFromMaterialRequest"
+									@open-stock-entry="openStockEntryFromMaterialRequest"
+								/>
+							</TabPanel>
 						</TabPanels>
 					</Tabs>
 				</template>
@@ -52,8 +74,17 @@
 		</section>
 
 		<WorkOrderActionPanel v-model:visible="actionVisible" :mode="actionMode" :work-order="workspace.record || {}" :editor="actionEditor" @changed="actionChanged" />
+		<WorkOrderCorrectionDialog v-model:visible="correctionVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderRecalculateDialog v-model:visible="recalculateVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderSecondaryQtyDialog v-model:visible="secondaryQtyVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderMaterialReceiptDialog v-model:visible="materialReceiptVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderMaterialRequestDialog v-model:visible="mrCreateVisible" :work-order="workspace.record || {}" @created="onMaterialRequestCreated" />
+		<WorkOrderMaterialRequestDetailDialog v-model:visible="mrDetailVisible" :request-name="selectedMrName" @changed="refreshWorkspace" @create-dc="createDcFromMaterialRequest" @open-dc="openRelated('YRP Delivery Challan', $event)" @create-stock-entry="createStockEntryFromMaterialRequest" @open-stock-entry="openStockEntryFromMaterialRequest" />
+		<StockDocumentDialog v-model:visible="mrStockEntryVisible" operation="stock_entry" doctype="YRP Stock Entry" :name="mrStockEntryName" :docstatus="mrStockEntryDocstatus" :expected-modified="mrStockEntryModified" :source-context="mrStockEntrySourceContext" @changed="onMrStockEntryChanged" />
 		<RelatedDocumentWorkspaceDialog v-model:visible="relatedVisible" :doctype="relatedDoctype" :name="relatedName" :source-context="relatedSourceContext" @changed="relatedChanged" @closed="relatedClosed" />
 		<DocumentConfirmationDialog v-model:visible="lifecycleConfirmVisible" :title="lifecycleConfirmTitle" :message="lifecycleConfirmMessage" :confirm-label="lifecycleConfirmLabel" :busy="Boolean(acting)" @confirm="confirmLifecycleAction" />
+		<WorkOrderDuplicateDialog ref="duplicateDialog" />
+		<UpdateProcessCostDialog v-if="capabilities.update_process_cost" v-model:visible="processCostVisible" :work-order="workspace.record?.name || ''" :lot="workspace.record?.lot || ''" @updated="actionChanged" />
 		<FabricStockOperationDialog v-model:visible="materialIssueVisible" operation="stock_entry" :source-context="materialIssueContext" @changed="materialIssueChanged" />
 		<Dialog v-model:visible="grnSourceVisible" modal header="Create Goods Received Note" class="fabric-action-dialog erp-dialog--md" :dismissable-mask="false">
 			<div class="work-order-grn-source">
@@ -93,10 +124,20 @@ import { formatDisplayDate } from "../utils/dateFormat.js"
 import { hasDocumentDisplayValue } from "../utils/documentValues.js"
 import FabricDocumentWorkspace from "./fabric-store/FabricDocumentWorkspace.vue"
 import FabricStockOperationDialog from "./fabric-store/FabricStockOperationDialog.vue"
+import StockDocumentDialog from "./fabric-store/StockDocumentDialog.vue"
 import RelatedDocumentWorkspaceDialog from "./fabric-store/RelatedDocumentWorkspaceDialog.vue"
+import UpdateProcessCostDialog from "./cutting/compacting/UpdateProcessCostDialog.vue"
 import WorkOrderActionPanel from "./fabric-store/WorkOrderActionPanel.vue"
 import WorkOrderActivityRail from "./fabric-store/WorkOrderActivityRail.vue"
+import WorkOrderCorrectionDialog from "./fabric-store/WorkOrderCorrectionDialog.vue"
+import WorkOrderRecalculateDialog from "./fabric-store/WorkOrderRecalculateDialog.vue"
+import WorkOrderSecondaryQtyDialog from "./fabric-store/WorkOrderSecondaryQtyDialog.vue"
+import WorkOrderMaterialReceiptDialog from "./fabric-store/WorkOrderMaterialReceiptDialog.vue"
+import WorkOrderMaterialRequestDetailDialog from "./fabric-store/material-request/WorkOrderMaterialRequestDetailDialog.vue"
+import WorkOrderMaterialRequestDialog from "./fabric-store/material-request/WorkOrderMaterialRequestDialog.vue"
+import WorkOrderMaterialRequests from "./fabric-store/material-request/WorkOrderMaterialRequests.vue"
 import WorkOrderDetails from "./fabric-store/WorkOrderDetails.vue"
+import WorkOrderDuplicateDialog from "./fabric-store/WorkOrderDuplicateDialog.vue"
 import WorkOrderOverview from "./fabric-store/WorkOrderOverview.vue"
 import WorkOrderSummary from "./fabric-store/WorkOrderSummary.vue"
 import QualityWorkOrderInspections from "./quality/components/QualityWorkOrderInspections.vue"
@@ -122,6 +163,19 @@ const activeTab = ref("overview")
 const workspace = ref({})
 const canCreateQualityInspection = ref(false)
 const actionVisible = ref(false)
+const correctionVisible = ref(false)
+const recalculateVisible = ref(false)
+const secondaryQtyVisible = ref(false)
+const processCostVisible = ref(false)
+const materialReceiptVisible = ref(false)
+const mrCreateVisible = ref(false)
+const mrDetailVisible = ref(false)
+const selectedMrName = ref("")
+const mrStockEntryVisible = ref(false)
+const mrStockEntryName = ref("")
+const mrStockEntryDocstatus = ref(0)
+const mrStockEntryModified = ref("")
+const mrStockEntrySourceContext = ref({})
 const actionMode = ref("")
 const actionEditor = ref({})
 const actionSourceId = ref("")
@@ -137,6 +191,7 @@ const grnDeliveryChallan = ref("")
 const grnRequiresDeliveryChallan = ref(false)
 const lifecycleConfirmVisible = ref(false)
 const pendingLifecycleCommand = ref("")
+const duplicateDialog = ref(null)
 let loadSequence = 0
 let actionSequence = 0
 const headerFieldnames = new Set(["status", "wo_date", "item", "lot"])
@@ -165,12 +220,17 @@ const deliverables = computed(() => workspace.value.matrices?.deliverables || wo
 const receivables = computed(() => workspace.value.matrices?.receivables || workspace.value.receivables || [])
 const deliverableCount = computed(() => itemCount(deliverables.value))
 const receivableCount = computed(() => itemCount(receivables.value))
+const corrections = computed(() => workspace.value.corrections || [])
 const deliveryChallans = computed(() => workspace.value.related?.delivery_challans || workspace.value.delivery_challans || [])
 const goodsReceivedNotes = computed(() => workspace.value.related?.goods_received_notes || workspace.value.goods_received_notes || [])
+const materialRequests = computed(() => workspace.value.related?.material_requests || [])
 const showSummary = computed(() => Boolean(
 	Number(workspace.value.record?.docstatus) === 1
 	&& !workspace.value.record?.is_rework
 	&& (workspace.value.summary?.item_detail?.length || workspace.value.summary?.deliverables?.length),
+))
+const showMaterialRequests = computed(() => Boolean(
+	materialRequests.value.length || capabilities.value.create_material_request,
 ))
 const QUALITY_HIDDEN_ACTIONS = ["create_delivery_challan", "create_goods_received_note"]
 const relatedPermissions = computed(() => {
@@ -203,10 +263,12 @@ const workOrderActions = computed(() => {
 		})
 	}
 	add("create_delivery_challan", "Make DC", "pi pi-truck", () => openRelated("YRP Delivery Challan", "", capabilities.value.create_delivery_challan.source_context))
+	add("update_process_cost", "Update Process Cost", "pi pi-indian-rupee", () => { processCostVisible.value = true })
 	add("create_goods_received_note", "Make GRN", "pi pi-plus", beginGoodsReceivedNote)
 	add("calculate_garment", "Calculate Items", "pi pi-calculator", () => openAction("calculate_garment"))
 	add("calculate_fabric", "Calculate Fabric Deliverables", "pi pi-calculator", () => openAction("calculate_fabric"))
 	add("create_cutting_plan", "Make Cutting Plan", "pi pi-scissors", openCuttingPlan)
+	add("create_work_order_correction", "Create Work Order Correction", "pi pi-file-edit", () => { correctionVisible.value = true })
 	add("save", "Edit", "pi pi-pencil", editWorkOrder)
 	add("submit", "Submit", "pi pi-check", () => requestLifecycleAction("submit"), { shortcut: "submit" })
 	add("cancel", "Cancel Document", "pi pi-ban", () => requestLifecycleAction("cancel"), { menuOnly: true, shortcut: "cancel" })
@@ -217,11 +279,15 @@ const workOrderActions = computed(() => {
 	add("calculate_pieces", "Calculate Pieces", "pi pi-calculator", () => openAction("calculate_pieces"), { menuOnly: true })
 	add("change_delivery_date", "Change Delivery Date", "pi pi-calendar", () => openAction("change_delivery_date"), { menuOnly: true })
 	add("change_item", "Change Item", "pi pi-sync", () => openAction("change_item"), { menuOnly: true })
+	add("recalculate_deliverables", "Recalculate Deliverables", "pi pi-refresh", () => { recalculateVisible.value = true }, { menuOnly: true })
+	if (deliverables.value.length || receivables.value.length) add("edit_secondary_qty", "Secondary Qty", "pi pi-pencil", () => { secondaryQtyVisible.value = true })
 	add("request_close", "Request Close", "pi pi-lock", () => openAction("request_close"), { menuOnly: true })
 	add("close", "Close", "pi pi-lock", () => openAction("close"), { menuOnly: true })
 	add("approve_close", "Approve Close", "pi pi-check-circle", () => openAction("approve_close"), { menuOnly: true })
 	add("reopen", "Reopen", "pi pi-lock-open", () => requestLifecycleAction("reopen"), { menuOnly: true })
 	add("create_material_issue", "Material Issue", "pi pi-sign-out", openMaterialIssue, { menuOnly: true })
+	add("create_material_receipt", "Create Material Receipt", "pi pi-sign-in", () => { materialReceiptVisible.value = true }, { menuOnly: true })
+	add("create_material_request", "Create Material Request", "pi pi-list-check", () => { mrCreateVisible.value = true }, { menuOnly: true })
 	add("create_recut", "Create Recut", "pi pi-clone", () => openAction("create_recut"), { menuOnly: true })
 	add("create_sewing_plan", "Create Sewing Plan", "pi pi-plus", () => openAction("create_sewing_plan"), { menuOnly: true })
 	add("open_sewing_plan", "Open Sewing Plan", "pi pi-arrow-up-right", openSewingPlan, { menuOnly: true })
@@ -237,7 +303,7 @@ const workOrderActions = computed(() => {
 			: capabilities.value.create_delivery_challan
 				? "create_delivery_challan"
 				: capabilities.value.create_goods_received_note ? "create_goods_received_note" : capabilities.value.amend ? "amend" : ""
-	const preferredKey = actions.some(({ key }) => key === "new_quality_inspection") ? "new_quality_inspection" : primaryKey
+	const preferredKey = capabilities.value.update_process_cost ? "update_process_cost" : actions.some(({ key }) => key === "new_quality_inspection") ? "new_quality_inspection" : primaryKey
 	return actions.map((action) => ({ ...action, primary: action.key === preferredKey }))
 })
 
@@ -248,6 +314,13 @@ async function loadWorkspace(refresh = false) {
 	if (!refresh) {
 		acting.value = ""
 		actionVisible.value = false
+		correctionVisible.value = false
+		recalculateVisible.value = false
+		secondaryQtyVisible.value = false
+		materialReceiptVisible.value = false
+		mrCreateVisible.value = false
+		mrDetailVisible.value = false
+		selectedMrName.value = ""
 		actionSourceId.value = ""
 		relatedVisible.value = false
 		relatedName.value = ""
@@ -293,9 +366,10 @@ useRelatedDocumentsRealtime(() => {
 	return name ? [
 		{ doctype: "YRP Delivery Challan", filters: { work_order: name } },
 		{ doctype: "YRP Goods Received Note", filters: { against: "YRP Work Order", against_id: name } },
+		{ doctype: "SD YRP Material Request", filters: { against: "YRP Work Order", against_id: name } },
 	] : []
 }, {
-	knownNames: () => [...deliveryChallans.value, ...goodsReceivedNotes.value].map((row) => row.name),
+	knownNames: () => [...deliveryChallans.value, ...goodsReceivedNotes.value, ...materialRequests.value].map((row) => row.name),
 	onChange: refreshWorkspace,
 })
 useRefetchOnReturn(refreshWorkspace)
@@ -321,6 +395,7 @@ async function runLifecycleAction(command) {
 		if (sequence !== actionSequence || requestedId !== String(route.params.workOrderId || "")) return
 		const name = result.record?.name || source.name
 		workspace.value = result
+		if (command === "submit") duplicateDialog.value?.check(name)
 		if (name !== requestedId) await router.replace({ name: props.viewRouteName, params: { workOrderId: name }, state: preserveListNavigationState(name) })
 	}
 	catch (reason) { if (sequence === actionSequence && requestedId === String(route.params.workOrderId || "")) actionError.value = reason?.message || `Unable to ${command} this Work Order.` }
@@ -384,6 +459,42 @@ function openSewingPlan() {
 	const capability = capabilities.value.open_sewing_plan || {}
 	if (capability.name) router.push({ path: "/sewing/plans", query: { ...(capability.source_context || {}), tab: "data-entry" } })
 }
+function openMaterialRequestDetail(row) {
+	selectedMrName.value = row?.name || ""
+	if (selectedMrName.value) mrDetailVisible.value = true
+}
+function createDcFromMaterialRequest(mr) {
+	if (!mr?.name || Number(mr.docstatus) !== 1) return
+	const source = {
+		...(capabilities.value.create_delivery_challan?.source_context || { work_order: workspace.value.record.name }),
+		material_request: mr.name,
+	}
+	openRelated("YRP Delivery Challan", "", source)
+}
+function createStockEntryFromMaterialRequest(mr) {
+	if (!mr?.name || Number(mr.docstatus) !== 1) return
+	mrStockEntryName.value = ""
+	mrStockEntryDocstatus.value = 0
+	mrStockEntryModified.value = ""
+	mrStockEntrySourceContext.value = { material_request: mr.name }
+	mrStockEntryVisible.value = true
+}
+function openStockEntryFromMaterialRequest(se) {
+	const name = typeof se === "string" ? se : se?.name
+	if (!name) return
+	mrStockEntryName.value = name
+	mrStockEntryDocstatus.value = typeof se === "string" ? 1 : Number(se?.docstatus ?? 1)
+	mrStockEntryModified.value = typeof se === "string" ? "" : se?.modified || ""
+	mrStockEntrySourceContext.value = {}
+	mrStockEntryVisible.value = true
+}
+async function onMrStockEntryChanged() {
+	await refreshWorkspace()
+}
+async function onMaterialRequestCreated() {
+	activeTab.value = "material-requests"
+	await refreshWorkspace()
+}
 
 watch(() => [route.params.workOrderId, props.quality], () => loadWorkspace(false), { immediate: true })
 </script>
@@ -409,6 +520,10 @@ watch(() => [route.params.workOrderId, props.quality], () => loadWorkspace(false
 .work-order-page__total { display: grid; min-height: 66px; align-content: center; gap: 3px; padding: 9px 11px; border: 1px solid var(--erp-border); border-radius: var(--erp-control-radius); background: var(--erp-surface); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--erp-accent) 58%, var(--erp-surface)); }
 .work-order-page__total strong { color: var(--erp-accent-hover); font-size: 17px; font-weight: 780; }
 .work-order-grn-source { display: grid; gap: var(--erp-space-3); }
+.work-order-correction-block { display: grid; gap: var(--erp-space-2); }
+.work-order-correction-block + .work-order-correction-block { margin-top: var(--erp-space-4); }
+.work-order-correction-block > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 720; }
+.work-order-correction-block > header span, .work-order-correction-block > header small { color: var(--erp-text-muted); }
 @media (max-width: 900px) { .work-order-page__totals, :deep(.work-order-activity-rail) { grid-column: 1 / -1; } }
-@media (max-width: 650px) { .fabric-work-order-frame { margin-bottom: 0; } .work-order-page__identity { width: 100%; } .work-order-page__meta { align-items: flex-start; flex-direction: column; gap: 2px; } .work-order-page__date { padding-left: 0; border-left: 0; } .work-order-page__identity h1 { max-width: calc(100vw - 132px); } .work-order-page__totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .work-order-panels { padding: var(--erp-space-2); } }
+@media (max-width: 640px) { .fabric-work-order-frame { margin-bottom: 0; } .work-order-page__identity { width: 100%; } .work-order-page__meta { flex-wrap: wrap; gap: 2px 10px; } .work-order-page__date { padding-left: 0; border-left: 0; } .work-order-page__identity h1 { max-width: 100%; flex-wrap: wrap; row-gap: 0; white-space: normal; overflow-wrap: anywhere; } .work-order-page__total:nth-child(odd):last-child { grid-column: 1 / -1; } .work-order-page__totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .work-order-panels { padding: var(--erp-space-2); } }
 </style>

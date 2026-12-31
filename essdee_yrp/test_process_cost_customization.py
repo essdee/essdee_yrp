@@ -47,6 +47,7 @@ class TestProcessCostCustomization(FrappeTestCase):
 			),
 			patch.object(frappe, "get_cached_doc", return_value=ipd),
 			patch("essdee_yrp.process_cost.get_mapping_document", return_value=mapping),
+			patch("essdee_yrp.process_cost.is_folding_lot", return_value=False),
 		):
 			values = get_pc_attribute_values(lot="_Test Lot", attribute="Colour", process_name="Printing")
 
@@ -54,6 +55,12 @@ class TestProcessCostCustomization(FrappeTestCase):
 			[row["attribute_value"] for row in values],
 			["Navy", "Black"],
 		)
+
+	def test_desk_allows_a_flat_cost_without_attribute(self):
+		source = (Path(frappe.get_app_path("essdee_yrp")) / "public/js/process_cost.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn('grid.toggle_reqd("attribute_value", Boolean(frm.doc.attribute))', source)
 
 	def test_generic_base_callback_is_neutralized_and_desk_adapter_is_loaded(self):
 		self.assertIsNone(get_pc_attribute_values(item="ITEM", attribute="Colour"))

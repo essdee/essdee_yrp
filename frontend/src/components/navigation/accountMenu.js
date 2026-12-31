@@ -52,12 +52,26 @@ export function createAccountConfirmation(actions = { logout: logOut, "logout-al
 	return { pending, busy, error, current, open, cancel, confirm }
 }
 
-/** ⋮ menu items; "Switch to Desk" only for System Managers (Desk always admits them). */
-export function getAccountMenuItems({ changePassword, logOutAllDevices }, boot = globalThis.window?.frappe?.boot) {
+/** ⋮ menu items; "Layout Builder" and "Switch to Desk" only for System Managers (Desk always admits them). "Log out" shows only on phones, where the header hides its button. On Sales portal pages, also offers Compact/Comfortable display density. */
+export function getAccountMenuItems({ changePassword, logOut, logOutAllDevices, openLayoutBuilder, density, setDensity }, boot = globalThis.window?.frappe?.boot) {
 	const items = [{ label: "Change Password", icon: "pi pi-key", command: changePassword }]
+	if (density && setDensity) {
+		items.push({
+			label: "Compact density",
+			icon: density === "compact" ? "pi pi-check" : "pi pi-sliders-h",
+			command: () => setDensity("compact"),
+		})
+		items.push({
+			label: "Comfortable density",
+			icon: density === "comfortable" ? "pi pi-check" : "pi pi-sliders-h",
+			command: () => setDensity("comfortable"),
+		})
+	}
 	if (hasSystemManagerRole(boot)) {
+		items.push({ label: "Layout Builder", icon: "pi pi-objects-column", command: openLayoutBuilder })
 		items.push({ label: "Switch to Desk", icon: "pi pi-desktop", command: () => window.location.assign("/desk") })
 	}
+	if (logOut) items.push({ label: "Log out", icon: "pi pi-sign-out", class: "app-account-menu__item--phone", command: logOut })
 	items.push({ label: "Log out from all devices", icon: "pi pi-sign-out", class: "app-account-menu__item--danger", command: logOutAllDevices })
 	return items
 }

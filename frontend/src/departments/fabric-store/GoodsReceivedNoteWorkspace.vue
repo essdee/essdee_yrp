@@ -22,18 +22,28 @@
 				<div class="goods-received-note-header__identity" :class="{ 'goods-received-note-header__identity--embedded': presentation === 'embedded' }">
 					<div v-if="presentation !== 'embedded'" class="goods-received-note-header__title"><h1 :id="headingId">Goods Received Note</h1><DocumentNameCopy :name="record.name" :fallback="duplicateLabel || (loading && name ? 'Loading…' : error && name ? name : 'New document')" /></div>
 					<DocumentStatusBadge v-if="hasWorkspace && presentation !== 'embedded'" :docstatus="record.docstatus" :label="record.status || statusLabel(record.docstatus)" />
-					<div v-if="headerFacts.length" class="goods-received-note-header__facts" role="region" aria-label="Goods Received Note context" tabindex="0">
+					<div v-if="headerFacts.length" class="goods-received-note-header__facts fabric-document-workspace__header-facts" role="region" aria-label="Goods Received Note context" tabindex="0">
 						<div v-for="fact in headerFacts" :key="fact.label"><span>{{ fact.label }}</span><strong :title="String(fact.value)"><DocumentLink :doctype="fact.doctype" :name="fact.name" :label="fact.value" /></strong></div>
 					</div>
 				</div>
 			</template>
 
 			<template #header-actions>
-				<DocumentActionStrip :actions="goodsReceivedNoteActions" />
+				<DocumentActionStrip :actions="goodsReceivedNoteActions" doctype="YRP Goods Received Note" :docname="workspace.record?.name || ''" />
 			</template>
 
 			<template #fields>
 				<p v-if="collapsedStockNotice" class="collapsed-stock-notice" :class="{ 'is-ticked': Number(form.allow_non_bundle || 0) }" role="status">{{ collapsedStockNotice }}</p>
+				<div v-if="fgStockPayload && canEditDraft" class="grn-fg-stock-banner" role="status">
+					<div>
+						<strong>FG Stock queued</strong>
+						<span>Warehouse {{ fgStockPayload.warehouse }} · {{ fgStockPayload.items?.length || 0 }} item(s) · SD YRP FG Stock Entry will be created on submit.</span>
+					</div>
+					<div>
+						<Button label="Edit" icon="pi pi-pencil" severity="secondary" text size="small" :disabled="Boolean(acting)" @click="fgStockOpen = true" />
+						<Button label="Remove" icon="pi pi-times" severity="danger" text size="small" :disabled="Boolean(acting)" @click="clearFgStock" />
+					</div>
+				</div>
 				<DocumentFieldGroupGrid
 					v-if="canEdit && visibleFields.length"
 					:groups="primaryFieldGroups"
@@ -66,7 +76,7 @@
 					</template>
 				</DocumentFieldGroupGrid>
 				<Tabs v-else-if="hasWorkspace" v-model:value="activeTab" class="goods-received-note-tabs erp-tabs">
-					<TabList><Tab value="overview">Overview</Tab><Tab value="receivables">Receivables <span v-if="logicalRowCount(itemGroups)">{{ logicalRowCount(itemGroups) }}</span></Tab></TabList>
+					<TabList><Tab value="overview">Overview</Tab><Tab value="receivables">Receivables <span v-if="logicalRowCount(itemGroups) + logicalRowCount(loosePieceGroups)">{{ logicalRowCount(itemGroups) + logicalRowCount(loosePieceGroups) }}</span></Tab></TabList>
 					<TabPanels>
 						<TabPanel value="overview"><DocumentOverview :fields="overviewFields" :definitions="overviewDefinitions" include-unclaimed :unclaimed-definition="overviewAdditionalDefinition" aria-label="Goods Received Note overview" id-prefix="goods-received-note-overview" /></TabPanel>
 						<TabPanel value="receivables">
@@ -75,7 +85,11 @@
 									<header><div><span>{{ block.kind === 'items' ? 'Receivables' : 'Corrections' }}</span><h2>{{ block.title }}</h2></div><strong>{{ logicalRowCount(block.groups) }} rows</strong></header>
 									<StockItemMatrix :dimensions="workspace.dimensions || []" :groups="block.groups" doctype="YRP Goods Received Note" group-by-item pinned-header show-lot-column show-availability show-pricing show-amount :currency="workspace.record?.currency || ''" />
 								</section>
-								<div v-if="!matrixBlocks.length" class="goods-received-note-matrix__empty"><i class="pi pi-inbox" /><span>No Goods Received Note item rows are available.</span></div>
+								<section v-if="loosePieceGroups.length" class="goods-received-note-tab-matrix">
+									<header><div><span>Loose piece</span><h2>Loose Piece Items</h2></div><strong>{{ logicalRowCount(loosePieceGroups) }} rows</strong></header>
+									<StockItemMatrix :dimensions="loosePieceEditor.dimensions || workspace.dimensions || []" :groups="loosePieceGroups" doctype="YRP Goods Received Note" group-by-item pinned-header show-lot-column />
+								</section>
+								<div v-if="!matrixBlocks.length && !loosePieceGroups.length" class="goods-received-note-matrix__empty"><i class="pi pi-inbox" /><span>No Goods Received Note item rows are available.</span></div>
 							</div>
 						</TabPanel>
 					</TabPanels>
@@ -133,7 +147,7 @@
 									<template v-else>
 										<th class="erp-number goods-received-note-matrix__available-heading">Available</th>
 										<th class="erp-number goods-received-note-matrix__quantity-heading">Receive</th>
-										<th v-if="hasSecondaryQuantity(section.group)" class="erp-number">Secondary</th>
+										<th v-if="hasSecondaryQuantity(section.group)" class="erp-number">{{ secondaryHeading(section.group) }}</th>
 									</template>
 										<th>Comments / split</th><th class="erp-number">Total qty</th><th class="erp-number">Value</th><th>UOM</th>
 									</tr></thead>
@@ -142,9 +156,9 @@
 											<td v-if="hasSubRowSelect && block.kind === 'items'" class="grn-row-select"><input type="checkbox" class="grn-row-select__box" data-row-select tabindex="-1" :checked="subRowSelection.isSelected(row)" :disabled="!canRemoveSubRow(section.group, row)" :aria-label="`Select row ${rowIndex + 1}`" @change="subRowSelection.toggle(row, $event.target.checked)" /></td>
 											<td v-for="column in identityColumns(section.group)" :key="column.key">{{ identityValue(row, column) }}</td>
 											<td v-if="hasActualDia && block.kind === 'items'">
-												<Select :model-value="row.attributes?.[actualDia.attribute]" :options="unusedDias(section.group, row, actualDia, true)" aria-label="Actual Dia" :invalid="Boolean(row.actual_dia_error)" @update:model-value="changeDia(row, $event)" />
+												<LinkField :model-value="row.attributes?.[actualDia.attribute] || ''" doctype="Item Attribute Value" :search-handler="(query) => searchDias(unusedDias(section.group, row, actualDia, true), query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" aria-label="Actual Dia" :invalid="Boolean(row.actual_dia_error)" @select="changeDia(row, $event.name)" />
 												<div v-if="diaSiblings(section.group, row)[0] === row && unusedDias(section.group, row, actualDia).length">
-													<Select v-model="row.actual_dia_selection" :options="unusedDias(section.group, row, actualDia)" placeholder="Choose Dia" aria-label="Dia to add" />
+													<LinkField v-model="row.actual_dia_selection" doctype="Item Attribute Value" :search-handler="(query) => searchDias(unusedDias(section.group, row, actualDia), query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" aria-label="Dia to add" />
 													<Button label="Add Dia" text size="small" :disabled="!row.actual_dia_selection" @click="addDia(section.group, row)" />
 												</div>
 												<small v-if="row.actual_dia_error" class="grn-dia-error" role="alert">{{ row.actual_dia_error }}</small>
@@ -161,18 +175,17 @@
 											<td v-for="value in primaryValues(section.group)" :key="value" class="erp-number goods-received-note-matrix__quantity goods-received-note-matrix__primary-cell">
 												<InputNumber v-model="row.values[value].qty" :aria-label="matrixInputLabel('Receive', section, row, value)" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrix" fluid @update:model-value="markDirty" @input="row.values[value].qty = $event.value; markDirty()" />
 												<small>Available {{ formatQty(availableQuantity(row.values[value])) }}</small>
-												<div v-if="secondaryUom(row, value)" class="goods-received-note-matrix__secondary-inline"><InputNumber v-model="row.values[value].secondary_qty" :aria-label="matrixInputLabel('Secondary quantity for', section, row, value, secondaryUom(row, value))" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrix" fluid @update:model-value="markDirty" @input="row.values[value].secondary_qty = $event.value; markDirty()" /><span><DocumentLink doctype="UOM" :name="secondaryUom(row, value)" :label="secondaryUom(row, value)" /></span></div>
+												<div v-if="secondaryUom(row, value)" class="goods-received-note-matrix__secondary-inline"><SecondaryQtyInputs :cell="row.values[value]" :item-rule="row.secondary_uoms" :fallback-uom="secondaryUom(row, value)" :label="matrixInputLabel('Secondary quantity for', section, row, value)" :disabled="!canEditMatrix" :require-mandatory="Number(row.values[value].qty) > 0" @update="setCellSecondaryQuantities(row.values[value], $event)" /></div>
 											</td>
 										</template>
 										<template v-else>
 											<td class="erp-number goods-received-note-matrix__available">{{ formatQty(availableQuantity(row.values.default)) }}</td>
 											<td class="erp-number goods-received-note-matrix__quantity"><InputNumber v-model="row.values.default.qty" :aria-label="matrixInputLabel('Receive', section, row, 'default')" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrix" fluid @update:model-value="markDirty" @input="row.values.default.qty = $event.value; markDirty()" /></td>
 											<td v-if="hasSecondaryQuantity(section.group)" class="erp-number goods-received-note-matrix__secondary">
-												<InputNumber v-model="row.values.default.secondary_qty" :aria-label="matrixInputLabel('Secondary quantity for', section, row, 'default', secondaryUom(row, 'default'))" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrix" fluid @update:model-value="markDirty" @input="row.values.default.secondary_qty = $event.value; markDirty()" />
-												<small><DocumentLink doctype="UOM" :name="secondaryUom(row, 'default')" :label="secondaryUom(row, 'default')" /></small>
+												<SecondaryQtyInputs :cell="row.values.default" :item-rule="row.secondary_uoms" :fallback-uom="secondaryUom(row, 'default')" :label="matrixInputLabel('Secondary quantity for', section, row, 'default')" :disabled="!canEditMatrix" :require-mandatory="Number(row.values.default.qty) > 0" @update="setCellSecondaryQuantities(row.values.default, $event)" />
 											</td>
 										</template>
-											<td class="goods-received-note-matrix__comments"><InputText v-model="row.comments" aria-label="Row comments" :disabled="!canEditMatrix" @update:model-value="markDirty" /><Button v-if="block.kind === 'items' && canEditDraft && !workspace.special_source?.read_only" label="Add split" size="small" severity="secondary" text @click="openSplit(section.group, row)" /></td><td class="erp-number goods-received-note-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
+											<td class="goods-received-note-matrix__comments"><InputText v-model="row.comments" aria-label="Row comments" :disabled="!canEditMatrix" @update:model-value="markDirty" /><Button v-if="block.kind === 'items' && canAddSplit" label="Add split" size="small" severity="secondary" text @click="openSplit(section.group, row)" /></td><td class="erp-number goods-received-note-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
 											<td class="erp-number goods-received-note-matrix__value">{{ formatMoney(rowValue(row)) }}</td>
 											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" /></td>
 										</tr>
@@ -202,11 +215,29 @@
 						</article>
 					</div>
 				</section>
-					<div v-if="!matrixBlocks.length" class="goods-received-note-matrix__empty"><i class="pi pi-inbox" /><span>No Goods Received Note item rows are available.</span></div>
+					<section v-if="loosePieceOpen || loosePieceGroups.length" ref="loosePieceSection" class="goods-received-note-matrix goods-received-note-matrix--loose-piece" aria-label="Loose Piece Items">
+						<header class="goods-received-note-matrix__header">
+							<div><span>Loose piece</span><h2>Loose Piece Items</h2></div>
+							<Button v-if="canEditMatrix && !loosePieceGroups.length" label="Hide" icon="pi pi-times" severity="secondary" text size="small" @click="loosePieceOpen = false" />
+						</header>
+						<StockItemComposer
+							v-model="loosePieceGroups"
+							operation="goods_received_note"
+							:editor="loosePieceEditor"
+							:schema-loader="loadLoosePieceSchema"
+							:read-only="!canEditMatrix"
+							:disabled="Boolean(acting)"
+							row-comments
+							natural-table-flow
+							@dirty="markDirty"
+						/>
+					</section>
+					<div v-if="!matrixBlocks.length && !loosePieceOpen && !loosePieceGroups.length" class="goods-received-note-matrix__empty"><i class="pi pi-inbox" /><span>No Goods Received Note item rows are available.</span></div>
 				</template>
 			</template>
 
 			<template #after-matrix>
+				<GrnManualConsumption v-if="manualConsumption.enabled" v-model="manualQuantities" :context="manualConsumption" :editable="canEditDraft && !editingSubmitted" @update:model-value="markDirty" />
 				<div v-if="canEdit && afterMatrixFields.length" class="goods-received-note-after-matrix" aria-label="Goods Received Note final details">
 					<template v-if="canEdit">
 						<FormField v-for="field in afterMatrixFields" :key="`after-${fieldKey(field)}`" :class="{ 'goods-received-note-after-matrix__wide': field.fieldname === 'comments' }" :field="field" :model-value="form[field.fieldname]" :form="form" :required="Boolean(field.reqd || field.mandatory)" compact :search-handler="linkSearchHandler(field)" @update:model-value="setField(field.fieldname, $event)" />
@@ -250,7 +281,7 @@
 		<Dialog v-model:visible="splitVisible" modal header="Add receipt split" class="erp-dialog--sm">
 			<LinkField v-model="splitDraft.received_type" label="Received Type" doctype="YRP Received Type" :show-open-button="false" />
 			<label v-if="actualDia.enabled && splitSource?.group.primary_attribute === actualDia.attribute">Planned Dia <Select v-model="splitDraft.sourcePrimary" :options="splitSource.group.primary_attribute_values" fluid /></label>
-			<label v-if="actualDia.enabled">Actual Dia <Select v-model="splitDraft.dia" :options="actualDia.dia_options || []" show-clear fluid /></label>
+			<LinkField v-if="actualDia.enabled" v-model="splitDraft.dia" label="Actual Dia" doctype="Item Attribute Value" :search-handler="(query) => searchDias(actualDia.dia_options || [], query)" :allow-create="false" :show-open-button="false" placeholder="Choose Dia" show-clear />
 			<p>Enter the new split quantity in the receipt matrix. The original source is retained.</p>
 			<template #footer><Button label="Close" severity="secondary" text @click="splitVisible = false" /><Button label="Add split" :disabled="!splitDraft.received_type" @click="addSplit" /></template>
 		</Dialog>
@@ -261,6 +292,16 @@
 			<InspectionEntryPanel :context="workspace.inspection || {}" :acting="acting" :error="panelError" @save="saveInspection" @close="closeInspection" />
 		</Dialog>
 		<FabricStockOperationDialog v-model:visible="completionEntryOpen" operation="stock_entry" :name="completionEntryName" @changed="completionEntryChanged" />
+		<GrnFgStockDialog
+			v-model:visible="fgStockOpen"
+			:form="form"
+			:item-groups="itemGroups"
+			:loose-piece-groups="loosePieceGroups"
+			:saved-payload="fgStockPayload"
+			:saving="acting === 'save'"
+			@save="applyFgStock"
+			@clear="clearFgStock"
+		/>
 		<DocumentConfirmationDialog v-model:visible="lifecycleConfirmVisible" :title="lifecycleConfirmTitle" :message="lifecycleConfirmMessage" :confirm-label="lifecycleConfirmLabel" :busy="Boolean(acting)" @confirm="confirmLifecycleAction" />
 	</div>
 </template>
@@ -280,7 +321,7 @@ import TabPanel from "primevue/tabpanel"
 import TabPanels from "primevue/tabpanels"
 import Tabs from "primevue/tabs"
 import { useToast } from "primevue/usetoast"
-import { computed, onMounted, reactive, ref, watch } from "vue"
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 
 import {
@@ -290,6 +331,7 @@ import {
 	getGoodsReceivedNoteDeliveryAddress,
 	getGoodsReceivedNoteSupplierAddress,
 	getGoodsReceivedNoteWorkspace,
+	getLoosePieceItemSchema,
 	saveGoodsReceivedNote,
 	saveGoodsReceivedNoteInspection,
 } from "../../api/fabricStore.js"
@@ -300,20 +342,28 @@ import DocumentConfirmationDialog from "../../components/documents/DocumentConfi
 import DocumentFieldGroupGrid from "../../components/documents/DocumentFieldGroupGrid.vue"
 import DocumentOverview from "../../components/documents/DocumentOverview.vue"
 import DocumentStatusBadge from "../../components/documents/DocumentStatusBadge.vue"
+import SecondaryQtyInputs from "../../components/stock/SecondaryQtyInputs.vue"
+import StockItemComposer from "../../components/stock/StockItemComposer.vue"
 import StockItemMatrix from "../../components/stock/StockItemMatrix.vue"
+import { clearSecondaryQuantities, hasSecondaryQuantity as cellHasSecondaryQuantity, secondaryQtyLabel, setSecondaryEntries } from "../../engine/stock/secondaryQuantities.js"
 import { forgetAutofill } from "../../composables/useSingleOptionAutofill.js"
 import { formatDisplayByFieldtype } from "../../utils/dateFormat.js"
+import { attributeDisplay } from "../../utils/attributeDisplay.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
+import { getDefaultFromSupplier } from "../../utils/supplierPreference.js"
 import { normaliseFrappeTime, hasDocumentDisplayValue, plainTextFromHtml } from "../../utils/documentValues.js"
 import { getTableTotals } from "../../engine/stock/deliveryChallanTotals.js"
 import FabricDocumentWorkspace from "./FabricDocumentWorkspace.vue"
 import { useCollapsedStockGuard } from "./collapsedStock.js"
 import FabricStockOperationDialog from "./FabricStockOperationDialog.vue"
-import { addActualDia, canRemoveActualDia, changeActualDia, diaSiblings, prepareActualDiaGroups, receivableBalance, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
+import { addActualDia, canAddReceiptSplit, canRemoveActualDia, changeActualDia, clearSavedRowIdentity, diaSiblings, prepareActualDiaGroups, receivableBalance, searchDias, setActualDiaRowError, unusedDias } from "./grnActualDia.js"
 import { additionalGrnFieldState, additionalGrnSourceContext } from "./grnAdditional.js"
 import { autofillGoodsReceivedNoteLocation, GRN_LOCATION_AUTOFILL } from "./grnLocationAutofill.js"
 import { canEditLotForEntry, itemsNeedLotEditor, lotChoicesForEntry, lotNamesInOptions, unusedLotsForEntry } from "./grnLotOptions.js"
 import GrnCalculatePanel from "./GrnCalculatePanel.vue"
+import GrnFgStockDialog from "./GrnFgStockDialog.vue"
+import GrnManualConsumption from "./GrnManualConsumption.vue"
+import { manualConsumptionPayload, manualConsumptionQuantities } from "./grnManualConsumption.js"
 import InspectionEntryPanel from "./InspectionEntryPanel.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import { vSyncedHorizontalScroll } from "../../components/common/childGrid/syncedHorizontalScroll.js"
@@ -345,6 +395,11 @@ const splitSource = ref(null)
 const splitDraft = reactive({ received_type: "", dia: "", sourcePrimary: "" })
 const itemGroups = ref([])
 const correctionGroups = ref([])
+const loosePieceGroups = ref([])
+const loosePieceOpen = ref(false)
+const loosePieceSection = ref(null)
+const fgStockPayload = ref(null)
+const fgStockOpen = ref(false)
 const calculationOpen = ref(false)
 const calculationContext = ref({})
 const inspectionOpen = ref(false)
@@ -390,6 +445,26 @@ const goodsReceivedNoteActions = computed(() => {
 	add("complete_transfer", "Complete Transfer", "pi pi-check-circle", completeTransfer)
 	add("calculate", "Calculate", "pi pi-calculator", openCalculation, { disabled: dirty.value, disabledReason: dirty.value ? "Save the Goods Received Note before calculating." : "", loadingKey: "load_calculation" })
 	add("create_inspection", "Create Inspection Entry", "pi pi-search", () => { inspectionOpen.value = true })
+	if (capabilities.value.create_loose_piece_grn && canEditDraft.value) {
+		actions.push({
+			key: "create_loose_piece_grn",
+			label: capabilityLabel("create_loose_piece_grn", "Create Loose Piece GRN"),
+			icon: "pi pi-box",
+			command: openLoosePieceGrn,
+			disabled: busy,
+			menuOnly: true,
+		})
+	}
+	if (capabilities.value.create_fg_stock && canEditDraft.value) {
+		actions.push({
+			key: "create_fg_stock",
+			label: capabilityLabel("create_fg_stock", "Create FG Stock"),
+			icon: "pi pi-warehouse",
+			command: () => { fgStockOpen.value = true },
+			disabled: busy,
+			menuOnly: true,
+		})
+	}
 	if (canOfferSubmittedEdit.value) actions.push({ key: "edit", label: "Edit", icon: "pi pi-pencil", command: startSubmittedEdit, disabled: busy })
 	if (!currentName.value || dirty.value) add("save", "Save", "pi pi-save", () => runWorkspaceAction("save"), { shortcut: "save" })
 	if (currentName.value && !dirty.value) add("submit", "Submit", "pi pi-check", () => runWorkspaceAction("submit"), { shortcut: "submit" })
@@ -416,6 +491,8 @@ const canOfferSubmittedEdit = computed(() => Boolean(
 	&& !workspace.value.special_source?.read_only,
 ))
 const canEdit = computed(() => canEditDraft.value || editingSubmitted.value)
+const manualConsumption = computed(() => workspace.value.manual_consumption || {})
+const manualQuantities = ref({})
 const { collapsedStockNotice } = useCollapsedStockGuard({
 	enabled: () => canEditDraft.value && !Number(form.is_return || 0),
 	lot: () => form.lot,
@@ -434,6 +511,44 @@ const removableSubRows = computed(() => itemGroups.value.flatMap((group) => (gro
 const subRowSelection = useRowSelection(removableSubRows)
 const canEditLots = computed(() => canEditDraft.value && form.against === "Purchase Order" && !form.is_return && itemsNeedLotEditor(itemGroups.value, workspace.value.lot_options, lotFieldname.value))
 const canEditMatrix = computed(() => canEditDraft.value && !workspace.value.special_source?.read_only)
+const loosePieceEditor = computed(() => workspace.value.loose_piece_editor || {
+	doctype: "YRP Goods Received Note",
+	dimensions: [
+		{ fieldname: "received_type", label: "Accepted Type", options: "YRP Received Type", mandatory: 1 },
+		{ fieldname: "lot", label: "Lot", options: "SD YRP Lot", mandatory: 0 },
+	],
+	default_dimensions: { received_type: "Accepted" },
+	locked_dimensions: [],
+	default_attributes: { Stage: "Piece" },
+	locked_attributes: ["Stage"],
+	item_filters: { is_stock_item: 1, disabled: 0, variant_of: ["is", "not set"] },
+})
+function loadLoosePieceSchema(_operation, item) { return getLoosePieceItemSchema(item) }
+async function openLoosePieceGrn() {
+	loosePieceOpen.value = true
+	await nextTick()
+	loosePieceSection.value?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+}
+async function applyFgStock(payload) {
+	fgStockPayload.value = clone(payload)
+	fgStockOpen.value = false
+	if (currentName.value) {
+		await save(false)
+		return
+	}
+	markDirty()
+	toast.add({ severity: "info", summary: "FG Stock details saved", detail: "Save and submit this GRN to create the SD YRP FG Stock Entry.", life: 4000 })
+}
+async function clearFgStock() {
+	fgStockPayload.value = null
+	fgStockOpen.value = false
+	if (currentName.value) {
+		await save(false)
+		return
+	}
+	markDirty()
+}
+const canAddSplit = computed(() => canEditDraft.value && canAddReceiptSplit(workspace.value))
 // A Cut Panel Movement decides exact or collapsed bundle handling for its GRN.
 const cutPanelMovementOwned = computed(() => Boolean(form.cut_panel_movement || workspace.value.record?.cut_panel_movement))
 const additionalGrn = computed(() => additionalGrnFieldState({ against: form.against || workspace.value.record?.against, isReturn: form.is_return, isRework: form.is_rework, isNew: !currentName.value, canEditDraft: canEditDraft.value }))
@@ -509,6 +624,7 @@ const headerFacts = computed(() => [
 	["Process", workspace.value.record?.process_name || form.process_name, "YRP Process"],
 	["Item", workspace.value.record?.item || form.item, "Item"],
 	["Supplier", workspace.value.record?.supplier || form.supplier, "Supplier", workspace.value.record?.supplier_name || workspace.value.record?.supplier || form.supplier],
+	["FG Stock Entry", workspace.value.record?.sd_fg_stock_entry || form.sd_fg_stock_entry, "SD YRP FG Stock Entry"],
 ].map(([label, name, doctype, value = name]) => ({ label, value, doctype, name })).filter(({ value }) => value))
 const transferPercent = computed(() => Math.max(0, Math.min(100, Number(workspace.value.record?.ste_transferred_percent || (workspace.value.record?.transfer_complete ? 100 : 0)))))
 const inspectionEntries = computed(() => workspace.value.inspection?.entries || workspace.value.related?.inspection_entries || [])
@@ -586,6 +702,10 @@ function clearWorkspaceState(name = "") {
 	for (const key of Object.keys(form)) delete form[key]
 	itemGroups.value = []
 	correctionGroups.value = []
+	loosePieceGroups.value = []
+	loosePieceOpen.value = false
+	fgStockPayload.value = null
+	fgStockOpen.value = false
 	dirty.value = false
 	editingSubmitted.value = false
 	calculationOpen.value = false
@@ -611,7 +731,12 @@ function applyWorkspace(nextWorkspace) {
 	}
 	itemGroups.value = prepareActualDiaGroups(normalizeGroups(workspace.value.matrices?.items || workspace.value.item_groups || []), actualDia.value)
 	correctionGroups.value = clone(workspace.value.matrices?.correction_items || workspace.value.correction_item_groups || [])
+	manualQuantities.value = manualConsumptionQuantities(workspace.value.manual_consumption)
 	for (const correction of correctionGroups.value) correction.item_details = normalizeGroups(correction.item_details || [])
+	loosePieceGroups.value = clone(workspace.value.loose_piece_items || [])
+	loosePieceOpen.value = loosePieceGroups.value.length > 0
+	fgStockPayload.value = workspace.value.fg_stock_payload ? clone(workspace.value.fg_stock_payload) : null
+	fgStockOpen.value = false
 	if (!workspace.value.capabilities?.calculate) calculationOpen.value = false
 	if (!workspace.value.capabilities?.create_inspection) inspectionOpen.value = false
 	activeTab.value = "overview"
@@ -623,7 +748,11 @@ function applyWorkspace(nextWorkspace) {
 
 /** Fills the list's filter values into empty draft fields, with the same party follow-ups a field change runs. */
 function applyNewDefaults() {
-	const known = Object.fromEntries(Object.entries(props.newDefaults || {}).filter(([fieldname]) => fieldname in form))
+	const defaultDelivery = !form.delivery_location ? getDefaultFromSupplier() : ""
+	const known = {
+		...(defaultDelivery ? { delivery_location: defaultDelivery } : {}),
+		...Object.fromEntries(Object.entries(props.newDefaults || {}).filter(([fieldname]) => fieldname in form)),
+	}
 	const next = withNewDocumentDefaults(form, known)
 	const changed = Object.keys(known).filter((fieldname) => next[fieldname] !== form[fieldname])
 	Object.assign(form, next)
@@ -637,8 +766,10 @@ function applyNewDefaults() {
 async function setField(fieldname, value) {
 	if (editingSubmitted.value && !allowOnSubmitFields.value.has(fieldname)) return
 	if (fieldname === "additional_grn" && !currentName.value) return reloadAdditionalGrnSource(value)
+	const changed = (form[fieldname] ?? "") !== (value ?? "")
 	form[fieldname] = value
-	if (fieldname === "supplier") { form.contact_person = ""; form.billing_address = "" }
+	if (fieldname === "supplier") form.contact_person = ""
+	if (changed) for (const field of Object.values(GRN_LOCATION_AUTOFILL[fieldname]?.targets || {})) form[field] = ""
 	if (fieldname in addressDefaults) invalidateAddress(fieldname)
 	if (["posting_date", "posting_time"].includes(fieldname)) form.edit_posting_date_and_time = 1
 	markDirty()
@@ -761,6 +892,9 @@ async function save(submit) {
 				...clone(form),
 				item_details: clone(itemGroups.value),
 				correction_item_details: clone(correctionGroups.value),
+				loose_piece_items: clone(loosePieceGroups.value),
+				sd_fg_stock_entry_payload: fgStockPayload.value ? clone(fgStockPayload.value) : null,
+				...(manualConsumption.value.editable ? { manual_consumption: manualConsumptionPayload(manualQuantities.value) } : {}),
 			}
 		const saved = await saveGoodsReceivedNote(values, {
 			name: requestedName,
@@ -769,7 +903,11 @@ async function save(submit) {
 		})
 		if (actionIsStale(sequence, requestedRouteName)) return
 		applyWorkspace(saved || {})
-		toast.add({ severity: "success", summary: submit ? "Goods Received Note submitted" : "Goods Received Note saved", detail: workspace.value.record?.name || "Your changes are saved.", life: 3500 })
+		const fgCreated = workspace.value.record?.sd_fg_stock_entry
+		const detail = submit && fgCreated
+			? `${workspace.value.record?.name || ""} · FG Stock Entry ${fgCreated} created.`
+			: workspace.value.record?.name || "Your changes are saved."
+		toast.add({ severity: "success", summary: submit ? "Goods Received Note submitted" : "Goods Received Note saved", detail, life: 4500 })
 		emit("changed", workspace.value)
 	} catch (reason) {
 		if (actionIsStale(sequence, requestedRouteName)) return
@@ -919,6 +1057,8 @@ function primaryValues(group) { return group.primary_attribute_values?.length ? 
 function hasPrimaryAttribute(group) { return Boolean(group.primary_attribute && primaryValues(group).some((value) => value !== "default")) }
 function availableQuantity(value) { return value?.max_receivable_quantity ?? value?.pending_qty ?? value?.pending_quantity ?? 0 }
 function secondaryUom(row, value) { return String(row.values?.[value]?.secondary_uom || row.secondary_uom || "").trim() }
+function setCellSecondaryQuantities(cell, entries) { setSecondaryEntries(cell, entries); markDirty() }
+function secondaryHeading(group) { return secondaryQtyLabel((group.items || []).flatMap((row) => row.secondary_uoms?.uoms?.length ? row.secondary_uoms.uoms : [secondaryUom(row, "default")])) }
 function hasSecondaryQuantity(group) { return (group.items || []).some((row) => primaryValues(group).some((value) => Boolean(secondaryUom(row, value)))) }
 function logicalRowCount(groups) { return (groups || []).reduce((total, group) => total + (group.items?.length || 0), 0) }
 function rowTotal(row) { return Object.values(row.values || {}).reduce((total, value) => total + Number(value?.qty || 0), 0) }
@@ -928,10 +1068,10 @@ function leadingColumnCount(section, block) { return identityColumns(section.gro
 function hasSecondaryForValue(section, value) { return section.items.some((row) => secondaryUom(row, value)) }
 function secondaryUnit(section, value) { return section.items.map((row) => secondaryUom(row, value)).find(Boolean) || "" }
 function formatTotalQty(value) { return value === null ? "—" : formatQty(value) }
-function rowKey(row, index) { return [row.item_variant || row.name, row.row_index, row.received_type || row.dimensions?.received_type, row.delivery_challan_item, index].filter((value) => value !== undefined && value !== "").join("-") }
+function rowKey(row, index) { return [row.item_variant || row.name, row.fabric_type, row.row_index, row.received_type || row.dimensions?.received_type, row.delivery_challan_item, index].filter((value) => value !== undefined && value !== "").join("-") }
 function matrixInputLabel(action, section, row, value, uom = "") {
 	const item = section.name || row.item_variant || row.name || "item"
-	const context = [...Object.values(row.attributes || {}), value === "default" ? "" : value].filter(Boolean)
+	const context = [row.fabric_type, ...Object.values(row.attributes || {}), value === "default" ? "" : value].filter(Boolean)
 	return `${action} ${item}${context.length ? `, ${context.join(", ")}` : ""}${uom ? ` in ${uom}` : ""}`
 }
 function formatQty(value) { return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 }) }
@@ -962,7 +1102,7 @@ function openSplit(group, row) {
 }
 function addSplit() {
 	const { group, row } = splitSource.value
-	const split = clone(row)
+	const split = clearSavedRowIdentity(clone(row))
 	split.dimensions = { ...split.dimensions, received_type: splitDraft.received_type }
 	if (actualDia.value.enabled && splitDraft.dia) {
 		const attribute = actualDia.value.attribute || "Dia"
@@ -972,7 +1112,7 @@ function addSplit() {
 			if (!group.primary_attribute_values.includes(splitDraft.dia)) group.primary_attribute_values.push(splitDraft.dia)
 		} else split.attributes = { ...split.attributes, [attribute]: splitDraft.dia }
 	}
-	for (const cell of Object.values(split.values || {})) { cell.qty = 0; cell.secondary_qty = 0 }
+	for (const cell of Object.values(split.values || {})) { cell.qty = 0; clearSecondaryQuantities(cell) }
 	group.items.push(split)
 	for (const item of group.items) for (const value of primaryValues(group)) item.values[value] ||= { qty: 0 }
 	splitVisible.value = false
@@ -1007,12 +1147,12 @@ function unusedLots(group, row) {
 function addLot(group, row) {
 	const entry = clone(row)
 	entry.dimensions[lotFieldname.value] = unusedLots(group, row)[0]
-	for (const value of Object.values(entry.values || {})) { value.qty = 0; value.secondary_qty = 0; value.freight_amount = 0 }
+	for (const value of Object.values(entry.values || {})) { value.qty = 0; clearSecondaryQuantities(value); value.freight_amount = 0 }
 	group.items.push(entry)
 	markDirty()
 }
 function canRemoveLot(group, row) {
-	return lotSiblings(group, row).length > 1 && Object.values(row.values || {}).every((value) => !Number(value.qty) && !Number(value.secondary_qty))
+	return lotSiblings(group, row).length > 1 && Object.values(row.values || {}).every((value) => !Number(value.qty) && !cellHasSecondaryQuantity(value))
 }
 function removeLot(group, row) { group.items.splice(group.items.indexOf(row), 1); markDirty() }
 function canRemoveSubRow(group, row) { return (hasActualDia.value && canRemoveActualDia(row)) || (canEditLots.value && canRemoveLot(group, row)) }
@@ -1027,14 +1167,22 @@ function deleteSelectedSubRows(section) {
 	for (const row of removalOrder(section.items, chosen)) if (canRemoveSubRow(section.group, row)) removeLot(section.group, row)
 }
 function identityColumns(group) {
-	const columns = (group.attributes || []).map((key) => ({ key, label: titleCase(key), source: "attributes" }))
+	const columns = []
+	if ((group.items || []).some((row) => Boolean(row.fabric_type))) {
+		columns.push({ key: "fabric_type", label: "Fabric Type", source: "entry" })
+	}
+	for (const key of group.attributes || []) columns.push({ key, label: titleCase(key), source: "attributes" })
 	const dimensions = []
 	for (const row of group.items || []) for (const key of Object.keys(row.dimensions || {})) if (key !== "lot" && !dimensions.includes(key)) dimensions.push(key)
 	for (const key of dimensions) columns.push({ key, label: titleCase(key), source: "dimensions" })
 	return columns.filter((column, index, values) => values.findIndex((entry) => entry.key === column.key) === index)
 }
 function identityValue(row, column) {
-	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : (row.attributes?.[column.key] ?? row[column.key])
+	const value = column.source === "dimensions"
+		? row.dimensions?.[column.key]
+		: column.source === "entry"
+			? row[column.key]
+			: (attributeDisplay(row, column.key) ?? row[column.key])
 	return value === null || value === undefined || value === "" ? "—" : String(value)
 }
 function currentPostingDefaults() {
@@ -1087,7 +1235,7 @@ function documentDeleted() {
 .goods-received-note-after-matrix__fact span { color: var(--erp-text-muted); font-size: var(--erp-font-size-min); font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
 .goods-received-note-after-matrix__fact strong { color: var(--erp-text); font-size: var(--erp-font-size-caption); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .goods-received-note-after-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .goods-received-note-after-matrix { grid-template-columns: 1fr; } .goods-received-note-after-matrix__wide { grid-column: auto; } }
+@media (max-width: 640px) { .goods-received-note-after-matrix { grid-template-columns: 1fr; } .goods-received-note-after-matrix__wide { grid-column: auto; } }
 .goods-received-note-workspace--page { padding-bottom: var(--erp-space-3); }
 .goods-received-note-header__identity { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .goods-received-note-header__title { display: grid; min-width: 0; gap: 2px; }
@@ -1184,4 +1332,7 @@ function documentDeleted() {
 @media (max-width: 620px) { :global(.fabric-action-dialog) { width: 100vw !important; height: 100dvh !important; max-height: 100dvh !important; margin: 0; border-radius: 0; } :global(.fabric-action-dialog .p-dialog-content) { flex: 1; overflow-y: auto; } }
 .collapsed-stock-notice { margin: 0 0 var(--erp-space-3); padding: 8px 10px; color: var(--erp-text); font-size: var(--erp-font-size-caption); border-left: 3px solid var(--erp-warning, #d97706); background: color-mix(in srgb, var(--erp-warning, #d97706) 10%, var(--erp-surface)); }
 .collapsed-stock-notice.is-ticked { border-left-color: var(--erp-accent); background: var(--erp-accent-soft); }
+.grn-fg-stock-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 var(--erp-space-3); padding: 10px 14px; border: 1px solid var(--erp-accent-border); border-radius: var(--erp-panel-radius); background: var(--erp-accent-soft); color: var(--erp-text); font-size: var(--erp-font-size-caption); }
+.grn-fg-stock-banner > div:first-child { display: grid; gap: 2px; }
+.grn-fg-stock-banner > div:last-child { display: flex; align-items: center; gap: 4px; }
 </style>

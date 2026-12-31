@@ -1,6 +1,7 @@
 import frappe
 from frappe.utils import now_datetime
 
+from essdee_yrp.telegram_approval.adapters import parse_roles
 from essdee_yrp.telegram_approval.service import (
 	REQUEST_DOCTYPE,
 	SETTINGS_DOCTYPE,
@@ -52,6 +53,9 @@ PURCHASE_ORDER_ROUTE_VALUES = {
 	"target_field": "status",
 	"approve_value": "Ordered",
 	"reject_value": "Draft",
+}
+PURCHASE_ORDER_ROUTE_DEFAULTS = {
+	"message_template": PURCHASE_ORDER_MESSAGE_TEMPLATE,
 	"approve_roles": SYSTEM_MANAGER_ROLE,
 	"reject_roles": SYSTEM_MANAGER_ROLE,
 }
@@ -123,10 +127,33 @@ def get_send_blocked_reason(doc) -> str:
 	return SEND_BLOCKED_REASON
 
 
-def _require_system_manager():
-	if SYSTEM_MANAGER_ROLE not in frappe.get_roles():
+def get_purchase_order_route(settings):
+	return next(
+		(
+			route
+			for route in (settings.routes or [])
+			if route.get("enabled")
+			and route.get("reference_doctype") == "Purchase Order"
+			and route.get("group_chat_id")
+		),
+		None,
+	)
+
+
+def get_allowed_roles(fieldname) -> set[str]:
+	"""Roles in the live Purchase Order route's approve_roles or reject_roles; empty means System Manager."""
+	try:
+		route = get_purchase_order_route(frappe.get_cached_doc(SETTINGS_DOCTYPE))
+	except frappe.DoesNotExistError:
+		route = None
+	return parse_roles(route.get(fieldname) if route else None) or {SYSTEM_MANAGER_ROLE}
+
+
+def _require_route_role(fieldname, action):
+	allowed_roles = get_allowed_roles(fieldname)
+	if not allowed_roles.intersection(frappe.get_roles()):
 		frappe.throw(
-			"Only System Manager can approve, reject, or submit this Purchase Order",
+			f"Only these roles can {action} this Purchase Order: {', '.join(sorted(allowed_roles))}",
 			frappe.PermissionError,
 		)
 
@@ -135,7 +162,7 @@ def validate_approval_submit(doc, method=None):
 	if not doc.get("is_yrp_managed"):
 		return
 	if requires_item_approval(doc):
-		_require_system_manager()
+		_require_route_role("approve_roles", "approve or submit")
 
 
 def _get_locked_purchase_order(name):
@@ -236,7 +263,7 @@ def finalize_purchase_order_submission(doc, method=None):
 
 @frappe.whitelist()
 def approve_purchase_order(name):
-	_require_system_manager()
+	_require_route_role("approve_roles", "approve or submit")
 	doc = _get_locked_purchase_order(name)
 	_validate_pending_approval_purchase_order(doc)
 	doc.flags[ACTION_FLAG] = "approve"
@@ -248,7 +275,7 @@ def approve_purchase_order(name):
 
 @frappe.whitelist()
 def reject_purchase_order(name, reason=None):
-	_require_system_manager()
+	_require_route_role("reject_roles", "reject")
 	doc = _get_locked_purchase_order(name)
 	_validate_pending_approval_purchase_order(doc)
 	reason = str(reason or "").strip()
@@ -263,26 +290,18 @@ def reject_purchase_order(name, reason=None):
 
 
 def ensure_purchase_order_approval_route():
-	"""Force fixed values on the enabled Purchase Order route with its own group chat; fill an empty message template."""
+	"""Force fixed values on the enabled Purchase Order route with its own group chat; fill empty template and roles."""
 	try:
 		settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)
 	except frappe.DoesNotExistError:
 		return None
-	po_route = next(
-		(
-			route
-			for route in (settings.routes or [])
-			if route.get("enabled")
-			and route.get("reference_doctype") == "Purchase Order"
-			and route.get("group_chat_id")
-		),
-		None,
-	)
+	po_route = get_purchase_order_route(settings)
 	if not po_route:
 		return None
 	values = dict(PURCHASE_ORDER_ROUTE_VALUES)
-	if not po_route.get("message_template"):
-		values["message_template"] = PURCHASE_ORDER_MESSAGE_TEMPLATE
+	values.update(
+		{fieldname: value for fieldname, value in PURCHASE_ORDER_ROUTE_DEFAULTS.items() if not po_route.get(fieldname)}
+	)
 	changed = False
 	for fieldname, value in values.items():
 		if po_route.get(fieldname) != value:

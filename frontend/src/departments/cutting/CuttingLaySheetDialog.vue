@@ -24,7 +24,7 @@
 					<header><div><span>Team</span><h3>Cutting team</h3></div><small>Assign spreading and cutting responsibility.</small></header>
 					<div class="create-fields">
 						<LinkField v-model="createForm.cutting_spreader" label="Cutting Spreader *" doctype="SD YRP Cutting Spreader" :show-open-button="false" />
-						<LinkField v-model="createForm.cutter" label="Cutter *" doctype="SD YRP Cutter" :show-open-button="false" />
+						<LinkField v-model="createForm.cutter" label="Cutter *" doctype="SD YRP Cutter" :filters="cutterFilters" :show-open-button="false" />
 					</div>
 				</section>
 			</div>
@@ -264,6 +264,7 @@ const resolvedParentName = computed(() => props.parentName || props.cuttingPlan)
 const resolvedParentField = computed(() => props.parentDoctype === "SD YRP Cutting Order" ? "cutting_order" : "cutting_plan")
 const parentArgs = computed(() => ({ [resolvedParentField.value]: resolvedParentName.value }))
 const markerFilters = computed(() => ({ [resolvedParentField.value]: resolvedParentName.value, docstatus: 1 }))
+const cutterFilters = computed(() => (resolvedParentName.value ? { [resolvedParentField.value]: resolvedParentName.value } : {}))
 
 const laysheetOverviewDefinitions = [
 	{ key: "measurements", label: "Lay measurements", description: "Dimensions and cutting limits", icon: "pi pi-arrows-alt", fields: ["length", "width", "maximum_no_of_plys", "maximum_allow_percentage"] },
@@ -920,4 +921,5 @@ function documentDeleted() {
 	.laysheet-content :deep(.table-scroll), .table-scroll { -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%); }
 	.row-actions :deep(.p-button) { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
 }
+@media (max-width: 640px) { .data-block header { flex-wrap: wrap; gap: 6px 10px; } }
 </style>

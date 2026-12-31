@@ -90,6 +90,39 @@
                 </tbody>
             </table>
         </div>
+        <div v-if="accessories.length" class="old-lot-group">
+            <h3>Accessories</h3>
+            <table class="table table-sm bordered-table old-lot-table">
+                <thead>
+                    <tr>
+                        <th style="width:36px;">#</th>
+                        <th>Lot</th>
+                        <th>Finishing Plan</th>
+                        <th>Warehouse</th>
+                        <th>Item</th>
+                        <th>Received Type</th>
+                        <th>UOM</th>
+                        <th>Available</th>
+                        <th style="width:120px;">Qty</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="(row, idx) in accessories" :key="`${row.lot}|${row.warehouse}|${row.item}|${row.received_type}`">
+                        <td>{{ idx + 1 }}</td>
+                        <td>{{ row.lot }}</td>
+                        <td>{{ row.source_fp }}</td>
+                        <td>{{ row.warehouse_name }}</td>
+                        <td>{{ row.item }}</td>
+                        <td>{{ row.received_type }}</td>
+                        <td>{{ row.uom }}</td>
+                        <td>{{ row.available_qty }}</td>
+                        <td class="cell-stack">
+                            <input type="number" class="form-control form-control-sm transfer-input" min="0" :max="row.available_qty" v-model.number="row.qty" />
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </template>
 
@@ -100,6 +133,7 @@ import { h } from 'vue'
 
 let items = ref([])
 let colours = ref([])
+let accessories = ref([])
 let given_matrix = ref({ primary_values: [], groups: [] })
 let received_matrix = ref({ primary_values: [], groups: [] })
 const can_cancel = frappe.model.can_cancel("SD YRP Lot Transfer")
@@ -181,6 +215,7 @@ function fetch_items(freeze = true, show_empty_message = true){
         callback: function(r){
             items.value = r.message.data || [];
             colours.value = r.message.colours || []
+            accessories.value = r.message.accessories || []
             if (show_empty_message && !items.value.length) {
                 frappe.show_alert({ message: "No transferable loose pieces found in other Finishing Plans for this item.", indicator: "orange" })
             }
@@ -240,7 +275,8 @@ function lot_transfer() {
                         "item_name": cur_frm.doc.item,
                         "ipd": cur_frm.doc.production_detail,
                         "lot": cur_frm.doc.lot,
-                        "doc_name": cur_frm.doc.name
+                        "doc_name": cur_frm.doc.name,
+                        "accessories": accessories.value.filter(row => Number(row.qty || 0) > 0),
                     },
                     freeze: true,
                     freeze_message: "Transferring Items....",
@@ -260,6 +296,12 @@ function lot_transfer() {
 }
 
 function check_set_colour() {
+    for (let row of accessories.value) {
+        if (Number(row.qty || 0) > Number(row.available_qty || 0)) {
+            frappe.msgprint(`Transfer (${row.qty}) exceeds available (${row.available_qty}) for ${row.item} in ${row.lot}`)
+            return false
+        }
+    }
     for (let i = 0; i < items.value.length; i++) {
         let row = items.value[i]
         for (let colour of Object.keys(row['old_lot_inward']['data'])) {

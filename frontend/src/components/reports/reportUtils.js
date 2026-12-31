@@ -1,4 +1,5 @@
 import { formatDisplayByFieldtype, formatDisplayDate } from "../../utils/dateFormat.js"
+import { majorColour } from "../../utils/attributeDisplay.js"
 
 export function todayIso() {
 	const now = new Date()
@@ -41,13 +42,13 @@ export function quantity(value) {
 }
 
 export function rowColour(row) {
-	return row?.attributes?.Colour || row?.item_keys?.major_colour || ""
+	return row?.attributes?.Colour || majorColour(row) || ""
 }
 
 export function attributeValue(row, attribute) {
 	const value = row?.attributes?.[attribute]
 	if (attribute !== "Colour" || !value) return value || "—"
-	const major = row?.item_keys?.major_colour
+	const major = majorColour(row)
 	const differs = row.is_set_item
 		? row.attributes?.[row.set_attr] !== row.major_attr_value
 		: value !== major

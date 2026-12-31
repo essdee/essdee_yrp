@@ -16,7 +16,7 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 	get_colour_attribute,
 	get_dia_attribute,
 )
-from essdee_yrp.fabric_requirement import get_unmapped_accessories
+from essdee_yrp.fabric_requirement import get_unlisted_grid_accessories, get_unmapped_accessories
 from essdee_yrp.ipd_approved_edits import get_approved_edit_changes
 
 
@@ -33,7 +33,7 @@ def before_validate(doc, method=None):
 	from essdee_yrp.ipd_attribute_links import normalize_major_value
 
 	validate_cloth_ipd_insert(doc)
-	validate_approved_immutability(doc)
+	is_approved_edit = validate_approved_immutability(doc)
 	normalize_major_value(doc)
 	apply_ipd_settings_defaults(doc)
 	if is_cloth_ipd(doc):
@@ -51,8 +51,10 @@ def before_validate(doc, method=None):
 	if doc.meta.get_field("colour_yarn_recipes"):
 		doc.set("colour_yarn_recipes", [])
 	validate_duplicate_bom_items(doc)
-	save_combination_detail_fields(doc)
+	if not is_approved_edit:
+		save_combination_detail_fields(doc)
 	clear_set_item_fields_when_disabled(doc)
+	strip_cloth_names(doc)
 	validate_cloth_detail_names(doc)
 	sync_cutting_cloth_select_list(doc)
 	sync_marker_groups(doc)
@@ -97,28 +99,66 @@ def allow_generated_cloth_ipd_insert():
 			frappe.flags[flag_name] = previous
 
 
-def validate_approved_immutability(doc):
-	"""Approved IPDs accept only new process rows and embellishment panel changes."""
+def validate_approved_immutability(doc) -> bool:
+	"""Approved garment IPDs accept IPD Processes, Packing mapping/combo, and Embellishment edits."""
 	if doc.is_new() or frappe.flags.in_patch:
-		return
+		return False
 	allowed_names = frappe.flags.get("generated_cloth_ipd_updates") or set()
 	if doc.name in allowed_names and is_cloth_ipd(doc):
-		return
+		return False
 	if attribute_db.get_value("YRP Item Production Detail", doc.name, "approval_status") != "Approved":
-		return
+		return False
 	before = doc.get_doc_before_save()
 	if before is None or is_cloth_ipd(doc):
 		throw_approved_lock(doc)
 	locked, allowed = get_approved_edit_changes(doc, before)
+	for label in _virtual_combination_changes(doc, before):
+		if label not in locked:
+			locked.append(label)
 	if locked or not allowed:
 		throw_approved_lock(doc, locked)
+	return True
+
+
+def _virtual_combination_changes(doc, before) -> list[str]:
+	"""Detect edits passed through Desk's virtual set/stitching JSON without mutating stored rows."""
+	changed = []
+	for virtual_field, table_field, use_ipd in (
+		("set_item_detail", "set_item_combination_details", False),
+		("stiching_item_detail", "stiching_item_combination_details", True),
+	):
+		raw = doc.get(virtual_field)
+		if not raw or (virtual_field == "set_item_detail" and not doc.is_set_item):
+			continue
+		incoming = [
+			(
+				cint(row.get("index")),
+				_attribute_value(row.get("major_attribute_value")),
+				_attribute_value(row.get("set_item_attribute_value")),
+				_attribute_value(row.get("attribute_value")),
+			)
+			for row in save_item_details(raw, ipd_doc=doc if use_ipd else None)
+		]
+		stored = [
+			(
+				cint(row.index),
+				_attribute_value(row.major_attribute_value),
+				_attribute_value(row.set_item_attribute_value),
+				_attribute_value(row.attribute_value),
+			)
+			for row in before.get(table_field) or []
+		]
+		if incoming != stored:
+			df = doc.meta.get_field(table_field)
+			changed.append(df.label if df and df.label else table_field)
+	return changed
 
 
 def throw_approved_lock(doc, locked=None):
 	message = _("Item Production Detail {0} is Approved. Revert Approval before editing it.").format(doc.name)
 	if locked:
 		message += " " + _(
-			"Only new IPD Processes rows and Embellishment panels can change while it is Approved. Changed: {0}."
+			"Only IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment can change while it is Approved. Changed: {0}."
 		).format(", ".join(_(label) for label in locked))
 	frappe.throw(message)
 
@@ -735,9 +775,10 @@ def on_trash(doc, method=None):
 
 
 def validate_duplicate_bom_items(doc):
+	"""Reject repeated unmapped BOM items; mapped rows, including copies awaiting their mapping, may repeat."""
 	items = []
 	for row in doc.get("item_bom") or []:
-		if not row.based_on_attribute_mapping:
+		if not row.based_on_attribute_mapping and not row.flags.pending_attribute_mapping:
 			if row.item in items:
 				frappe.throw(f"Duplicate Item in BOM {row.item} in Row {row.idx}")
 			items.append(row.item)
@@ -800,8 +841,42 @@ def clear_set_item_fields_when_disabled(doc):
 	doc.set_item_attribute = None
 
 
+def _strip_label(value):
+	return value.strip() if isinstance(value, str) else value
+
+
+def _strip_labelled_json(doc, fieldname, item_key):
+	value = update_if_string_instance(doc.get(fieldname))
+	if not isinstance(value, dict) or not value:
+		return
+	if "select_list" in value:
+		value["select_list"] = [_strip_label(label) for label in value.get("select_list") or []]
+	for item in value.get("items") or []:
+		if item_key in item:
+			item[item_key] = _strip_label(item[item_key])
+	doc.set(fieldname, value)
+
+
+def strip_cloth_names(doc):
+	"""Strip stray spaces from cloth names and every label that points at them."""
+	for row in doc.get("cloth_detail") or []:
+		row.name1 = _strip_label(row.name1)
+	_strip_labelled_json(doc, "cutting_cloths_json", "Cloth")
+	_strip_labelled_json(doc, "stiching_accessory_json", "cloth_type")
+	mapping = update_if_string_instance(doc.get("panel_wise_cloth_mapping_json"))
+	if not isinstance(mapping, dict) or not mapping:
+		return
+	mapping["cloth_options"] = [_strip_label(label) for label in mapping.get("cloth_options") or []]
+	for panel in mapping.get("panels") or []:
+		for row in panel.get("rows") or []:
+			for cell in (row.get("values") or {}).values():
+				if isinstance(cell, dict) and "cloth" in cell:
+					cell["cloth"] = _strip_label(cell["cloth"])
+	doc.panel_wise_cloth_mapping_json = mapping
+
+
 def validate_cloth_detail_names(doc):
-	names = [row.name1 for row in doc.get("cloth_detail") or []]
+	names = [_strip_label(row.name1) for row in doc.get("cloth_detail") or []]
 	if len(set(names)) != len(names):
 		frappe.throw("Duplicates are occured in the cloth detail")
 
@@ -811,7 +886,7 @@ def sync_cutting_cloth_select_list(doc):
 	if not isinstance(cut_json, dict) or not cut_json:
 		return
 
-	cut_json["select_list"] = [row.name1 for row in doc.get("cloth_detail") or []]
+	cut_json["select_list"] = [_strip_label(row.name1) for row in doc.get("cloth_detail") or []]
 	doc.cutting_cloths_json = cut_json
 
 
@@ -1151,21 +1226,28 @@ def validate_cutting_fields(doc):
 
 
 def validate_accessory_fields(doc):
-	if len(doc.get("accessory_attributes") or []) == 0:
-		return
-	if not update_if_string_instance(doc.cloth_accessory_json):
-		return
-	if not update_if_string_instance(doc.stiching_accessory_json):
-		frappe.throw("Enter the Details for Stitching Accessory Combination")
+	if len(doc.get("accessory_attributes") or []) > 0 and update_if_string_instance(doc.cloth_accessory_json):
+		if not update_if_string_instance(doc.stiching_accessory_json):
+			frappe.throw("Enter the Details for Stitching Accessory Combination")
+		for fieldname, key, label in (
+			("cloth_accessory_json", "Accessory", _("Accessory consumption")),
+			("stiching_accessory_json", "accessory", _("Accessory colour and cloth")),
+		):
+			if unmapped := get_unmapped_accessories(doc, fieldname, key):
+				frappe.throw(
+					_("Accessory {0} has no row in {1}. Refresh that grid and fill it.").format(
+						", ".join(unmapped), label
+					)
+				)
 	for fieldname, key, label in (
 		("cloth_accessory_json", "Accessory", _("Accessory consumption")),
 		("stiching_accessory_json", "accessory", _("Accessory colour and cloth")),
 	):
-		if unmapped := get_unmapped_accessories(doc, fieldname, key):
+		if unlisted := get_unlisted_grid_accessories(doc, fieldname, key):
 			frappe.throw(
-				_("Accessory {0} has no row in {1}. Refresh that grid and fill it.").format(
-					", ".join(unmapped), label
-				)
+				_(
+					"Accessory {0} in {1} is missing from Accessory names. Re-add it in Accessory names or clear {1}."
+				).format(", ".join(unlisted), label)
 			)
 
 

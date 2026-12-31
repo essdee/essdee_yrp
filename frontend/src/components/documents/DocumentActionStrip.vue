@@ -1,5 +1,5 @@
 <template>
-	<div v-if="actions.length" class="document-action-strip" :class="{ 'document-action-strip--with-reason': reasonNotice }" role="group" aria-label="Available document actions">
+	<div v-if="stripActions.length" class="document-action-strip" :class="{ 'document-action-strip--with-reason': reasonNotice }" role="group" aria-label="Available document actions">
 		<slot v-if="primaryAction" name="primary" :action="primaryAction">
 			<Button
 				class="document-action-strip__primary"
@@ -68,6 +68,8 @@
 			@show="menuOpen = true"
 			@hide="menuOpen = false"
 		/>
+		<LinkedDocumentsDialog v-if="hasLinks" v-model:visible="linksVisible" :doctype="doctype" :docname="docname" />
+		<DocumentRenameDialog v-if="renameAction" v-model:visible="renameVisible" :doctype="doctype" :docname="docname" />
 		<span v-if="reasonNotice" id="document-action-disabled-reason" class="document-action-strip__reason" role="status">{{ reasonNotice }}</span>
 	</div>
 </template>
@@ -80,17 +82,28 @@ import { computed, inject, ref } from "vue"
 import { useDocumentShortcuts } from "../../composables/useDocumentShortcuts.js"
 import { withShortcutHint } from "../../utils/documentShortcuts.js"
 import { DOCUMENT_DELETED_KEY } from "../../utils/documentLiveState.js"
+import LinkedDocumentsDialog from "./LinkedDocumentsDialog.vue"
+import DocumentRenameDialog from "./DocumentRenameDialog.vue"
+import { useRenameAction } from "../../composables/useRenameAction.js"
 
 const props = defineProps({
 	actions: { type: Array, default: () => [] },
+	/** Doctype and saved name of the open document; together they add "Show Links" to the More menu. */
+	doctype: { type: String, default: "" },
+	docname: { type: String, default: "" },
 })
 
 const menu = ref(null)
 const menuOpen = ref(false)
 const activeOverflowActions = ref([])
 const reasonNotice = ref("")
-const primaryAction = computed(() => props.actions.find((action) => action.primary) || null)
-const secondaryActions = computed(() => props.actions.filter((action) => action !== primaryAction.value))
+const linksVisible = ref(false)
+const hasLinks = computed(() => Boolean(props.doctype && props.docname))
+const linksAction = { key: "show_links", label: "Show Links", icon: "pi pi-link", menuOnly: true, command: () => { linksVisible.value = true } }
+const { action: renameAction, visible: renameVisible } = useRenameAction(() => [props.doctype, props.docname])
+const stripActions = computed(() => [...props.actions, ...(hasLinks.value ? [linksAction] : []), ...(renameAction.value ? [renameAction.value] : [])])
+const primaryAction = computed(() => stripActions.value.find((action) => action.primary) || null)
+const secondaryActions = computed(() => stripActions.value.filter((action) => action !== primaryAction.value))
 const visibleActions = computed(() => secondaryActions.value.filter((action) => !action.menuOnly).slice(0, 2))
 const visibleActionKeys = computed(() => new Set(visibleActions.value.map((action) => action.key)))
 const desktopOverflowActions = computed(() => secondaryActions.value.filter((action) => action.menuOnly || !visibleActionKeys.value.has(action.key)))
@@ -167,7 +180,7 @@ function toggleMenu(event, actions) {
 	box-shadow: var(--erp-shadow-md);
 }
 @media (max-width: 899px) { .document-action-strip__secondary, .document-action-strip__more--desktop { display: none; } .document-action-strip__more--mobile { display: inline-flex; } }
-@media (max-width: 620px) { .document-action-strip { width: 100%; } .document-action-strip--with-reason { flex-wrap: wrap; } .document-action-strip__primary { min-width: 0; flex: 1 1 auto !important; } .document-action-strip__more { flex: 0 0 auto; } .document-action-strip__reason { position: static; width: 100%; max-width: none; flex: 1 0 100%; box-shadow: none; } }
+@media (max-width: 640px) { .document-action-strip { width: 100%; } .document-action-strip--with-reason { flex-wrap: wrap; } .document-action-strip__primary { min-width: 0; flex: 1 1 auto !important; } .document-action-strip__more { flex: 0 0 auto; } .document-action-strip__reason { position: static; width: 100%; max-width: none; flex: 1 0 100%; box-shadow: none; } }
 </style>
 
 <style>

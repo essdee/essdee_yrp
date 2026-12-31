@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "is_manual_entry",
+  "is_simple_cutting",
   "cutting_plan",
   "cutting_order",
   "lot",
@@ -126,9 +127,12 @@
    "label": "Efficiency"
   },
   {
+   "description": "Calculated from the IPD cutting weights of the selected panels and size ratios.",
    "fieldname": "required_piece_weight",
    "fieldtype": "Float",
-   "label": "Required Piece Weight (kg)"
+   "label": "Required Piece Weight (kg)",
+   "precision": "4",
+   "read_only": 1
   },
   {
    "fieldname": "cutting_marker_ratios_html",
@@ -186,6 +190,14 @@
    "fieldtype": "Check",
    "label": "Is Manual Entry",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "fetch_from": "cutting_plan.is_simple_cutting",
+   "fieldname": "is_simple_cutting",
+   "fieldtype": "Check",
+   "label": "Is Simple Cutting",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -197,7 +209,7 @@
    "link_fieldname": "cutting_marker"
   }
  ],
- "modified": "2026-02-06 18:50:59.186756",
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Cutting Marker",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
-import { chooseReport, readRememberedReport, rememberReport, reportGroups, stepReport } from "../src/components/reports/reportWorkspace.js"
+import { chooseReport, clearRememberedReport, readRememberedReport, rememberReport, reportGroups, stepReport } from "../src/components/reports/reportWorkspace.js"
 
 const REPORTS = [
 	{ value: "work-order", label: "Work Order", group: "Production" },
@@ -24,7 +24,7 @@ function mount(props, query = {}, slots) {
 		"primevue/inputtext": props => Vue.h("inputtext", props),
 		"primevue/select": props => Vue.h("select", props),
 		"vue-router": { RouterLink: (props, { slots }) => Vue.h("router-link", props, slots.default?.()), useRoute: () => route, useRouter: () => router },
-		"./reportWorkspace.js": { chooseReport, readRememberedReport, rememberReport, reportGroups, stepReport },
+		"./reportWorkspace.js": { chooseReport, clearRememberedReport, readRememberedReport, rememberReport, reportGroups, stepReport },
 		"../reports/reportWorkspace.js": { reportGroups, stepReport },
 	}
 	const component = loadComponent(new URL("../src/components/reports/ReportWorkspace.vue", import.meta.url).pathname, modules)
@@ -136,4 +136,38 @@ test("the report list is always open and keeps its search on mouse leave", async
 		assert.deepEqual(items(root).map(label), ["Stock Balance"])
 		assert.equal(nodes(root, "button").length, 0)
 	} finally { root.__vue_app__.unmount() }
+})
+
+test("ReportWorkspace points to the first report by default when opened without a URL query, clearing stale remembered storage", async () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+	const store = new Map([["yrp.report-workspace:cutting", "stock-balance"]])
+	Object.defineProperty(globalThis, "localStorage", {
+		configurable: true,
+		value: {
+			getItem: (key) => store.get(key) ?? null,
+			setItem: (key, value) => store.set(key, value),
+			removeItem: (key) => store.delete(key),
+		},
+	})
+	const { root, route } = mount({ reports: REPORTS, storageKey: "cutting" })
+	try {
+		// Stale localStorage entry is cleared and first report ("Work Order") is active
+		assert.equal(store.has("yrp.report-workspace:cutting"), false)
+		assert.deepEqual(items(root).map((item) => item.props["aria-current"]), ["page", undefined, undefined, undefined])
+
+		// Clicking another report selects it via URL without writing sticky localStorage
+		route.query = { report: "stock-balance" }
+		await tick()
+		assert.deepEqual(items(root).map((item) => item.props["aria-current"]), [undefined, undefined, undefined, "page"])
+		assert.equal(store.has("yrp.report-workspace:cutting"), false)
+
+		// Navigating back to /reports without ?report= points back to the first report
+		route.query = {}
+		await tick()
+		assert.deepEqual(items(root).map((item) => item.props["aria-current"]), ["page", undefined, undefined, undefined])
+	} finally {
+		root.__vue_app__.unmount()
+		if (original) Object.defineProperty(globalThis, "localStorage", original)
+		else delete globalThis.localStorage
+	}
 })

@@ -6,8 +6,8 @@
 				<div class="common-field"><label for="scr-colours">Colour</label><MultiSelect input-id="scr-colours" v-model="filters.colours" :options="data.colours || []" aria-label="Colour" placeholder="All Colours" :max-selected-labels="1" filter fluid :disabled="loading" /></div>
 			</template>
 			<article v-if="rows.length" class="scr-report">
-				<header class="scr-heading"><h2>{{ data.item }}</h2><span class="scr-title">SCR</span></header>
-				<p>{{ filters.lot }}<span v-if="lines.length"> · {{ lines.join(', ') }}</span></p>
+				<header class="scr-heading"><h2><ReportDocumentLink doctype="Item" :name="data.item" /></h2><span class="scr-title">SCR</span></header>
+				<p><ReportDocumentLink doctype="SD YRP Lot" :name="filters.lot" /><span v-if="lines.length"> · {{ lines.join(', ') }}</span></p>
 				<SewingReportMatrix :label="`${data.item} SCR quantities by type, colour and size`" :columns="columns" :rows="rows" :cell-tone="tone" inline-filters />
 			</article>
 		</ReportShell>
@@ -21,6 +21,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { getSewingScr, getSewingSupplierLots } from "../../../api/sewing.js"
 import LinkField from "../../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import SewingReportMatrix from "../components/SewingReportMatrix.vue"
 import { useSewingContext } from "../useSewingContext.js"
@@ -65,4 +66,5 @@ onBeforeUnmount(() => { mounted = false; beginRequest() })
 .scr-title { color: var(--erp-text-muted); font-weight: var(--erp-font-weight-bold); }
 h2 { margin: 0; color: var(--erp-text); font-size: 15px; overflow-wrap: anywhere; }
 p { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .scr-heading { flex-wrap: wrap; gap: 6px 10px; } }
 </style>

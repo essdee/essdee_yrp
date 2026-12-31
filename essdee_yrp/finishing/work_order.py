@@ -14,6 +14,7 @@ from yrp.yrp.doctype.yrp_item_production_detail.yrp_item_production_detail impor
 
 from essdee_yrp.finishing.parsing import json_object
 from essdee_yrp.finishing.rebuild import (
+	_collect_rework,
 	get_configured_cutting_process,
 	get_process_work_orders,
 )
@@ -185,18 +186,24 @@ def _finishing_rows(work_order):
 			if key in items:
 				items[key]["cutting_qty"] += flt(row.received_qty)
 
+	# Include rework already completed before the Finishing Plan is created or refreshed.
+	rework = _collect_rework(work_order.lot, items, default_received, default_rejected)
+
 	finishing_rows = []
 	rework_rows = []
-	for (variant, combination), values in items.items():
+	for key, values in items.items():
+		variant, combination = key
 		set_combination = frappe.as_json(dict(combination))
+		rework_values = rework.get(key)
+		reworked_quantity = rework_values["reworked_quantity"] if rework_values else 0
 		if values["rework_qty"] > 0:
 			rework_rows.append(
 				{
 					"item_variant": variant,
 					"set_combination": set_combination,
 					"quantity": values["rework_qty"],
-					"reworked_quantity": 0,
-					"rejected_qty": 0,
+					"reworked_quantity": reworked_quantity,
+					"rejected_qty": rework_values["rejected_qty"] if rework_values else 0,
 				}
 			)
 		finishing_rows.append(
@@ -208,6 +215,7 @@ def _finishing_rows(work_order):
 				"received_type_json": frappe.as_json(values["received_types"]),
 				"cutting_qty": values["cutting_qty"],
 				"accepted_qty": values["accepted_qty"],
+				"reworked": reworked_quantity,
 				"rejected_qty": values["rejected_qty"],
 			}
 		)
@@ -239,6 +247,7 @@ def _operational_merge(finishing_plan, new_rows, grn_rows):
 		"received_type_json",
 		"cutting_qty",
 		"accepted_qty",
+		"reworked",
 		"rejected_qty",
 	}
 	for row in new_rows:
@@ -330,6 +339,7 @@ def _transfer_alternative_stock(work_order, rows=None, source_plan=None):
 		work_order.db_set("reduce_stock_entry", issue)
 		work_order.db_set("update_stock_entry", receipt)
 	source_plan.set("finishing_plan_details", get_finishing_plan_list(plan_rows))
+	apply_auto_fp_status(source_plan)
 	source_plan.save(ignore_permissions=True)
 	return issue, receipt
 
@@ -392,6 +402,7 @@ def _reverse_alternative_stock(work_order):
 		if key in plan_rows:
 			plan_rows[key]["transferred_qty"] = max(flt(plan_rows[key]["transferred_qty"]) - flt(row.qty), 0)
 	source_plan.set("finishing_plan_details", get_finishing_plan_list(plan_rows))
+	apply_auto_fp_status(source_plan)
 	source_plan.save(ignore_permissions=True)
 
 

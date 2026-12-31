@@ -54,6 +54,11 @@ class TestPurchaseWebCapabilities(TestCase):
 				payload = get_capabilities()
 				for key, doctype, permission_types in (
 					("lots", "SD YRP Lot", ("read", "create", "write")),
+					(
+						"production_orders",
+						"YRP Production Order",
+						("read", "create", "write", "submit"),
+					),
 					("items", "Item", ("read", "create", "write")),
 					(
 						"item_prices",
@@ -63,6 +68,12 @@ class TestPurchaseWebCapabilities(TestCase):
 					(
 						"bill_tracking",
 						"YRP Bill Tracking",
+						("read", "create", "write", "submit"),
+					),
+					("purchase_invoices", "YRP Purchase Invoice", ("read", "create")),
+					(
+						"po_material_requests",
+						"SD YRP PO Material Request",
 						("read", "create", "write", "submit"),
 					),
 				):

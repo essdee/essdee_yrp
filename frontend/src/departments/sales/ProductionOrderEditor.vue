@@ -1,6 +1,6 @@
 <template>
 	<section class="ppo-editor erp-card erp-editor-shell" aria-label="Production Order editor">
-		<header class="erp-editor-header ppo-editor__header"><div class="ppo-editor__leading"><InlinePageNavigation title-target="ppo-editor-title" /><div class="ppo-editor__identity"><span>{{ name || "New document" }}</span><h1 id="ppo-editor-title" class="erp-doc-title">{{ name ? "Edit Production Order" : "New Production Order" }}</h1></div></div><div class="erp-editor-actions"><Button label="Cancel" icon="pi pi-times" severity="secondary" text :disabled="busy" @click="emit('cancel')" /><DocumentSaveButton :saved="Boolean(record.name || name)" :dirty="dirty" :docstatus="Number(record.docstatus || 0)" :document-label="`Production Order ${record.name || name}`.trim()" :loading="Boolean(saving)" :disabled="busy || !canSave" show-submit submit-label="Request Approval" @save="save(false)" @submit="save(true)" /></div></header>
+		<header class="erp-editor-header ppo-editor__header"><div class="ppo-editor__leading"><InlinePageNavigation title-target="ppo-editor-title" /><div class="ppo-editor__identity"><span>{{ name || "New document" }}</span><h1 id="ppo-editor-title" class="erp-doc-title">{{ name ? "Edit Production Order" : "New Production Order" }}</h1></div></div><div class="erp-editor-actions"><Button label="Cancel" icon="pi pi-times" severity="secondary" text :disabled="busy" @click="emit('cancel')" /><DocumentSaveButton :saved="Boolean(record.name || name)" :dirty="dirty" :docstatus="Number(record.docstatus || 0)" :document-label="`Production Order ${record.name || name}`.trim()" :loading="Boolean(saving)" :disabled="busy || !canSave" show-submit :submit-label="canSubmitDirectly ? 'Submit' : 'Request Approval'" @save="save(false)" @submit="save(true)" /></div></header>
 		<p v-if="!loading && !loadFailed && saveBlockers.length" class="ppo-editor__notice" role="status">To save or request approval, add: {{ saveBlockers.join('; ') }}.</p>
 		<DocumentErrorDialog :message="loadFailed ? '' : error" title="Production Order could not be saved" @dismiss="error = ''" />
 		<div v-if="loading" class="ppo-editor__loading"><Skeleton height="180px" /><Skeleton height="300px" /></div>
@@ -10,6 +10,7 @@
 				<div class="ppo-editor__field"><label class="erp-field-label">Series<span class="erp-required-mark">*</span></label><Select v-model="form.naming_series" :options="selectOptions('naming_series')" :disabled="Boolean(name)" fluid /></div>
 				<LinkField v-model="form.item" label="Item *" doctype="Item" :filters="productionOrderItemFilters" :disabled="Boolean(name)" required @select="itemSelected" />
 				<LinkField v-model="form.production_detail" label="Production Detail" doctype="YRP Item Production Detail" show-clear />
+				<div class="ppo-editor__field"><label class="erp-field-label">Location</label><Select v-model="form.location" :options="selectOptions('location')" placeholder="Select location" show-clear fluid /></div>
 				<LinkField v-model="form.production_term" label="Production Term *" doctype="YRP Production Term" :filters="{ docstatus: 1 }" required />
 				<label class="ppo-editor__field"><span class="erp-field-label">Delivery Date<span class="erp-required-mark">*</span></span><DateField v-model="form.delivery_date" fluid /><span v-if="deliveryWarning" class="ppo-editor__warning" role="status">{{ deliveryWarning }}</span></label>
 				<label class="ppo-editor__field"><span class="erp-field-label">Don't Deliver After<span class="erp-required-mark">*</span></span><DateField v-model="form.dont_deliver_after" fluid /></label>
@@ -36,6 +37,7 @@ import Textarea from "primevue/textarea"
 import { computed, onMounted, reactive, ref, watch } from "vue"
 
 import { getProductionOrderEditor, saveProductionOrder } from "../../api/sales.js"
+import { planningDashboardStore } from "../planning/dashboard/dashboardStore.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
@@ -51,7 +53,7 @@ const props = defineProps({ name: { type: String, default: "" }, duplicateFrom: 
 const emit = defineEmits(["saved", "cancel"])
 const stagedDefaults = takeNewDocumentDefaults("YRP Production Order")
 let filterDefaults = props.name || props.duplicateFrom ? {} : stagedDefaults
-const form = reactive({ naming_series: "PPO-", item: "", production_detail: "", production_term: "", delivery_date: "", dont_deliver_after: "", gsm: null, fabric: "", dia: "", comments: "", skip_box_sticker_print: false })
+const form = reactive({ naming_series: "PPO-", item: "", production_detail: "", location: "", production_term: "", delivery_date: "", dont_deliver_after: "", gsm: null, fabric: "", dia: "", comments: "", skip_box_sticker_print: false })
 const schemas = ref([])
 const matrix = ref({})
 const loading = ref(true)
@@ -61,6 +63,7 @@ const error = ref("")
 const loaded = ref(false)
 const modified = ref("")
 const record = ref({})
+const canSubmitDirectly = ref(false)
 const cleanSignature = ref("")
 const signature = computed(() => JSON.stringify({ form, matrix: matrix.value }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
@@ -75,6 +78,7 @@ function number(value) { const parsed = Number(value); return Number.isFinite(pa
 function selectOptions(fieldname) { return String(schemas.value.find((field) => field.fieldname === fieldname)?.options || "").split("\n").filter(Boolean) }
 function apply(payload) {
 	record.value = payload?.record || {}
+	canSubmitDirectly.value = Boolean(payload?.can_submit_directly)
 	for (const field of payload?.fields || []) if (field.fieldname in form) form[field.fieldname] = field.fieldtype === "Check" ? Boolean(Number(field.value)) : field.fieldtype === "Float" ? (field.value == null ? null : number(field.value)) : field.value ?? ""
 	schemas.value = payload?.fields || []
 	matrix.value = JSON.parse(JSON.stringify(payload?.matrix || {}))
@@ -95,7 +99,7 @@ async function applyFilterDefaults() {
 }
 function updateMatrix({ size, field, value }) { if (!matrix.value.items?.[size]) return; matrix.value.items[size][field === "quantity" ? "qty" : "ratio"] = value }
 function itemDetails() { return [{ item: form.item, entries: matrixRows.value.map((row) => ({ attributes: { [matrix.value.primary_attribute || "Size"]: row.size }, qty: row.quantity, ratio: row.ratio, mrp: row.prices.mrp, wholesale: row.prices.wholesale_price, retail: row.prices.retail_price })) }] }
-async function save(submit) { saving.value = submit ? "submit" : "save"; error.value = ""; try { const payload = await saveProductionOrder({ ...form, item_details: itemDetails() }, { name: record.value.name || props.name || null, submit, expectedModified: modified.value }); record.value = payload?.record || {}; modified.value = record.value.modified || modified.value; cleanSignature.value = signature.value; emit("saved", payload?.record || {}) } catch (reason) { error.value = reason?.message || "Unable to save this Production Order." } finally { saving.value = "" } }
+async function save(submit) { saving.value = submit ? "submit" : "save"; error.value = ""; try { const payload = await saveProductionOrder({ ...form, item_details: itemDetails() }, { name: record.value.name || props.name || null, submit, expectedModified: modified.value }); planningDashboardStore.invalidate(); record.value = payload?.record || {}; modified.value = record.value.modified || modified.value; cleanSignature.value = signature.value; emit("saved", payload?.record || {}) } catch (reason) { error.value = reason?.message || "Unable to save this Production Order." } finally { saving.value = "" } }
 onMounted(load)
 watch(() => [props.name, props.duplicateFrom], load)
 </script>

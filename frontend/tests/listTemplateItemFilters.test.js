@@ -99,3 +99,13 @@ test("Item ListView never lists Item Variants and its ID filter suggests only te
 		assert.deepEqual(id.link_filters, templateOnly)
 	} finally { list.restore() }
 })
+
+test("Lot ListView Item filter suggests only Products items; child-table Item fields keep the template rule", async () => {
+	const lotMetas = [{ name: "SD YRP Lot", fields: [item, { fieldname: "items", label: "Items", fieldtype: "Table", options: "Lot Item" }] }, { name: "Lot Item", fields: [{ ...item, fieldname: "item" }] }]
+	const list = await mountList({ doctype: "SD YRP Lot" }, lotMetas)
+	try {
+		const productsOnly = { ...templateOnly, item_group: ["descendants of (inclusive)", "Products"] }
+		for (const field of list.itemFields) assert.deepEqual(field.link_filters, field.doctype === "Lot Item" ? templateOnly : productsOnly, JSON.stringify(field))
+		assert.ok(list.itemFields.some(field => field.doctype === "Lot Item"))
+	} finally { list.restore() }
+})

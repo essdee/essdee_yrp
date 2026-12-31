@@ -1,13 +1,14 @@
 <template>
 	<section ref="reportRoot" class="report-shell erp-card" :aria-label="title" :aria-busy="loading">
 		<header v-if="showInlineHeading" class="report-shell__heading erp-page-header">
-			<InlinePageNavigation :title-target="headingId" />
+			<InlinePageNavigation :show-back="false" />
 			<h1 :id="headingId">{{ title }}</h1>
 		</header>
 		<form class="report-shell__filters" @submit.prevent="$emit('generate')">
 			<div class="report-filter-grid"><slot name="filters" /></div>
 			<div class="report-shell__commands erp-command-bar">
 				<Button
+					v-if="!hideGenerate"
 					type="submit"
 					:label="generateLabel"
 					icon="pi pi-play"
@@ -26,6 +27,18 @@
 					:loading="copying"
 					:disabled="loading || copying || !generated || !hasResults"
 					@click="copyReport"
+				/>
+				<Button
+					v-if="printable"
+					type="button"
+					label="Print"
+					icon="pi pi-print"
+					severity="secondary"
+					outlined
+					class="erp-action-button"
+					:loading="printing"
+					:disabled="loading || printing || !generated || !hasResults"
+					@click="printReport"
 				/>
 				<slot name="actions" />
 				<ReportActions :items="moreActions" />
@@ -55,7 +68,7 @@
 				<div>
 					<i class="pi pi-sliders-h" aria-hidden="true" />
 					<strong>Set the report filters</strong>
-					<span>No report data is requested until you choose {{ generateLabel }}.</span>
+					<span>{{ hideGenerate ? "Select valid filters above to view the report." : `No report data is requested until you choose ${generateLabel}.` }}</span>
 				</div>
 			</div>
 			<div v-else-if="!hasResults" class="erp-empty-state report-shell__empty">
@@ -80,6 +93,7 @@ import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
 
 import { copyElementAsImage, copyPendingImage } from "./copyElementAsImage.js"
+import { printElement } from "./printElement.js"
 import { useCopyFeedback } from "../../composables/useCopyFeedback.js"
 import ReportActions from "./ReportActions.vue"
 import ReportExportButton from "./ReportExportButton.vue"
@@ -96,6 +110,11 @@ const props = defineProps({
 	error: { type: String, default: "" },
 	hasResults: { type: Boolean, default: false },
 	copyable: { type: Boolean, default: false },
+	/** Shows Print, which prints the report as shown on an A4 page; `printSubtitle` names the applied filters. */
+	printable: { type: Boolean, default: false },
+	printSubtitle: { type: String, default: "" },
+	/** Optional custom print handler `() => void | Promise<void>` replacing the default DOM snapshot printer. */
+	printHandler: { type: Function, default: null },
 	/** Runs before Copy Report captures; may mount hidden rows and return a function that undoes it. */
 	beforeCopy: { type: Function, default: null },
 	/** Runs before a rendered (DOM) export reads the rows, for incremental tables owned outside the shell; may return a restore function. */
@@ -106,6 +125,7 @@ const props = defineProps({
 	keepResultsWhileLoading: { type: Boolean, default: false },
 	generateDisabled: { type: Boolean, default: false },
 	generateLabel: { type: String, default: "Generate" },
+	hideGenerate: { type: Boolean, default: false },
 	statusOnly: { type: Boolean, default: false },
 	emptyTitle: { type: String, default: "No matching records" },
 	emptyDescription: { type: String, default: "Try a different date, location, item, lot, or status." },
@@ -146,6 +166,29 @@ function copyReport() {
 			restoreRows()
 		}
 	})
+}
+
+const printing = ref(false)
+async function printReport() {
+	printing.value = true
+	if (props.printHandler) {
+		try {
+			await props.printHandler()
+		} finally {
+			printing.value = false
+		}
+		return
+	}
+	const restoreRows = await renderAllRows()
+	const restoreState = props.beforeCopy ? await props.beforeCopy() : null
+	await nextTick()
+	try {
+		await printElement(reportRoot.value, { title: props.title, subtitle: props.printSubtitle, hide: [...COPY_HIDDEN, ".report-shell__heading"] })
+	} finally {
+		restoreState?.()
+		restoreRows()
+		printing.value = false
+	}
 }
 
 /** Mounts every row before a rendered export reads the DOM; a Desk export rebuilds rows on the server. */
@@ -307,7 +350,7 @@ async function prepareRenderedRows() {
 	overscroll-behavior: contain;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 900px) {
 	.report-shell__filters {
 		align-items: stretch;
 		flex-direction: column;
@@ -327,6 +370,55 @@ async function prepareRenderedRows() {
 
 	.report-shell__commands :deep(.report-actions__trigger) {
 		flex: 0 0 auto;
+	}
+}
+
+@media (max-width: 640px) {
+	.report-shell__heading {
+		padding-inline: var(--erp-space-3);
+	}
+
+	.report-shell__filters {
+		gap: var(--erp-space-2);
+		padding: var(--erp-space-3);
+	}
+
+	.report-filter-grid {
+		gap: 12px;
+	}
+
+	.report-shell__message {
+		margin-inline: var(--erp-space-3);
+	}
+
+	.report-shell__status {
+		padding: var(--erp-space-3);
+	}
+
+	.report-shell__results {
+		padding: var(--erp-space-3) var(--erp-space-2) var(--erp-space-4);
+	}
+
+	.report-shell__empty {
+		min-height: 180px;
+		margin: var(--erp-space-3);
+	}
+
+	.report-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.report-metrics :deep(.report-metric) {
+		min-height: 48px;
+		padding: 8px 10px;
+	}
+
+	.report-metrics :deep(.report-metric > div) {
+		min-width: 0;
+	}
+
+	.report-metrics :deep(.report-metric strong) {
+		overflow-wrap: anywhere;
 	}
 }
 

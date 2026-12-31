@@ -45,3 +45,11 @@ export function rememberReport(key, value) {
 		// Private windows and blocked storage only lose the last-used default.
 	}
 }
+
+export function clearRememberedReport(key) {
+	try {
+		globalThis.localStorage?.removeItem?.(STORAGE_PREFIX + key)
+	} catch {
+		// Ignore blocked or unavailable storage.
+	}
+}

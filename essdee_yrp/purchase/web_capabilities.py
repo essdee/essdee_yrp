@@ -6,6 +6,11 @@ from essdee_yrp.web_common import permission_flags
 
 SECTIONS = {
 	"lots": ("SD YRP Lot", _("Lots"), ("read", "create", "write")),
+	"production_orders": (
+		"YRP Production Order",
+		_("Production Orders"),
+		("read", "create", "write", "submit"),
+	),
 	"items": ("Item", _("Items"), ("read", "create", "write")),
 	"item_prices": (
 		"YRP Item Price",
@@ -15,6 +20,12 @@ SECTIONS = {
 	"bill_tracking": (
 		"YRP Bill Tracking",
 		_("Vendor Bill Tracking"),
+		("read", "create", "write", "submit"),
+	),
+	"purchase_invoices": ("YRP Purchase Invoice", _("Purchase Invoice"), ("read", "create")),
+	"po_material_requests": (
+		"SD YRP PO Material Request",
+		_("PO Material Request"),
 		("read", "create", "write", "submit"),
 	),
 }

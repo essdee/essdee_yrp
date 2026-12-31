@@ -10,6 +10,7 @@ import {
 	formatDisplayDate,
 	formatDisplayDatetime,
 	getDateParts,
+	parseTypedDate,
 } from "../src/utils/dateFormat.js"
 import { formatFullDateTime } from "../src/utils/prettyDate.js"
 
@@ -64,6 +65,12 @@ test("shared formatters route through the date helper", () => {
 	assert.equal(stockCellValue("2026-10-23", { fieldtype: "Date" }), "23-10-2026")
 	assert.equal(stockCellValue("2026-10-23 14:05:09", { fieldtype: "Datetime" }), "23-10-2026 14:05")
 	assert.equal(stockCellValue("2026-10-23", { fieldtype: "Data" }), "2026-10-23")
+})
+
+test("stock balance Last Outward shows the server text or a dash", () => {
+	const column = { fieldname: "last_outward", fieldtype: "Data" }
+	assert.equal(stockCellValue("12 · 10-12-2026", column), "12 · 10-12-2026")
+	assert.equal(stockCellValue("", column), "—")
 	assert.equal(formatDocumentOverviewValue({ fieldtype: "Date", value: "2026-10-23" }), "23-10-2026")
 	assert.equal(formatDocumentOverviewValue({ fieldtype: "Datetime", value: "2026-10-23 14:05:09" }), "23-10-2026 14:05")
 })
@@ -75,4 +82,26 @@ test("shared list, side panel and transaction dialog use the date helper", () =>
 	assert.match(dialog, /Updated \{\{ formatDisplayDatetime\(payload\.record\.modified\) \}\}/)
 	assert.doesNotMatch(dialog, /function formatDate/)
 	assert.match(source("../src/components/common/TemporalFieldBase.vue"), /const dateFormat = computed\(\(\) => "dd-mm-yy"\)/)
+})
+
+test("typed day-first dates parse with /, -, . or space and 2-digit years", () => {
+	const iso = (value) => value && `${value.getFullYear()}-${value.getMonth() + 1}-${value.getDate()}`
+	assert.equal(iso(parseTypedDate("07/12/2026")), "2026-12-7")
+	assert.equal(iso(parseTypedDate("07-12-2026")), "2026-12-7")
+	assert.equal(iso(parseTypedDate("7.12.26")), "2026-12-7")
+	assert.equal(iso(parseTypedDate(" 1/2/30 ")), "2030-2-1")
+	assert.equal(parseTypedDate("31/02/2026"), null)
+	assert.equal(parseTypedDate("2026-12-07"), null)
+	assert.equal(parseTypedDate("07/12/202"), null)
+	assert.equal(parseTypedDate(""), null)
+})
+
+test("date fields commit typed dates on blur and Enter; Desk T&A Update accepts typed dates", () => {
+	const field = source("../src/components/common/TemporalFieldBase.vue")
+	assert.match(field, /@input="onInput"/)
+	assert.match(field, /commitTypedDate\(typedText \|\| event\?\.value\)/)
+	assert.match(field, /@blur="onBlur"/)
+	assert.match(field, /@keydown="onKeydown"/)
+	assert.match(field, /parseTypedDate\(text\)/)
+	assert.match(source("../../essdee_yrp/public/js/TimeAndAction/TandAUpdate.vue"), /:text-input="\{ format: parseTypedDate \}"/)
 })

@@ -40,6 +40,48 @@ export const PLANNING_WORKSPACES = [
 		to: "/planning/lots",
 	},
 	{
+		key: "time_and_action_update",
+		label: "Time and Action Update",
+		description: "Actual and rescheduled dates of open T&As.",
+		icon: "pi pi-calendar-clock",
+		to: "/planning/time-and-action-update",
+	},
+	{
+		key: "time_and_action_sheet",
+		label: "Time and Action",
+		description: "Every T&A as one sheet: planned and actual dates per action.",
+		icon: "pi pi-table",
+		to: "/planning/time-and-action",
+	},
+	{
+		key: "action_masters",
+		label: "Action Master",
+		description: "T&A action sequences, lead times and dependencies.",
+		icon: "pi pi-list-check",
+		to: "/planning/action-masters",
+	},
+	{
+		key: "action_master_templates",
+		label: "Action Master Template",
+		description: "Reusable action sequences to start Action Masters from.",
+		icon: "pi pi-clone",
+		to: "/planning/action-master-templates",
+	},
+	{
+		key: "item_production_details",
+		label: "Item Production Detail",
+		description: "Sizes, colours, packing, stitching, cutting and BOM for each style version.",
+		icon: "pi pi-sliders-h",
+		to: "/planning/item-production-details",
+	},
+	{
+		key: "process_costs",
+		label: "Process Cost",
+		description: "Supplier process rates by item and attribute, with approval.",
+		icon: "pi pi-calculator",
+		to: "/planning/process-costs",
+	},
+	{
 		key: "production_orders",
 		label: "Production Order",
 		description: "Quantities, delivery commitments and approvals.",
@@ -97,6 +139,13 @@ export const PLANNING_WORKSPACES = [
 		to: "/planning/box-sticker-prints",
 	},
 	{
+		key: "product_seasons",
+		label: "Product Season",
+		description: "Seasons used on production lots and products.",
+		icon: "pi pi-sun",
+		to: "/planning/product-seasons",
+	},
+	{
 		key: "reports",
 		label: "Reports",
 		description: "Cutting, sewing and finishing production reports.",
@@ -124,6 +173,7 @@ export const PLANNING_PRODUCTION_REPORTS = [
 	{ key: "multi_ccr", value: "multi-ccr", label: "Multi CCR", icon: "pi pi-chart-scatter" },
 	{ key: "ppo_report", value: "ppo-report", label: "PPO Report", icon: "pi pi-file" },
 	{ key: "supplier_pending", value: "supplier-pending", label: "Supplier Pending Report", icon: "pi pi-hourglass" },
+	{ key: "target_tracking", value: "target-tracking", label: "Target Tracking", icon: "pi pi-bullseye" },
 ]
 
 export function visibleProductionReports(reports = {}) {

@@ -7,6 +7,8 @@ from frappe.tests import IntegrationTestCase
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_finishing_plan_dispatch import (
 	sd_yrp_finishing_plan_dispatch as finishing_plan_dispatch,
 )
+from essdee_yrp.finishing.status import get_dispatch_actual_date
+from essdee_yrp.patches import backfill_finishing_dispatch_actual_date
 
 DISPATCH_ARGS = ("FPD-TEST", "SUP-FROM", "WH-FROM", "SUP-TO", "WH-TO", "TEST-1", 1)
 
@@ -86,6 +88,7 @@ class TestFinishingPlanDispatch(IntegrationTestCase):
 			docstatus=1,
 			stock_entry=None,
 			customer=None,
+			actual_date="2026-12-01",
 			packing_batch_dispatch_json=None,
 			dispatch_colour_details=None,
 			finishing_plan_dispatch_items=[
@@ -221,6 +224,7 @@ def _dispatched_stock_entry_values(customer):
 		docstatus=1,
 		stock_entry=None,
 		customer=customer,
+		actual_date="2026-12-01",
 		packing_batch_dispatch_json=None,
 		dispatch_colour_details=None,
 		finishing_plan_dispatch_items=[],
@@ -336,4 +340,57 @@ class TestFinishingPlanDispatchPrint(IntegrationTestCase):
 		self.assertEqual(
 			frappe.get_meta("SD YRP Finishing Plan Dispatch").default_print_format,
 			"Essdee Finishing Plan Dispatch",
+		)
+
+
+class TestFinishingDispatchActualDate(IntegrationTestCase):
+	def test_actual_date_is_mandatory_and_starts_empty(self):
+		doc = frappe.new_doc("SD YRP Finishing Plan Dispatch")
+		self.assertIsNone(doc.actual_date)
+		missing = [message for message in doc._get_missing_mandatory_fields() if "Actual Date" in message[1]]
+		self.assertTrue(missing)
+		self.assertTrue(frappe.get_meta("SD YRP Finishing Plan Dispatch").get_field("actual_date").no_copy)
+
+	def test_stock_dispatch_carries_the_actual_date(self):
+		header = _dispatched_stock_entry_values(None)
+		self.assertEqual(header["actual_date"], "2026-12-01")
+
+	def test_dispatch_log_date_is_the_actual_date(self):
+		entry = frappe._dict(posting_date="2026-12-05", actual_date="2026-12-01")
+		self.assertEqual(get_dispatch_actual_date(entry), "2026-12-01")
+		self.assertEqual(get_dispatch_actual_date(frappe._dict(posting_date="2026-12-05")), "2026-12-05")
+
+	def test_backfill_fills_only_blank_actual_dates(self):
+		plan = frappe.new_doc("SD YRP Finishing Plan")
+		plan.name = f"TA-TEST-FP-{frappe.generate_hash(length=8)}"
+		for posting_date, actual_date in (("2026-11-02", None), ("2026-11-03", "2026-11-01")):
+			plan.append(
+				"finishing_plan_dispatch_logs",
+				{"posting_date": posting_date, "actual_date": actual_date, "dispatch_pieces": 1},
+			)
+		plan.db_insert()
+		plan.set_parent_in_children()
+		for row in plan.finishing_plan_dispatch_logs:
+			row.db_insert()
+		dispatch = frappe.new_doc("SD YRP Finishing Plan Dispatch")
+		dispatch.name = f"TA-TEST-FPD-{frappe.generate_hash(length=8)}"
+		dispatch.db_insert()
+		frappe.db.sql(
+			"update `tabSD YRP Finishing Plan Dispatch` set creation='2026-10-04 10:00:00' where name=%s",
+			dispatch.name,
+		)
+
+		backfill_finishing_dispatch_actual_date.execute()
+		backfill_finishing_dispatch_actual_date.execute()
+
+		dates = frappe.get_all(
+			"SD YRP Finishing Plan Dispatch Log",
+			filters={"parent": plan.name},
+			fields=["posting_date", "actual_date"],
+			order_by="posting_date",
+		)
+		self.assertEqual([str(row.actual_date) for row in dates], ["2026-11-02", "2026-11-01"])
+		self.assertEqual(
+			str(frappe.db.get_value("SD YRP Finishing Plan Dispatch", dispatch.name, "actual_date")),
+			"2026-10-04",
 		)

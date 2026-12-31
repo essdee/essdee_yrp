@@ -19,17 +19,10 @@ from frappe import _
 from frappe.utils import cint, flt
 from yrp.party_addresses import get_party_address
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import (
-	group_correction_items_for_ui,
-	group_items_for_ui,
-	ungroup_correction_items_from_ui,
-	ungroup_items_from_ui,
-)
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 	get_purchase_order_defaults,
 	get_purchase_order_lot_fieldname,
 	get_purchase_order_lot_options,
-	make_grn_completion,
 	validate_purchase_order_lot,
 )
 from yrp.yrp.doctype.yrp_supplier.yrp_supplier import get_primary_address
@@ -49,15 +42,44 @@ from essdee_yrp.garment_grn import (
 	calculate_grn_receivables,
 	get_grn_calculation_context,
 )
+from essdee_yrp.grn_fg_stock import (
+	FG_STOCK_LINK_FIELD,
+	FG_STOCK_PAYLOAD_FIELD,
+	can_create_fg_stock,
+	has_fg_stock_fields,
+	normalize_and_validate_fg_stock_payload,
+	parse_fg_stock_payload,
+	serialize_fg_stock_payload,
+)
+from essdee_yrp.identical_receivables import merge_grn_receivable_rows
 from essdee_yrp.item_matrix import get_duplicate_row_message
+from essdee_yrp.loose_piece_grn import (
+	LOOSE_PIECE_TABLE,
+	can_use_loose_piece_grn,
+	get_loose_piece_editor,
+	group_loose_piece_items,
+	has_loose_piece_table,
+	make_grn_completion,
+	unpack_loose_piece_groups,
+)
+from essdee_yrp.manual_entry_grn import get_manual_consumption_context, set_entered_quantities
 from essdee_yrp.overrides.goods_received_note import (
 	_lock_versioned_cloth_lot,
 	get_empty_draft_rows,
+	get_missing_draft_receivable_rows,
 	get_work_order_defaults,
+	validate_work_order_has_passed_inspection,
 )
 from essdee_yrp.overrides.inspection_entry import (
 	get_initial_payload as get_inspection_initial_payload,
 )
+from essdee_yrp.secondary_uom.editor import (
+	group_correction_items_for_ui,
+	group_items_for_ui,
+	ungroup_correction_items_from_ui,
+	ungroup_items_from_ui,
+)
+from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 
 GOODS_RECEIVED_NOTE_FIELDS = (
 	"naming_series",
@@ -115,6 +137,7 @@ GOODS_RECEIVED_NOTE_FIELDS = (
 	"total_packing_pieces",
 	"total_receivable_cost",
 	"total_delivered_qty",
+	"sd_fg_stock_entry",
 )
 
 GOODS_RECEIVED_NOTE_EDITOR_FIELDS = (
@@ -181,6 +204,7 @@ GOODS_RECEIVED_NOTE_RECORD_FIELDS = (
 	"transfer_complete",
 	"ste_transferred",
 	"ste_transferred_percent",
+	"sd_fg_stock_entry",
 )
 
 SPECIAL_SOURCE_FIELDS = (
@@ -475,6 +499,16 @@ def _capability_candidates(doc, related: Mapping, inspection: Mapping) -> dict[s
 			"eligible": bool(related.get("inspection_entries")),
 		},
 		"complete_transfer": {"label": _("Complete Transfer"), "eligible": can_complete},
+		"create_loose_piece_grn": {
+			"label": _("Create Loose Piece GRN"),
+			"permission": "write",
+			"eligible": can_use_loose_piece_grn(doc),
+		},
+		"create_fg_stock": {
+			"label": _("Create FG Stock"),
+			"permission": "write",
+			"eligible": can_create_fg_stock(doc),
+		},
 		"prepare_sms": {"label": _("Send SMS"), "eligible": notifications["sms"]},
 		"prepare_whatsapp": {
 			"label": _("Send WhatsApp"),
@@ -505,10 +539,21 @@ def get_goods_received_note_workspace(name: str | None = None, source=None) -> d
 				)
 			item_matrix, correction_matrix = _onload_matrices(original)
 			doc = frappe.new_doc("YRP Goods Received Note")
-			doc.update({fieldname: original.get(fieldname) for fieldname in GOODS_RECEIVED_NOTE_FIELDS})
+			doc.update(
+				{
+					fieldname: original.get(fieldname)
+					for fieldname in GOODS_RECEIVED_NOTE_FIELDS
+					if fieldname not in {FG_STOCK_LINK_FIELD, FG_STOCK_PAYLOAD_FIELD}
+				}
+			)
 			doc.against = original.get("against")
 			doc.against_id = original.get("against_id")
 			doc.delivery_challan = original.get("delivery_challan")
+			if has_loose_piece_table(doc):
+				doc.set(LOOSE_PIECE_TABLE, [])
+			if has_fg_stock_fields(doc):
+				doc.set(FG_STOCK_LINK_FIELD, None)
+				doc.set(FG_STOCK_PAYLOAD_FIELD, None)
 			defaults = {
 				"item_details": item_matrix,
 				"correction_item_details": correction_matrix,
@@ -554,16 +599,29 @@ def get_goods_received_note_workspace(name: str | None = None, source=None) -> d
 			"dimensions": _dimension_projection(doc),
 			**_purchase_order_lot_context(doc),
 			"actual_dia": _actual_dia_context(doc),
+			"is_dia_locked": _is_dia_locked(doc),
 			"special_source": _special_source_context(doc),
+			"manual_consumption": get_manual_consumption_context(doc),
 			"inspection": inspection,
 			"related": related,
 			# Compatibility keys used by the common popup shell.
 			"item_groups": item_matrix,
 			"correction_item_groups": correction_matrix,
+			"loose_piece_items": group_loose_piece_items(doc),
+			"loose_piece_editor": get_loose_piece_editor(doc),
+			"fg_stock_payload": parse_fg_stock_payload(doc.get(FG_STOCK_PAYLOAD_FIELD)),
 			"details": workspace["fields"],
 		}
 	)
 	return workspace
+
+
+def _is_dia_locked(doc):
+	from essdee_yrp.fabric_grn import is_dia_locked_work_order
+
+	if doc.get("against") != "YRP Work Order" or not doc.get("against_id"):
+		return False
+	return is_dia_locked_work_order(frappe.get_cached_doc("YRP Work Order", doc.against_id))
 
 
 def _actual_dia_context(doc):
@@ -707,6 +765,16 @@ def _new_workspace(doc, defaults: Mapping, can_submit: bool) -> dict:
 		"capabilities": {
 			"save": {"label": _("Save")},
 			**({"submit": {"label": _("Submit")}} if can_submit else {}),
+			**(
+				{"create_loose_piece_grn": {"label": _("Create Loose Piece GRN")}}
+				if can_use_loose_piece_grn(doc)
+				else {}
+			),
+			**(
+				{"create_fg_stock": {"label": _("Create FG Stock")}}
+				if can_create_fg_stock(doc)
+				else {}
+			),
 		},
 		"print_formats": [],
 		"values": _document_values(doc, readable_fields),
@@ -715,11 +783,16 @@ def _new_workspace(doc, defaults: Mapping, can_submit: bool) -> dict:
 		"lot_options": defaults.get("lot_options") or {},
 		"lot_fieldname": defaults.get("lot_fieldname"),
 		"actual_dia": _actual_dia_context(doc),
+		"is_dia_locked": _is_dia_locked(doc),
 		"special_source": _special_source_context(doc),
+		"manual_consumption": get_manual_consumption_context(doc),
 		"inspection": {"initial_payload": [], "entries": [], "reason": "", "can_create": False},
 		"related": {},
 		"item_groups": item_matrix,
 		"correction_item_groups": correction_matrix,
+		"loose_piece_items": group_loose_piece_items(doc),
+		"loose_piece_editor": get_loose_piece_editor(doc),
+		"fg_stock_payload": parse_fg_stock_payload(doc.get(FG_STOCK_PAYLOAD_FIELD)),
 	}
 	workspace["details"] = workspace["fields"]
 	return workspace
@@ -730,6 +803,8 @@ def preview_goods_received_note_source(source) -> dict:
 
 	frappe.has_permission("YRP Goods Received Note", ptype="create", throw=True)
 	values, against, against_id, delivery_challan = _resolve_source(source)
+	if against == "YRP Work Order" and not cint(values.get("is_return")):
+		validate_work_order_has_passed_inspection(against_id)
 	defaults = _source_defaults(
 		against, against_id, delivery_challan, _is_additional_grn_source(values)
 	)
@@ -854,6 +929,8 @@ def _copy_operator_values(source: Mapping, browser: Mapping) -> dict:
 		row["comments"] = browser.get("comments") or ""
 	if "secondary_qty" in browser:
 		row["secondary_qty"] = _number(browser.get("secondary_qty"), _("Secondary quantity"))
+	if browser.get("secondary_quantities"):
+		row["secondary_quantities"] = clean_secondary_quantities(browser["secondary_quantities"])
 	if "freight_amount" in browser:
 		row["freight_amount"] = _number(browser.get("freight_amount"), _("Freight amount"))
 	return row
@@ -1179,9 +1256,13 @@ def save_goods_received_note(
 			_row_dict(row) for row in (doc.get("correction_items") or [])
 		]
 		# A draft saved without quantities merges onto the rows a new GRN would offer.
-		matrix_source_items = authoritative_items or [
+		# Receivables whose rows were saved at zero stay enterable on later saves.
+		missing_items = [_row_dict(row) for row in get_missing_draft_receivable_rows(doc)]
+		matrix_source_items = (authoritative_items + missing_items) or [
 			_row_dict(row) for row in (get_empty_draft_rows(doc) or [])
 		]
+		# The editor shows identical receivables as one row; the controller splits it again.
+		matrix_source_items = merge_grn_receivable_rows(doc, matrix_source_items)
 	else:
 		frappe.has_permission("YRP Goods Received Note", ptype="create", throw=True)
 		_source, against, against_id, delivery_challan = _resolve_source(values)
@@ -1239,6 +1320,23 @@ def save_goods_received_note(
 		)
 	doc.set("items", items)
 	doc.set("correction_items", corrections)
+	if (
+		not submitted_update
+		and not _special_source_context(doc)["read_only"]
+		and has_loose_piece_table(doc)
+		and "loose_piece_items" in values
+	):
+		doc.set(LOOSE_PIECE_TABLE, unpack_loose_piece_groups(values.get("loose_piece_items"), doc))
+	if (
+		not submitted_update
+		and not _special_source_context(doc)["read_only"]
+		and has_fg_stock_fields(doc)
+		and FG_STOCK_PAYLOAD_FIELD in values
+	):
+		normalized_fg = normalize_and_validate_fg_stock_payload(values.get(FG_STOCK_PAYLOAD_FIELD))
+		doc.set(FG_STOCK_PAYLOAD_FIELD, serialize_fg_stock_payload(normalized_fg))
+	if not submitted_update and "manual_consumption" in values:
+		set_entered_quantities(doc, _as_list(values["manual_consumption"]))
 	from essdee_yrp.fabric_grn import validate_actual_dia_rows
 
 	validate_actual_dia_rows(doc)

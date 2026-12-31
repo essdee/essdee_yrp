@@ -31,6 +31,7 @@ const COMPONENTS = {
 	rework_completion: defineAsyncComponent(() => import("./reports/FinishingReworkCompletion.vue")),
 	lot_cut_quantity: defineAsyncComponent(() => import("../../components/reports/LotCutQuantityReport.vue")),
 	inhouse_quantity: defineAsyncComponent(() => import("../planning/reports/InhouseQuantityReport.vue")),
+	work_entry_report: defineAsyncComponent(() => import("./reports/FinishingWorkEntryReport.vue")),
 }
 
 const loading = ref(true)

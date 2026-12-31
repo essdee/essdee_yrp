@@ -48,7 +48,11 @@ from essdee_yrp.migration.locking import (
 	exclusive_migration_run,
 )
 from essdee_yrp.migration.planner import build_schema_analysis
-from essdee_yrp.migration.rules import DOCTYPE_RENAMES
+from essdee_yrp.migration.rules import (
+	DOCTYPE_RENAMES,
+	RETIRED_SOURCE_DOCTYPES,
+	RETIRED_TIME_AND_ACTION_FIELDS,
+)
 
 SOURCE_BRIDGE = Path(__file__).resolve().parents[2] / "scripts" / "f15_source_bridge.py"
 
@@ -213,6 +217,12 @@ PRESERVE_SOURCE_BLANK_FIELDS = {
 	("FG Item OMS Settings", "api_secret"),
 	("SMS Parameter", "value"),
 	("SMS Settings", "sms_gateway_url"),
+	# Settings a source never configured (no SMS, sticker or knitting use) stay blank, as in MRP.
+	("SMS Settings", "message_parameter"),
+	("SMS Settings", "receiver_parameter"),
+	("Sales Piece Sticker Print", "brand"),
+	("Sales Piece Sticker Print", "print_format"),
+	("IPD Settings", "default_knitting_output_colour"),
 }
 SOURCE_DOCTYPES_BY_TARGET: dict[str, set[str]] = {}
 for _source_doctype, _target_doctype in DOCTYPE_RENAMES.items():
@@ -306,6 +316,16 @@ class F15SourceBridge:
 		if len(lines) != 1:
 			raise MigrationError("F15 source bridge returned an invalid status payload")
 		return lines[0]
+
+	def iter_retired_usage(
+		self, fields: Mapping[str, Iterable[str]], doctypes: Iterable[str]
+	) -> Iterable[dict[str, Any]]:
+		"""Retired source fields and DocTypes that still hold data, with their row counts."""
+		scope = {
+			"fields": {doctype: list(names) for doctype, names in fields.items()},
+			"doctypes": list(doctypes),
+		}
+		yield from self._run(["retired-usage", "--scope-json", json.dumps(scope, separators=(",", ":"))])
 
 	def iter_documents(
 		self,
@@ -1163,6 +1183,7 @@ def build_live_schema_analysis(
 	settings = settings or get_migration_settings()
 	_assert_target_site(settings)
 	source = source or F15SourceBridge(settings)
+	_assert_retired_source_is_empty(source)
 	dimensions, stock_doctypes, operational_doctypes = _target_stock_contract()
 	plan, payload = build_schema_analysis(
 		source_schemas=source.schemas(),
@@ -1188,6 +1209,20 @@ def build_live_schema_analysis(
 	)
 	_validate_configured_default_contract(plan, settings, source)
 	return plan, payload
+
+
+def _assert_retired_source_is_empty(source: F15SourceBridge) -> None:
+	"""Block while the source holds data that the retired Time and Action rules would drop."""
+
+	used = [
+		f"{row['source']}: {row['rows']} rows"
+		for row in source.iter_retired_usage(RETIRED_TIME_AND_ACTION_FIELDS, RETIRED_SOURCE_DOCTYPES)
+	]
+	if used:
+		raise MigrationError(
+			"Retired Time and Action fields still hold source data; map them before migration:\n- "
+			+ "\n- ".join(used)
+		)
 
 
 def _validate_configured_default_contract(
@@ -3401,7 +3436,8 @@ def _verify_approved_frappe_data(
 				failures.append(
 					f"Approved Frappe credential mismatch: {doctype} {document['name']}.{fieldname}"
 				)
-		if document.get("__migration_login_hash"):
+		# A User the target already had keeps its own login password.
+		if document.get("__migration_login_hash") and document["name"] not in (preserved_users or {}):
 			actual = frappe.db.sql(
 				"SELECT password FROM __Auth WHERE doctype=%s AND name=%s AND fieldname='password' AND encrypted=0",
 				(doctype, document["name"]),
@@ -4234,12 +4270,16 @@ def _merge_existing_item_structure(source_doctype, document, existing, role):
 			f"to {desired_role}: it has ERPNext stock history"
 		)
 	fields = _item_structure_fields(source_doctype)
-	return {
+	values = {
 		"doctype": "Item",
 		"name": name,
 		"item_code": name,
 		**{key: deepcopy(document[key]) for key in fields if key in document},
 	}
+	if source_doctype == "Item" and desired_role == "template" and cint(document.get("is_stock_item")):
+		# YRP posts stock by the template's flag and skips a non-stock template without a message.
+		values["is_stock_item"] = 1
+	return values
 
 
 def _item_structure_fields(source_doctype):
@@ -4939,6 +4979,7 @@ def _verify_counts(
 		*purchase_invoice_projection["failures"],
 		*purchase_order_projection["failures"],
 		*setup_state["failures"],
+		*_verify_stock_templates(),
 	]
 	if stock["status"] != "Pass":
 		failures.append("Stock bucket digest or totals do not match")
@@ -5601,6 +5642,10 @@ def _verify_item_role(document, expected_role, actual, parents, failures):
 	if actual is None:
 		return
 	actual_role = get_item_structural_role(actual)
+	if expected_role == "template" and cint(document.get("is_stock_item")) > cint(
+		actual.get("is_stock_item")
+	):
+		failures.append(f"Item {name} is a stock item in the source but not on the target")
 	if actual_role != expected_role:
 		failures.append(f"Item {name} role mismatch: expected {expected_role}, found {actual_role}")
 	parent_name = actual.get("variant_of")
@@ -5649,7 +5694,9 @@ def _verify_item_identity_batch(source_doctype, documents, source_roles, failure
 	]
 	canonical = get_canonical_item_names(lookup_names)
 	rows = frappe.get_all(
-		"Item", filters={"name": ["in", names]}, fields=["name", "has_variants", "variant_of"]
+		"Item",
+		filters={"name": ["in", names]},
+		fields=["name", "has_variants", "variant_of", "is_stock_item"],
 	)
 	actual = {row["name"].casefold(): row for row in rows}
 	parent_names = [row["variant_of"] for row in rows if row.get("variant_of")]
@@ -5683,6 +5730,24 @@ def _verify_target_variant_parents():
 		"""
 	)
 	return [f"Item {name} variant_of {parent} is not a template" for name, parent in rows]
+
+
+def _verify_stock_templates():
+	"""Items with YRP stock or movements whose template (or own row) is not a stock item: YRP would post nothing more."""
+	rows = frappe.db.sql(
+		"""
+		SELECT parent.name
+		FROM (
+			SELECT item FROM `tabYRP Stock Ledger Entry` WHERE is_cancelled = 0
+			UNION SELECT item_code FROM `tabYRP Bin` WHERE actual_qty != 0
+		) stock
+		JOIN `tabItem` item ON item.name = stock.item
+		JOIN `tabItem` parent ON parent.name = COALESCE(NULLIF(item.variant_of, ''), item.name)
+		WHERE COALESCE(parent.is_stock_item, 0) = 0
+		GROUP BY parent.name
+		"""
+	)
+	return [f"Item {name} has YRP stock but is not a stock item" for (name,) in rows]
 
 
 def _verify_source_identities(

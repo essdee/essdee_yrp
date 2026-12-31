@@ -13,7 +13,7 @@
 	>
 		<template #filters>
 			<LinkField v-model="filters.lot" doctype="SD YRP Lot" label="Lot" placeholder="All lots" :show-open-button="false" show-clear />
-			<LinkField v-model="filters.supplier" doctype="Supplier" label="Supplier" placeholder="All suppliers" :show-open-button="false" show-clear />
+			<LinkField v-model="filters.supplier" doctype="Supplier" label="Supplier" placeholder="All suppliers" apply-supplier-preference :show-open-button="false" show-clear />
 		</template>
 		<template #status>
 			<ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="isBackgroundResult || reused" :has-linked-columns="hasLinkedColumns" :error="reportError" determinate @rebuild="rebuild" />
@@ -37,6 +37,7 @@
 					<tr v-for="(row, index) in renderedRows" :key="`${row.name || 'row'}-${index}`" :class="{ 'report-total-row': row.is_total_row }">
 						<td v-for="(column, columnIndex) in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]">
 							<strong v-if="column.kind === 'base' && column.fieldname === 'qty'">{{ number(cellValue(row, column)) }}</strong>
+							<span v-else-if="cellLink(row, column)"><ReportDocumentLink v-bind="cellLink(row, column)" :current-path="currentPath" /></span>
 							<span v-else>{{ cellText(row, column) || "—" }}</span>
 						</td>
 					</tr>
@@ -51,6 +52,7 @@
 <script setup>
 import Button from "primevue/button"
 import { computed, onMounted, reactive, ref, watch } from "vue"
+import { useRoute } from "vue-router"
 
 import { cellTypeClass } from "../../composables/reportColumns.js"
 import { useIncrementalRows } from "../../composables/useIncrementalRows.js"
@@ -59,7 +61,9 @@ import { useOrderedColumns } from "../../composables/useReportColumnLayout.js"
 import { useReportColumns } from "../../composables/useReportColumns.js"
 import { useWebReport } from "../../composables/useWebReport.js"
 import LinkField from "../../components/common/LinkField.vue"
+import { normalizeWebPath, reportColumnLinkTarget } from "../../components/reports/reportCellLink.js"
 import ReportColumnPicker from "../../components/reports/ReportColumnPicker.vue"
+import ReportDocumentLink from "../../components/reports/ReportDocumentLink.vue"
 import ReportFilterRow from "../../components/reports/ReportFilterRow.vue"
 import { cutBundleFormFilters } from "../../components/reports/reportFilterState.js"
 import ReportRunStatus from "../../components/reports/ReportRunStatus.vue"
@@ -80,9 +84,12 @@ const {
 	saveLayout, resetLayout, cellAlign, cellValue,
 } = useReportColumns({ reportKey: "cut-bundle-balance", sourceColumns, sourceRows })
 
+const route = useRoute()
+const currentPath = computed(() => normalizeWebPath(route?.path))
 const columns = useOrderedColumns("results", () => reportColumns.value.filter(column => column.fieldname !== "name"), { report: "Cut Bundle Balance" })
 const inlineFilter = useInlineFilters(rows, columns, { cellValue, cellText: (row, column) => column.kind === "base" && column.fieldname === "qty" ? number(cellValue(row, column)) : cellText(row, column) })
 function cellText(row, column) { return formatDisplayByFieldtype(cellValue(row, column), column.fieldtype, { fallback: "" }) }
+function cellLink(row, column) { return reportColumnLinkTarget(column, row, cellValue(row, column), currentPath.value) }
 const dataRows = computed(() => inlineFilter.filteredRows.value.filter((row) => !row.is_total_row))
 // The rendered export reads the table DOM, so ReportShell calls renderAllRows before it.
 const { renderedRows, unrenderedCount, sentinel: moreRowsSentinel, renderMoreRows, renderAllRows } = useIncrementalRows(inlineFilter.filteredRows, { resetOn: [sourceRows, inlineFilter.keywords] })
@@ -115,6 +122,6 @@ onMounted(loadLayout)
 </script>
 
 <style scoped>
-.cut-bundle-balance__table-wrap{max-width:100%;overflow:auto}.cut-bundle-balance__table{min-width:1120px}.cut-bundle-balance__table td{max-width:220px}.cut-bundle-balance__table td span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cut-bundle-balance__table td strong{color:var(--erp-accent-hover);font-variant-numeric:tabular-nums}
+.cut-bundle-balance__table-wrap{max-width:100%;overflow:auto}.cut-bundle-balance__table{min-width:1120px}.cut-bundle-balance__table:not(.is-column-sized) td{max-width:220px}.cut-bundle-balance__table td span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cut-bundle-balance__table td strong{color:var(--erp-accent-hover);font-variant-numeric:tabular-nums}
 .cut-bundle-balance__table .cut-bundle-balance__more td{max-width:none}.cut-bundle-balance__table .cut-bundle-balance__more span{display:inline;overflow:visible}.cut-bundle-balance__more-inner{position:sticky;left:0;display:inline-flex;align-items:center;gap:var(--erp-space-3);color:var(--erp-text-muted);font-size:var(--erp-font-size-caption)}
 </style>

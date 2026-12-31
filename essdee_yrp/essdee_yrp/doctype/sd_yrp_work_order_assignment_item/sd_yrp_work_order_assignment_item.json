@@ -1,0 +1,132 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "lot_row",
+  "lot",
+  "item",
+  "production_detail",
+  "colour",
+  "dia",
+  "size",
+  "column_break_variant",
+  "reference_item_variant",
+  "item_variant",
+  "knit_colour",
+  "knit_dia",
+  "quantity"
+ ],
+ "fields": [
+  {
+   "fieldname": "lot_row",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Lot Row",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "lot",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Lot",
+   "options": "SD YRP Lot",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Item",
+   "options": "Item",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "production_detail",
+   "fieldtype": "Link",
+   "label": "Item Production Detail",
+   "options": "YRP Item Production Detail",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "colour",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Colour",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "dia",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Dia",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "size",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Size",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_variant",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference_item_variant",
+   "fieldtype": "Link",
+   "label": "Reference Item Variant",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_variant",
+   "fieldtype": "Link",
+   "label": "Item Variant",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knit_colour",
+   "fieldtype": "Data",
+   "label": "Knit Colour",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knit_dia",
+   "fieldtype": "Data",
+   "label": "Knit Dia",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "quantity",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Quantity",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-03 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Essdee YRP",
+ "name": "SD YRP Work Order Assignment Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

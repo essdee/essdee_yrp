@@ -65,11 +65,11 @@ def get_candidate_work_orders():
 		  AND IFNULL(grn.is_return, 0) = 0
 		  AND IFNULL(grn.packing_calculation_version, 0) < 2
 		  AND EXISTS (
-			SELECT 1 FROM `tabSD YRP GRN Deliverable` row
+			SELECT 1 FROM `tabYRP GRN Deliverable` row
 			WHERE row.parent = grn.name AND row.parenttype = 'YRP Goods Received Note'
 		  )
 		  AND NOT EXISTS (
-			SELECT 1 FROM `tabSD YRP GRN Deliverable` row
+			SELECT 1 FROM `tabYRP GRN Deliverable` row
 			WHERE row.parent = grn.name AND row.parenttype = 'YRP Goods Received Note'
 			  AND IFNULL(row.goods_received_note_item, '') != ''
 		  )

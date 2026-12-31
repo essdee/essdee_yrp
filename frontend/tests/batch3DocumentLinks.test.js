@@ -106,7 +106,7 @@ for (const path of ['fabric-store/DeliveryChallanWorkspace','fabric-store/GoodsR
 test('D10 ProductionOrderOverview links typed facts only and preserves substituted labels', () => readable(() => {
  const fields = [{fieldname:'production_detail',label:'IPD',fieldtype:'Link',options:'YRP Item Production Detail',value:'IPD/1'}, {fieldname:'submitted_by',fieldtype:'Link',options:'User',link_name:'USER/1',value:'User Display'}, {fieldname:'comments',fieldtype:'Data',value:'Plain'}, {fieldname:'empty',fieldtype:'Link',options:'Item',value:''}]
  const root = loadComponent(resolve('frontend/src/departments/sales/ProductionOrderOverview.vue'), { ...modules, './productionOrderDisplay.js': productionOrderDisplay })
- check(mountComponent(root,{fields}), [['IPD/1','/web/merch/item-production-details/IPD%2F1'],pair('User Display','user','USER/1')])
+ check(mountComponent(root,{fields}), [['IPD/1','/web/planning/item-production-details/IPD%2F1'],pair('User Display','user','USER/1')])
 }))
 
 const editors = ['fabric-store/PurchaseOrderEditor','fabric-store/WorkOrderEditor','cutting/plan/CuttingPlanEditor','cutting/order/CuttingOrderEditor','sales/ProductionOrderEditor','accounts/components/PurchaseInvoiceEditorBody','hr/BillTrackingEditorPage','pd/components/ProductFieldsPanel','cutting/bulk/BulkSetupEditor']
@@ -142,7 +142,7 @@ test('D13 Debits resolves only Link metadata and leaves Data and Check values pl
   ...debitDuplicateModules,
   '../../router/departmentLock.js':{isOutsideLayout:()=>false,getHomePath:()=>'/'},
   '../../api/frappe.js':{getDoc:async()=>({work_order:'WO/1',approved_by:'USER/1',amended_from:'DEBIT/0',debit_no:'Plain',inspection:1}),getMeta:async()=>[{name:'YRP Debit',fields}]},
-  ...Object.fromEntries(['../../components/DepartmentPage.vue','../../components/common/ListView.vue','../../components/documents/DocumentStatusBadge.vue','../../components/documents/DocumentErrorDialog.vue','primevue/button','primevue/dialog'].map(path=>[path,control])),
+  ...Object.fromEntries(['../../components/DepartmentPage.vue','../../components/common/ListView.vue','../../components/documents/DocumentStatusBadge.vue','../../components/documents/DocumentErrorDialog.vue','../../components/documents/DocumentActionStrip.vue','primevue/button','primevue/dialog'].map(path=>[path,control])),
  })
  const root = mountComponent(component,{})
  await new Promise(resolve=>setImmediate(resolve)); await Vue.nextTick()
@@ -165,7 +165,7 @@ test('D13b Debits outside the layout loads only the linked debit and closes to t
   '../../api/frappe.js':{getDoc:async()=>({debit_no:'Plain'}),getMeta:async()=>[{name:'YRP Debit',fields}]},
   '../../components/common/ListView.vue':named('listview'),
   'primevue/dialog':(props,{slots})=>{Object.assign(dialog,props);return Vue.h('dialog',props,slots.default?.())},
-  ...Object.fromEntries(['../../components/DepartmentPage.vue','../../components/documents/DocumentStatusBadge.vue','../../components/documents/DocumentErrorDialog.vue','primevue/button'].map(path=>[path,named('control')])),
+  ...Object.fromEntries(['../../components/DepartmentPage.vue','../../components/documents/DocumentStatusBadge.vue','../../components/documents/DocumentErrorDialog.vue','../../components/documents/DocumentActionStrip.vue','primevue/button'].map(path=>[path,named('control')])),
  })
  const root = mountComponent(component,{})
  await new Promise(resolve=>setImmediate(resolve)); await Vue.nextTick()

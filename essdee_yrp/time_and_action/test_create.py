@@ -1,15 +1,19 @@
 import frappe
 from frappe.utils import getdate
 
+from essdee_yrp.api.duplicate import get_duplicate_values
+from essdee_yrp.leave_allocation.holidays import set_holidays
 from essdee_yrp.time_and_action.create import create_time_and_action, get_schedule_preview
 from essdee_yrp.time_and_action.holidays import get_company_holidays
 from essdee_yrp.time_and_action.schedule import ScheduleRow, build_schedule
 from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
+	make_action,
 	make_lot,
 	make_master,
 	use_company_holidays,
 )
+from essdee_yrp.time_and_action.update import update_start_date
 
 STEPS = [("TA-TEST-YARN", 2), ("TA-TEST-KNIT", 3), ("TA-TEST-TRIMS", 1), ("TA-TEST-CUT", 1)]
 DEPENDENCIES = {"TA-TEST-KNIT": ["TA-TEST-YARN"], "TA-TEST-CUT": ["TA-TEST-KNIT", "TA-TEST-TRIMS"]}
@@ -17,10 +21,15 @@ START = "2026-11-02"
 
 
 def submitted_production_order():
-	name = frappe.db.get_value("YRP Production Order", {"docstatus": 1}, "name")
-	if not name:
-		raise AssertionError("erp-migration-test needs a submitted YRP Production Order")
-	return name
+	"""A submitted Production Order with no linked Lot and no T&A, so a PO T&A can be created on it."""
+	linked = set(frappe.get_all("SD YRP Lot", filters={"production_order": ["is", "set"]}, pluck="production_order"))
+	planned = set(
+		frappe.get_all("SD YRP Time and Action", filters={"against": "YRP Production Order"}, pluck="against_id")
+	)
+	for name in frappe.get_all("YRP Production Order", filters={"docstatus": 1}, pluck="name", order_by="creation desc"):
+		if name not in linked | planned:
+			return name
+	raise AssertionError("erp-migration-test needs a submitted YRP Production Order without Lots or T&A")
 
 
 def make_work_stations(action):
@@ -39,6 +48,13 @@ def make_work_stations(action):
 		).insert()
 		names.append(doc.name)
 	return names
+
+
+def step_rows(master):
+	return (
+		[(row.action, row.lead_time, row.department) for row in master.details],
+		[(row.action, row.dependent_action) for row in master.action_master_dependent_details],
+	)
 
 
 class TestCreateTimeAndAction(TimeAndActionTestCase):
@@ -101,6 +117,36 @@ class TestCreateTimeAndAction(TimeAndActionTestCase):
 		)
 		self.assertEqual(frappe.get_doc("SD YRP Time and Action", name).details[3].work_station, other)
 
+	def use_work_station_leave(self, *days):
+		default, _other = make_work_stations("TA-TEST-CUT")
+		set_holidays(
+			frappe.get_doc("YRP Work Station", default),
+			[{"holiday_date": day, "description": "Leave"} for day in days],
+		)
+		return default
+
+	def cut_dates(self, name):
+		row = frappe.get_doc("SD YRP Time and Action", name).details[3]
+		return str(row.date), str(row.rescheduled_date)
+
+	def test_action_dates_skip_the_work_station_leave_days(self):
+		self.use_work_station_leave("2026-11-10")
+		preview = {row["action"]: str(row["date"]) for row in get_schedule_preview(self.master.name, START)}
+		self.assertEqual((preview["TA-TEST-KNIT"], preview["TA-TEST-CUT"]), ("2026-11-07", "2026-11-11"))
+		name = create_time_and_action("SD YRP Lot", make_lot(), self.master.name, START)
+		self.assertEqual(self.cut_dates(name), ("2026-11-11", "2026-11-11"))
+
+	def test_saving_reschedules_with_the_work_station_leave_days(self):
+		name = create_time_and_action("SD YRP Lot", make_lot(), self.master.name, START)
+		self.assertEqual(self.cut_dates(name), ("2026-11-10", "2026-11-10"))
+		work_station = self.use_work_station_leave("2026-11-10", "2026-11-11")
+		doc = frappe.get_doc("SD YRP Time and Action", name)
+		doc.details[3].work_station = work_station
+		doc.save()
+		self.assertEqual(self.cut_dates(name), ("2026-11-10", "2026-11-12"))
+		update_start_date(name, START)
+		self.assertEqual(self.cut_dates(name), ("2026-11-12", "2026-11-12"))
+
 	def test_second_ta_for_same_lot_is_refused(self):
 		lot = make_lot()
 		create_time_and_action("SD YRP Lot", lot, self.master.name, START)
@@ -121,6 +167,17 @@ class TestCreateTimeAndAction(TimeAndActionTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, lot):
 			create_time_and_action("YRP Production Order", order, self.master.name, START)
 
+	def test_po_with_linked_lot_cannot_create(self):
+		order = submitted_production_order()
+		lot = make_lot(production_order=order)
+		with self.assertRaisesRegex(frappe.ValidationError, f"{lot}.*Create the T&A from the Lot"):
+			create_time_and_action("YRP Production Order", order, self.master.name, START)
+
+	def test_po_without_linked_lot_can_create(self):
+		order = submitted_production_order()
+		name = create_time_and_action("YRP Production Order", order, self.master.name, START)
+		self.assertEqual(frappe.db.get_value("SD YRP Time and Action", name, "against_id"), order)
+
 	def test_against_must_be_lot_or_production_order(self):
 		with self.assertRaises(frappe.ValidationError):
 			create_time_and_action("Item", frappe.db.get_value("Item", {}), self.master.name, START)
@@ -128,8 +185,11 @@ class TestCreateTimeAndAction(TimeAndActionTestCase):
 	def test_editing_master_does_not_change_existing_ta(self):
 		lot = make_lot()
 		name = create_time_and_action("SD YRP Lot", lot, self.master.name, START)
-		self.master.details[0].lead_time = 9
-		self.master.save()
+		self.master.cancel()
+		amended = frappe.copy_doc(self.master)
+		amended.amended_from = self.master.name
+		amended.details[0].lead_time = 9
+		amended.submit()
 		doc = frappe.get_doc("SD YRP Time and Action", name)
 		doc.save()
 		self.assertEqual(doc.details[0].lead_time, 2)
@@ -146,3 +206,56 @@ class TestCreateTimeAndAction(TimeAndActionTestCase):
 	def test_master_duplicate_action_is_refused(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "more than once"):
 			make_master([("TA-TEST-A", 1), ("TA-TEST-A", 2)], {})
+
+	def test_draft_master_is_refused_for_preview(self):
+		draft = make_master(STEPS, DEPENDENCIES, submit=False)
+		with self.assertRaisesRegex(frappe.ValidationError, "not submitted"):
+			get_schedule_preview(draft.name, START)
+
+	def test_draft_master_is_refused_for_create(self):
+		draft = make_master(STEPS, DEPENDENCIES, submit=False)
+		with self.assertRaisesRegex(frappe.ValidationError, "not submitted"):
+			create_time_and_action("SD YRP Lot", make_lot(), draft.name, START)
+
+	def test_submitted_master_is_accepted(self):
+		self.assertEqual(self.master.docstatus, 1)
+		name = create_time_and_action("SD YRP Lot", make_lot(), self.master.name, START)
+		self.assertEqual(frappe.db.get_value("SD YRP Time and Action", name, "master"), self.master.name)
+
+	def test_disabled_master_is_refused(self):
+		frappe.db.set_value("SD YRP Action Master", self.master.name, "disable", 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "disabled"):
+			get_schedule_preview(self.master.name, START)
+		with self.assertRaisesRegex(frappe.ValidationError, "disabled"):
+			create_time_and_action("SD YRP Lot", make_lot(), self.master.name, START)
+
+	def test_master_lead_time_zero_is_refused(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Lead Time"):
+			make_master([("TA-TEST-A", 1), ("TA-TEST-B", 0)], {})
+
+	def test_master_without_actions_is_refused(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "at least one"):
+			make_master([], {})
+
+	def test_master_dependency_without_action_is_refused(self):
+		master = make_master([("TA-TEST-A", 1), ("TA-TEST-B", 1)], {}, submit=False)
+		master.append("action_master_dependent_details", {"action": "TA-TEST-B"})
+		with self.assertRaisesRegex(frappe.ValidationError, "Dependent Action"):
+			master.save()
+
+	def test_action_lead_time_zero_is_refused(self):
+		action = frappe.get_doc("SD YRP Action", make_action("TA-TEST-A"))
+		action.lead_time = 0
+		with self.assertRaisesRegex(frappe.ValidationError, "Lead Time"):
+			action.save()
+
+	def test_master_duplicate_copies_steps_into_new_master(self):
+		values = get_duplicate_values("SD YRP Action Master", self.master.name)
+		self.assertEqual(values["docstatus"], 0)
+		self.assertNotIn("amended_from", values)
+		copy = frappe.get_doc(values).insert()
+		self.assertNotEqual(copy.name, self.master.name)
+		self.master.reload()
+		self.assertEqual(step_rows(copy), step_rows(self.master))
+		self.assertEqual(self.master.docstatus, 1)
+		self.assertEqual(copy.lead_time, self.master.lead_time)

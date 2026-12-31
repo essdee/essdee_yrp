@@ -10,13 +10,15 @@
 				</template>
 				<template #header-actions>
 					<CustomPrintButtons v-if="workspace.record?.name" doctype="YRP Production Order" :record="workspace.record" :permissions="workspace.permissions" :disabled="Boolean(acting)" />
-					<DocumentActionStrip :actions="actions" />
+					<DocumentActionStrip :actions="actions" doctype="YRP Production Order" :docname="workspace.record?.name || ''" />
 				</template>
 				<template #fields>
 					<Tabs v-model:value="activeTab" class="ppo-tabs erp-tabs">
 						<TabList>
 							<Tab value="details">Details</Tab>
 							<Tab value="transfers">Quantity Transferred <span>{{ workspace.histories?.transfers?.length || 0 }}</span></Tab>
+							<Tab v-if="showTimeAndAction && workspace.record?.name && timeAndAction.context.value?.can_read" value="time_and_action">Time and Action</Tab>
+							<Tab v-for="lot in linkedLots" :key="lot" :value="lotTabKey(lot)">{{ lot }}</Tab>
 						</TabList>
 						<TabPanels>
 							<TabPanel value="details">
@@ -29,6 +31,8 @@
 								</div>
 							</TabPanel>
 							<TabPanel value="transfers"><ProductionOrderTransferHistory :rows="workspace.histories?.transfers || []" :view-route-name="transferViewRouteName" /></TabPanel>
+							<TabPanel v-if="showTimeAndAction && workspace.record?.name && timeAndAction.context.value?.can_read" value="time_and_action"><ProductionOrderTimeAndActionTab :update-route-name="timeAndActionUpdateRouteName" :context="timeAndAction.context.value" :loading="timeAndAction.loading.value" :error="timeAndAction.error.value" @create="createTimeAndActionVisible = true" @changed="timeAndAction.load" /></TabPanel>
+							<TabPanel v-for="lot in linkedLots" :key="lot" :value="lotTabKey(lot)"><ProductionOrderLotTab v-if="openedLotTabs.has(lot)" :lot="lot" /></TabPanel>
 						</TabPanels>
 					</Tabs>
 				</template>
@@ -42,9 +46,10 @@
 			</FabricDocumentWorkspace>
 		</section>
 
-		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :item="workspace.record?.item || ''" :busy="Boolean(acting)" @submit="submitAction" />
+		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :current-location="workspace.record?.location || ''" :busy="Boolean(acting)" @submit="submitAction" />
 		<ProductionOrderUpdatePriceDialog v-model:visible="priceVisible" :production-order="workspace.record?.name || ''" :busy="Boolean(acting)" :error="error" @submit="submitPrice" />
 		<ProductionOrderPurchaseOrderDialog v-model:visible="purchaseOrderVisible" :production-order="workspace.record?.name || ''" :purchase-order="selectedPurchaseOrder" @changed="purchaseOrderChanged" />
+		<CreateTimeAndActionDialog v-if="showTimeAndAction && workspace.record?.name" v-model:visible="createTimeAndActionVisible" against="YRP Production Order" :against-id="workspace.record.name" :item="timeAndAction.context.value?.item || ''" :qty="timeAndAction.context.value?.qty || 0" @created="timeAndActionCreated" />
 		<ProductionOrderLotOcrDialog v-model:visible="lotOcrVisible" :production-order="workspace.record?.name || ''" :lot="selectedLot" :item="workspace.record?.item || ''" />
 		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmTitle" :message="confirmMessage" :confirm-label="confirmLabel" :busy="Boolean(acting)" @confirm="confirmAction">
 			<ProductionOrderPendingRequest v-if="approvalRequest" :request="approvalRequest" />
@@ -76,6 +81,8 @@ import { useDuplicateAction } from "../../composables/useDuplicateAction.js"
 import FabricDocumentWorkspace from "../fabric-store/FabricDocumentWorkspace.vue"
 import ProductionOrderActionDialog from "./ProductionOrderActionDialog.vue"
 import ProductionOrderLotOcrDialog from "./ProductionOrderLotOcrDialog.vue"
+import ProductionOrderLotTab from "./ProductionOrderLotTab.vue"
+import { lotFromTabKey, lotTabKey } from "./productionOrderLotTabs.js"
 import ProductionOrderMatrix from "./ProductionOrderMatrix.vue"
 import ProductionOrderOverview from "./ProductionOrderOverview.vue"
 import ProductionOrderPendingRequest from "./ProductionOrderPendingRequest.vue"
@@ -84,6 +91,11 @@ import { productionOrderApprovalRequest } from "./productionOrderPendingRequest.
 import { productionOrderConfirmation, productionOrderSuccess } from "./productionOrderMessages.js"
 import ProductionOrderTransferHistory from "./ProductionOrderTransferHistory.vue"
 import ProductionOrderUpdatePriceDialog from "./ProductionOrderUpdatePriceDialog.vue"
+import CreateTimeAndActionDialog from "../planning/time-and-action/CreateTimeAndActionDialog.vue"
+import ProductionOrderTimeAndActionTab from "../planning/time-and-action/ProductionOrderTimeAndActionTab.vue"
+import { createTimeAndActionActions } from "../planning/time-and-action/productionOrderTimeAndAction.js"
+import { useProductionOrderTimeAndAction } from "../planning/time-and-action/useProductionOrderTimeAndAction.js"
+import { planningDashboardStore } from "../planning/dashboard/dashboardStore.js"
 
 const props = defineProps({
 	backTo: { type: String, default: "/sales/production-orders" },
@@ -93,6 +105,8 @@ const props = defineProps({
 	editRouteName: { type: String, default: "sales-production-order-edit" },
 	listRouteName: { type: String, default: "sales-production-orders" },
 	newRouteName: { type: String, default: "" },
+	showTimeAndAction: { type: Boolean, default: false },
+	timeAndActionUpdateRouteName: { type: String, default: undefined },
 })
 
 const route = useRoute()
@@ -112,11 +126,15 @@ const selectedPurchaseOrder = ref("")
 const selectedLot = ref("")
 const confirmVisible = ref(false)
 const pendingConfirm = ref("")
+const createTimeAndActionVisible = ref(false)
+const openedLotTabs = ref(new Set())
+const linkedLots = computed(() => workspace.value.linked_lots || [])
+const timeAndAction = useProductionOrderTimeAndAction(() => workspace.value.record?.name, () => props.showTimeAndAction)
 let loadSequence = 0
 
-const dialogModes = new Set(["request_changes", "change_dates", "change_status", "update_quantity_ratio", "transfer_quantity", "create_lot", "link_lot"])
-const iconMap = { save: "pi pi-pencil", request_ppo_approval: "pi pi-send", approve_ppo: "pi pi-check-circle", request_changes: "pi pi-undo", update_price: "pi pi-indian-rupee", change_dates: "pi pi-calendar", change_status: "pi pi-sync", update_quantity_ratio: "pi pi-sliders-h", approve_quantity_ratio: "pi pi-check", approve_status: "pi pi-check", transfer_quantity: "pi pi-arrow-right-arrow-left", approve_transfer: "pi pi-check", create_lot: "pi pi-plus", link_lot: "pi pi-link", create_purchase_order: "pi pi-shopping-cart", reopen: "pi pi-lock-open", cancel: "pi pi-ban", delete: "pi pi-trash", amend: "pi pi-copy" }
-const priority = ["approve_ppo", "request_ppo_approval", "approve_quantity_ratio", "approve_status", "approve_transfer", "save", "update_quantity_ratio", "update_price", "change_dates", "change_status", "transfer_quantity", "create_lot", "link_lot", "create_purchase_order", "reopen", "request_changes", "cancel", "amend", "delete"]
+const dialogModes = new Set(["request_changes", "change_dates", "change_location", "change_status", "update_quantity_ratio", "transfer_quantity", "create_lot", "link_lot"])
+const iconMap = { save: "pi pi-pencil", request_ppo_approval: "pi pi-send", submit_ppo: "pi pi-check", approve_ppo: "pi pi-check-circle", request_changes: "pi pi-undo", update_price: "pi pi-indian-rupee", change_dates: "pi pi-calendar", change_location: "pi pi-map-marker", change_status: "pi pi-sync", update_quantity_ratio: "pi pi-sliders-h", approve_quantity_ratio: "pi pi-check", approve_status: "pi pi-check", transfer_quantity: "pi pi-arrow-right-arrow-left", approve_transfer: "pi pi-check", create_lot: "pi pi-plus", link_lot: "pi pi-link", create_purchase_order: "pi pi-shopping-cart", reopen: "pi pi-lock-open", cancel: "pi pi-ban", delete: "pi pi-trash", amend: "pi pi-copy" }
+const priority = ["approve_ppo", "submit_ppo", "request_ppo_approval", "approve_quantity_ratio", "approve_status", "approve_transfer", "save", "update_quantity_ratio", "update_price", "change_dates", "change_status", "transfer_quantity", "create_lot", "link_lot", "create_purchase_order", "reopen", "change_location", "request_changes", "cancel", "amend", "delete"]
 const duplicateAction = useDuplicateAction({
 	canCreate: () => workspace.value.permissions?.can_create,
 	newRouteName: () => props.newRouteName || props.editRouteName.replace(/-edit$/, "-new"),
@@ -124,7 +142,7 @@ const duplicateAction = useDuplicateAction({
 	busy: () => Boolean(acting.value),
 	router,
 })
-const actions = computed(() => [...priority.flatMap((key) => {
+const actions = computed(() => [...createTimeAndActionActions(timeAndAction.context.value, { busy: acting.value, onCreate: () => { createTimeAndActionVisible.value = true } }), ...priority.flatMap((key) => {
 	const capability = workspace.value.capabilities?.[key]
 	if (!capability?.allowed) return []
 	return [{ key, label: capability.label, icon: iconMap[key], primary: key === priority.find((candidate) => workspace.value.capabilities?.[candidate]?.allowed), menuOnly: ["cancel", "delete", "amend", "reopen", "create_lot", "link_lot"].includes(key), shortcut: key === "cancel" ? "cancel" : undefined, command: () => beginAction(key) }]
@@ -134,7 +152,7 @@ const dateActivity = computed(() => (workspace.value.histories?.dates || []).map
 	label: row.date_field || "Date changed",
 	value: `${formatDate(row.previous_date || row.old_date)} → ${formatDate(row.new_date)}${row.reason ? ` · ${row.reason}` : ""}`,
 })))
-const confirmTitle = computed(() => ({ cancel: "Cancel Production Order?", delete: "Delete Production Order?", amend: "Create an amendment?", approve_ppo: "Approve this PPO?", approve_quantity_ratio: "Approve quantity & ratio?", approve_status: "Approve status change?", approve_transfer: "Approve quantity transfer?", reopen: "Reopen Production Order?", request_ppo_approval: "Send for PPO approval?" }[pendingConfirm.value] || "Confirm action"))
+const confirmTitle = computed(() => ({ cancel: "Cancel Production Order?", delete: "Delete Production Order?", amend: "Create an amendment?", approve_ppo: "Approve this PPO?", approve_quantity_ratio: "Approve quantity & ratio?", approve_status: "Approve status change?", approve_transfer: "Approve quantity transfer?", reopen: "Reopen Production Order?", request_ppo_approval: "Send for PPO approval?", submit_ppo: "Submit this Production Order?" }[pendingConfirm.value] || "Confirm action"))
 const confirmLabel = computed(() => workspace.value.capabilities?.[pendingConfirm.value]?.label || "Continue")
 const confirmMessage = computed(() => productionOrderConfirmation(pendingConfirm.value, workspace.value.record?.name))
 const approvalRequest = computed(() => productionOrderApprovalRequest(pendingConfirm.value, workspace.value.pending_request))
@@ -152,7 +170,8 @@ async function load(refresh = false) {
 	finally { if (sequence === loadSequence) { loading.value = false; acting.value = "" } }
 }
 function openPurchaseOrder(name = "") { selectedPurchaseOrder.value = name; purchaseOrderVisible.value = true }
-function purchaseOrderChanged() { load(true) }
+function purchaseOrderChanged() { planningDashboardStore.invalidate(); load(true) }
+function timeAndActionCreated() { planningDashboardStore.invalidate(); timeAndAction.load(); activeTab.value = "time_and_action" }
 function openLotOcr(lot) { selectedLot.value = lot; lotOcrVisible.value = true }
 function beginAction(command) {
 	if (command === "save") return router.push({ name: props.editRouteName, params: { productionOrderId: workspace.value.record.name }, state: preserveListNavigationState(workspace.value.record.name, workspace.value.record.modified) })
@@ -170,9 +189,11 @@ async function runCommand(command, payload = {}) {
 	acting.value = command; error.value = ""
 	try {
 		const result = await executeProductionOrderCommand(source.name, command, payload, source.modified) || {}
+		planningDashboardStore.invalidate()
 		toast.add({ severity: "success", summary: productionOrderSuccess(command, label, result), life: 3500 })
 		if (result.deleted) { await router.replace({ name: props.listRouteName }); return true }
 		workspace.value = result
+		timeAndAction.load()
 		const name = result.record?.name || source.name
 		if (name !== route.params.productionOrderId) await router.replace({ name: props.viewRouteName, params: { productionOrderId: name }, state: preserveListNavigationState(name) })
 		return true
@@ -180,7 +201,12 @@ async function runCommand(command, payload = {}) {
 	finally { acting.value = "" }
 }
 function formatNumber(value) { return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 }) }
-watch(() => route.params.productionOrderId, () => { priceVisible.value = false; lotOcrVisible.value = false; purchaseOrderVisible.value = false; selectedLot.value = ""; load(false) }, { immediate: true })
+watch(activeTab, (tab) => {
+	const lot = lotFromTabKey(tab)
+	if (lot && !openedLotTabs.value.has(lot)) openedLotTabs.value = new Set([...openedLotTabs.value, lot])
+})
+watch(linkedLots, (lots) => { if (lotFromTabKey(activeTab.value) && !lots.includes(lotFromTabKey(activeTab.value))) activeTab.value = "details" })
+watch(() => route.params.productionOrderId, () => { priceVisible.value = false; lotOcrVisible.value = false; purchaseOrderVisible.value = false; selectedLot.value = ""; openedLotTabs.value = new Set(); load(false) }, { immediate: true })
 </script>
 
 <style scoped>
@@ -292,5 +318,8 @@ watch(() => route.params.productionOrderId, () => { priceVisible.value = false; 
 	.ppo-page__lots > span {
 		flex-basis: 100%;
 	}
+}
+@media (max-width: 640px) {
+	.ppo-activity > div { grid-template-columns: 1fr; gap: 2px; }
 }
 </style>

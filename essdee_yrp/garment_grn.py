@@ -88,11 +88,12 @@ def calculate_grn_receivables(
 			)
 
 	from yrp.stock.dimensions import apply_dimension_defaults
-	from yrp.stock.save_stock_items import group_items_for_ui
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 		_apply_dimension_values_to_rows,
 		_get_production_group_dimensions,
 	)
+
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	canonical_rows = get_calculation_base_rows(grn, work_order, desired_by_receivable, received_type)
 	canonical_rows = _apply_calculated_receivable_quantities(
@@ -240,13 +241,6 @@ def _validated_grn_demands(work_order, ipd, rows):
 		quantity = flt(incoming.get("qty"))
 		if quantity <= 0:
 			continue
-		available = flt(source.get("quantity"))
-		if quantity > available + QTY_TOLERANCE:
-			frappe.throw(
-				_("Quantity {0} exceeds calculated quantity {1} for {2}.").format(
-					quantity, available, source.item_variant
-				)
-			)
 		if get_parent_item(source.item_variant) != ipd.item:
 			frappe.throw(
 				_("Item Variant {0} does not belong to IPD {1}.").format(source.item_variant, ipd.name)
@@ -312,9 +306,9 @@ def _allocate_calculated_receivables(work_order, output, *, capped=True):
 
 	A Work Order can legitimately contain multiple logical rows with the same
 	variant and dimensions (for example repeated panel requirements).  Desk
-	calculation consumes those rows in document order; treating that situation as
-	an ambiguity prevents partial receipts.  Allocate only up to each row's live
-	pending quantity and report a useful shortage when the output is too large.
+	calculation fills those rows in document order up to each row's live pending
+	quantity.  Calculate never refuses a quantity: any excess goes to the first
+	matching row and Submit applies the delivered-based receipt check.
 	"""
 	candidates = _matching_calculated_receivables(work_order, output)
 	if not candidates:
@@ -328,28 +322,20 @@ def _allocate_calculated_receivables(work_order, output, *, capped=True):
 	if not capped:
 		# Like production_api, an Additional GRN takes the whole output on the first match.
 		return [(candidates[0], requested)]
-	pending_total = sum(max(flt(row.get("pending_quantity")), 0) for row in candidates)
-	if requested > pending_total + QTY_TOLERANCE:
-		frappe.throw(
-			_("Only {0} is pending for {1} in Work Order {2}; the calculation requested {3}.").format(
-				round(pending_total, 6),
-				output.get("item_variant"),
-				work_order.get("name") or "",
-				round(requested, 6),
-			)
-		)
 
 	remaining = requested
-	allocations = []
+	allocated = {}
 	for target in candidates:
-		available = max(flt(target.get("pending_quantity")), 0)
-		quantity = round(min(remaining, available), 6)
+		quantity = round(min(remaining, max(flt(target.get("pending_quantity")), 0)), 6)
 		if quantity > QTY_TOLERANCE:
-			allocations.append((target, quantity))
+			allocated[target.name] = quantity
 			remaining = round(remaining - quantity, 6)
 		if remaining <= QTY_TOLERANCE:
 			break
-	return allocations
+	if remaining > QTY_TOLERANCE:
+		first = candidates[0].name
+		allocated[first] = round(flt(allocated.get(first)) + remaining, 6)
+	return [(target, allocated[target.name]) for target in candidates if target.name in allocated]
 
 
 def _apply_calculated_receivable_quantities(rows, desired_by_receivable, received_type):
@@ -414,8 +400,6 @@ def calculate_stitching_consumption_plan(doc):
 	if not _is_stitching_garment_grn(doc):
 		return []
 
-	from yrp.utils import get_variant_attr_details
-
 	from essdee_yrp.fabric_grn import _allocate_to_work_order_deliverables
 	from essdee_yrp.garment_work_order import calculate_garment_process_rows
 
@@ -429,27 +413,7 @@ def calculate_stitching_consumption_plan(doc):
 		if quantity <= 0:
 			continue
 		source = _find_receivable(receivables, received, work_order.name)
-		if quantity > flt(source.get("pending_quantity")) + QTY_TOLERANCE:
-			frappe.throw(
-				_(
-					"Work Order {0} has only {1} pending for received row {2}, but the GRN requires {3}."
-				).format(
-					work_order.name,
-					flt(source.get("pending_quantity"), 6),
-					received.item_variant,
-					flt(quantity, 6),
-				)
-			)
-		demands = [
-			{
-				"item_variant": source.item_variant,
-				"qty": quantity,
-				"attrs": get_variant_attr_details(source.item_variant),
-				"table_index": source.get("table_index"),
-				"row_index": source.get("row_index"),
-				"set_combination": source.get("set_combination") or "{}",
-			}
-		]
+		demands = [_garment_demand(source, quantity)]
 		inputs, _outputs = calculate_garment_process_rows(ipd, lot, work_order.process_name, demands)
 		for row in inputs:
 			required_rows.append(
@@ -461,6 +425,138 @@ def calculate_stitching_consumption_plan(doc):
 			)
 
 	return _allocate_to_work_order_deliverables(required_rows, work_order, doc, exact_business_key=True)
+
+
+def calculate_stitching_packing_consumption_plan(doc):
+	"""Calculate panel/accessory inputs for boxes received on a Stitching-to-Packing Work Order.
+
+	Packed pieces are split over the Work Order garment rows like a Packing
+	receipt, then each garment consumes the group's IPD inputs like Stitching.
+	"""
+	if not _is_stitching_packing_grn(doc):
+		return []
+
+	from essdee_yrp.fabric_grn import _allocate_to_work_order_deliverables
+	from essdee_yrp.finishing.packing_grn import get_packed_garment_allocations
+	from essdee_yrp.garment_work_order import calculate_garment_process_rows
+
+	work_order = frappe.get_doc("YRP Work Order", doc.against_id)
+	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
+	lot = frappe.get_cached_doc("SD YRP Lot", work_order.lot)
+	unconsumed = get_unconsumed_garments_by_row(work_order, ipd, lot)
+	required_rows = []
+	for output, garments in get_packed_garment_allocations(doc, work_order, ipd, unconsumed):
+		demands = [_garment_demand(garment, quantity) for garment, quantity in garments]
+		inputs, _outputs = calculate_garment_process_rows(ipd, lot, work_order.process_name, demands)
+		required_rows.extend(
+			{**row, "goods_received_note_item": output.name, "received_item_variant": output.item_variant}
+			for row in inputs
+		)
+	return _allocate_to_work_order_deliverables(required_rows, work_order, doc, exact_business_key=True)
+
+
+def get_unconsumed_garments_by_row(work_order, ipd, lot):
+	"""Garments each calculated row can still make from its delivered, not yet consumed panels."""
+	from essdee_yrp.fabric_grn import _matching_input_sources, _work_order_input_sources
+	from essdee_yrp.garment_work_order import calculate_garment_process_rows
+
+	sources = _work_order_input_sources(work_order)
+	unconsumed = {}
+	for row in work_order.get("work_order_calculated_items") or []:
+		planned = flt(row.quantity)
+		capacities = []
+		if planned > 0:
+			demand = _garment_demand(row, planned)
+			inputs, _outputs = calculate_garment_process_rows(ipd, lot, work_order.process_name, [demand])
+			for required in inputs:
+				if flt(required.get("qty")) <= 0 or get_parent_item(required["item_variant"]) != ipd.item:
+					continue
+				source = _matching_input_sources(sources, required, work_order, True)[0]
+				available = source["available_stock_qty"] / source["factor"]
+				capacities.append(available * planned / flt(required["qty"]))
+		unconsumed[row.name] = max(min(capacities), 0) if capacities else 0
+	return unconsumed
+
+
+def _garment_demand(garment, quantity):
+	from yrp.utils import get_variant_attr_details
+
+	return {
+		"item_variant": garment.item_variant,
+		"qty": quantity,
+		"attrs": get_variant_attr_details(garment.item_variant),
+		"table_index": garment.get("table_index"),
+		"row_index": garment.get("row_index"),
+		"set_combination": garment.get("set_combination") or "{}",
+	}
+
+
+def get_stitching_delivered_quantity(work_order, receivable):
+	"""Garments the delivered panels of one Stitching receivable can make; None when no panel matches.
+
+	Accessories are other items and do not cap the receipt; the supplier stock
+	check at Submit still gates their consumption.
+	"""
+	from essdee_yrp.fabric_grn import _matching_input_sources, _work_order_input_sources
+	from essdee_yrp.garment_work_order import calculate_garment_process_rows
+
+	ordered = flt(receivable.get("qty"))
+	if ordered <= 0:
+		return None
+	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
+	lot = frappe.get_cached_doc("SD YRP Lot", work_order.lot)
+	demand = _garment_demand(receivable, ordered)
+	inputs, _outputs = calculate_garment_process_rows(ipd, lot, work_order.process_name, [demand])
+	sources = _work_order_input_sources(work_order)
+	capacities = []
+	for required in inputs:
+		if flt(required.get("qty")) <= 0 or get_parent_item(required["item_variant"]) != ipd.item:
+			continue
+		source = _matching_input_sources(sources, required, work_order, True)[0]["row"]
+		delivered = flt(source.qty) - flt(source.pending_quantity)
+		capacities.append(delivered * ordered / flt(required["qty"]))
+	return flt(min(capacities), 6) if capacities else None
+
+
+def validate_stitching_receivable_allowance(doc, work_order):
+	"""Cap each received Stitching output by its delivered panels, not its ordered qty.
+
+	Returns the remaining allowance per Work Order Receivable name.
+	"""
+	from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
+		_remaining_receivable_allowance,
+		_wo_excess_percentage,
+	)
+
+	receivables = {row.name: row for row in work_order.get("receivables") or []}
+	totals = {}
+	for received in doc.get("items") or []:
+		quantity = flt(received.get("quantity"))
+		if quantity > 0:
+			source = _find_receivable(receivables, received, work_order.name)
+			totals[source.name] = flt(totals.get(source.name)) + quantity
+
+	excess_pct = _wo_excess_percentage(work_order.name)
+	allowances = {}
+	for name, total in totals.items():
+		target = receivables[name]
+		delivered = get_stitching_delivered_quantity(work_order, target)
+		allowance = flt(
+			_remaining_receivable_allowance(target.qty, target.pending_quantity, excess_pct, delivered), 6
+		)
+		if total > allowance + QTY_TOLERANCE:
+			base_label = (
+				_("delivered {0}").format(delivered)
+				if delivered is not None
+				else _("ordered {0}").format(flt(target.qty))
+			)
+			frappe.throw(
+				_("Work Order {0} can receive only {1} more of {2} ({3}), but the GRN requires {4}.").format(
+					work_order.name, allowance, target.item_variant, base_label, flt(total, 6)
+				)
+			)
+		allowances[name] = allowance
+	return allowances
 
 
 def calculate_identity_consumption_plan(doc):
@@ -711,10 +807,10 @@ def _is_identity_garment_grn(grn):
 	return bool(process_row)
 
 
-def _is_stitching_garment_grn(grn):
-	"""Return whether this is the regular configured Stitching receipt route."""
+def _get_regular_garment_receipt(grn):
+	"""Return ``(work_order, ipd)`` for a regular garment Work Order receipt, else None."""
 	if grn.get("against") != "YRP Work Order" or not grn.get("against_id"):
-		return False
+		return None
 	if (
 		grn.get("is_return")
 		or grn.get("is_rework")
@@ -723,16 +819,39 @@ def _is_stitching_garment_grn(grn):
 		or grn.get("cutting_laysheet")
 		or grn.get("from_closed_wo_sewing_details")
 	):
-		return False
+		return None
 
 	work_order = frappe.get_cached_doc("YRP Work Order", grn.against_id)
 	if not work_order.get("production_detail") or not work_order.get("process_name"):
-		return False
+		return None
 	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
-	return bool(
-		not ipd.get("is_cloth_item")
-		and ipd.get("stiching_process")
-		and work_order.process_name == ipd.stiching_process
+	if ipd.get("is_cloth_item"):
+		return None
+	return work_order, ipd
+
+
+def _is_stitching_garment_grn(grn):
+	"""Return whether this is the regular configured Stitching receipt route."""
+	receipt = _get_regular_garment_receipt(grn)
+	if not receipt:
+		return False
+	work_order, ipd = receipt
+	return bool(ipd.get("stiching_process") and work_order.process_name == ipd.stiching_process)
+
+
+def _is_stitching_packing_grn(grn):
+	"""Return whether this receipt packs boxes for a Stitching-to-Packing group Work Order."""
+	from essdee_yrp.garment_work_order import _processes
+
+	receipt = _get_regular_garment_receipt(grn)
+	if not receipt:
+		return False
+	work_order, ipd = receipt
+	if not ipd.get("stiching_process") or not ipd.get("packing_process"):
+		return False
+	processes = _processes(work_order.process_name)
+	return (
+		len(processes) > 1 and processes[0] == ipd.stiching_process and processes[-1] == ipd.packing_process
 	)
 
 

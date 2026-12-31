@@ -31,4 +31,11 @@ export const MERCH_ROUTES = {
 	cuttingPlans: "merch-cutting-plans",
 	cuttingPlanNew: "merch-cutting-plan-new",
 	cuttingPlan: "merch-cutting-plan",
+	suppliers: "merch-suppliers",
+	supplierNew: "merch-supplier-new",
+	supplier: "merch-supplier",
+	laysheetGrammageApprovals: "merch-laysheet-grammage-approvals",
+	poMaterialRequests: "merch-po-material-requests",
+	poMaterialRequestNew: "merch-po-material-request-new",
+	poMaterialRequest: "merch-po-material-request",
 }

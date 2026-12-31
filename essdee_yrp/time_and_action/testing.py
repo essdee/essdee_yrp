@@ -31,6 +31,11 @@ def use_company_holidays(holidays, from_date="2026-01-01", to_date="2027-12-31")
 	return name
 
 
+def use_allocation_edit_user(user="Administrator"):
+	"""Set the T and A Settings Allocation Edit User, who edits Serial Nos and Finishing Allocation Starts."""
+	frappe.db.set_single_value("SD YRP T and A Settings", "allocation_edit_user", user)
+
+
 def make_action(name, lead_time=1):
 	if not frappe.db.exists("SD YRP Action", name):
 		frappe.get_doc(
@@ -48,7 +53,7 @@ def department():
 	return frappe.db.get_value("Department", {"is_group": 0}, "name") or frappe.db.get_value("Department", {})
 
 
-def make_master(steps, dependencies):
+def make_master(steps, dependencies, submit=True):
 	"""`steps`: [(action, lead_time)], `dependencies`: {action: [depends_on]}."""
 	for action, lead_time in steps:
 		make_action(action, lead_time)
@@ -68,6 +73,8 @@ def make_master(steps, dependencies):
 		}
 	)
 	doc.insert()
+	if submit:
+		doc.submit()
 	return doc
 
 
@@ -82,6 +89,30 @@ def make_lot(production_order=None):
 	doc.insert()
 	if production_order:
 		frappe.db.set_value("SD YRP Lot", doc.name, "production_order", production_order)
+	return doc.name
+
+
+def add_cut_rows(lot, *quantities):
+	"""Lot Order Detail rows of `lot` with these cut quantities."""
+	for quantity in quantities:
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP Lot Order Detail",
+				"parent": lot,
+				"parenttype": "SD YRP Lot",
+				"parentfield": "lot_order_details",
+				"cut_qty": quantity,
+			}
+		).db_insert()
+
+
+def add_cutting_plan(lot, cp_status):
+	"""A submitted Cutting Plan of `lot` in `cp_status`, written without its controller."""
+	doc = frappe.get_doc(
+		{"doctype": "SD YRP Cutting Plan", "lot": lot, "cp_status": cp_status, "docstatus": 1}
+	)
+	doc.name = f"TA-TEST-CP-{frappe.generate_hash(length=8)}"
+	doc.db_insert()
 	return doc.name
 
 

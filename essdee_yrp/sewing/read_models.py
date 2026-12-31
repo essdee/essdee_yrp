@@ -146,6 +146,7 @@ def _metadata(plans):
 				"packing_attribute",
 				"primary_item_attribute",
 				"set_item_attribute",
+				"stiching_attribute",
 				"stiching_process",
 			],
 			limit_page_length=0,
@@ -197,10 +198,15 @@ def get_dashboard_data(supplier):
 
 
 @frappe.whitelist()
-def get_sp_status_summary(supplier):
+def get_sp_status_summary(supplier, closed=0, delivered_from=None, delivered_to=None):
 	from essdee_yrp.sewing.reporting import status_summary
 
-	return status_summary(supplier)
+	return status_summary(
+		supplier,
+		closed=closed,
+		delivered_from=delivered_from,
+		delivered_to=delivered_to,
+	)
 
 
 @frappe.whitelist()
@@ -809,6 +815,8 @@ def get_consumption_mapping_data(lot, supplier=None):
 @frappe.whitelist()
 def get_sewing_consumption_print_data(ipd, lot=None, supplier=None):
 	"""Print the selected Supplier's consumption; resolve legacy omissions only if unique."""
+	lot = lot or frappe.form_dict.get("lot")
+	supplier = supplier or frappe.form_dict.get("supplier")
 	if not lot:
 		frappe.has_permission("SD YRP Lot", "read", throw=True)
 		lots = frappe.get_list(

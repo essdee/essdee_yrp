@@ -101,7 +101,7 @@ const printFormats = computed(() => payload.value.print_formats || [])
 const canEdit = computed(() => record.value.docstatus === 0 && Boolean(record.value.name ? permissions.value.can_write : permissions.value.can_create))
 const readOnly = computed(() => !canEdit.value)
 const title = computed(() => record.value.name ? `Item Conversion · ${record.value.name}` : "New Item Conversion")
-const signature = computed(() => JSON.stringify({ form, from: sideSaveValues(fromSide.value), to: sideSaveValues(toSide.value) }))
+const signature = computed(() => JSON.stringify({ form, from: sideSaveValues(fromSide.value, schemas.from), to: sideSaveValues(toSide.value, schemas.to) }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
 const preview = computed(() => conversionPreview(fromSide.value, toSide.value))
 const totals = computed(() => readOnly.value
@@ -167,7 +167,7 @@ async function refreshFromRate(args) {
 
 function problems() {
 	const missing = headerFields.filter((field) => field.reqd && !form[field.fieldname]).map((field) => `Enter the ${field.label}.`)
-	return [...missing, ...sideProblems(fromSide.value, schemas.from, "from"), ...sideProblems(toSide.value, schemas.to, "to")]
+	return [...missing, ...sideProblems(fromSide.value, schemas.from, "from", form.warehouse), ...sideProblems(toSide.value, schemas.to, "to", form.warehouse)]
 }
 
 async function save(submit) {
@@ -177,7 +177,7 @@ async function save(submit) {
 	error.value = ""
 	try {
 		const saved = await saveItemConversion(
-			{ ...form, from: sideSaveValues(fromSide.value), to: sideSaveValues(toSide.value) },
+			{ ...form, from: sideSaveValues(fromSide.value, schemas.from), to: sideSaveValues(toSide.value, schemas.to) },
 			{ name: record.value.name, expectedModified: record.value.modified, submit },
 		)
 		cleanSignature.value = signature.value
@@ -279,7 +279,7 @@ function requestVisibility(value) {
 	.item-conversion-arrow i { transform: rotate(90deg); }
 	.item-conversion-arrow span { display: none; }
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
 	.item-conversion-header, .item-conversion-totals { grid-template-columns: 1fr; }
 	.item-conversion-footer { align-items: stretch; flex-direction: column; }
 }

@@ -1,0 +1,19 @@
+{
+	"description": "One stored result with subtotal and heading rows. The screen footer (frontend engine) and the export totals must both equal `totals`: like Frappe's report footer, only normal rows count (not a `detail` row, such as an item's Stock row); a `last` total is the value of the last normal row in result order, whatever the sort (a running balance).",
+	"columns": [
+		{ "fieldname": "customer", "label": "Customer", "type": "text" },
+		{ "fieldname": "qty", "label": "Qty", "type": "int", "total": "sum" },
+		{ "fieldname": "amount", "label": "Amount", "type": "currency", "total": "sum" },
+		{ "fieldname": "margin", "label": "Margin", "type": "percent", "total": "mean" },
+		{ "fieldname": "balance", "label": "Balance", "type": "currency", "total": "last" }
+	],
+	"rows": [
+		{ "customer": "Region South", "qty": 10, "amount": 175.5, "margin": 15, "balance": 900, "_g": 0, "_k": "heading" },
+		{ "customer": "Alpha", "qty": 2, "amount": 100, "margin": 10, "balance": 100, "_g": 1, "_k": "normal" },
+		{ "customer": "Alpha", "qty": 3, "amount": 50, "margin": 20, "balance": 150, "_g": 1, "_k": null },
+		{ "customer": "Alpha subtotal", "qty": 5, "amount": 150, "margin": 15, "balance": 999, "_g": 1, "_k": "subtotal" },
+		{ "customer": "Beta", "qty": 5, "amount": 25.5, "margin": null, "balance": 175.5, "_g": 2, "_k": "normal" },
+		{ "customer": "Beta stock", "qty": 40, "amount": 400, "margin": 90, "balance": 4000, "_g": 2, "_k": "detail" }
+	],
+	"totals": { "qty": 10, "amount": 175.5, "margin": 15, "balance": 175.5 }
+}

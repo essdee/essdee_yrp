@@ -15,6 +15,7 @@ from essdee_yrp.overrides.goods_received_note import (
 	_only_default_received_type,
 	_selected_draft_receivable_rows,
 	aggregate_packing_grn_rows_for_ui,
+	get_missing_draft_receivable_rows,
 	get_sewing_plan_remaining_quantities,
 	get_work_order_defaults,
 	normalize_cutting_grn_row_indexes,
@@ -340,6 +341,92 @@ class TestGoodsReceivedNoteCustomization(FrappeTestCase):
 			filtered = _selected_draft_receivable_rows(grn, existing)
 
 		self.assertEqual([row.received_type for row in filtered], ["Accepted"])
+
+	def test_saved_draft_keeps_every_receivable_without_a_saved_row(self):
+		existing = [
+			frappe._dict(ref_docname="RECEIVABLE-1", item_variant="ITEM-26", received_type="Accepted")
+		]
+		pending = [
+			frappe._dict(
+				ref_docname=reference,
+				item_variant=item_variant,
+				received_type=received_type,
+				quantity=0,
+			)
+			for reference, item_variant in (("RECEIVABLE-1", "ITEM-24"), ("RECEIVABLE-2", "ITEM-30"))
+			for received_type in ("Accepted", "Rejected")
+		]
+		grn = frappe._dict(against_id="WO-1", delivery_challan=None)
+		work_order = frappe._dict(
+			receivables=[
+				frappe._dict(name="RECEIVABLE-1", item_variant="ITEM-24"),
+				frappe._dict(name="RECEIVABLE-2", item_variant="ITEM-30"),
+			]
+		)
+		with (
+			patch.object(frappe, "get_doc", return_value=work_order),
+			patch(
+				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note._pending_receivable_rows",
+				return_value=pending,
+			),
+			patch(
+				"essdee_yrp.overrides.goods_received_note._default_received_type",
+				return_value="Accepted",
+			),
+			patch(
+				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._get_production_group_dimensions",
+				return_value={},
+			),
+			patch(
+				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan._apply_dimension_values_to_rows"
+			),
+			patch("yrp.stock.dimensions.apply_dimension_defaults"),
+		):
+			filtered = _selected_draft_receivable_rows(grn, existing, include_actual_dia=True)
+
+		self.assertEqual(
+			[(row.ref_docname, row.received_type) for row in filtered],
+			[("RECEIVABLE-1", "Accepted"), ("RECEIVABLE-2", "Accepted")],
+		)
+
+	def test_saved_draft_offers_receivables_it_no_longer_carries(self):
+		grn = frappe._dict(
+			docstatus=0,
+			against="YRP Work Order",
+			against_id="WO-1",
+			delivery_challan=None,
+			items=[frappe._dict(ref_docname="RECEIVABLE-1", item_variant="ITEM-26", quantity=74)],
+		)
+		pending = [
+			frappe._dict(ref_docname=reference, item_variant=item_variant, received_type="Accepted", quantity=0)
+			for reference, item_variant in (("RECEIVABLE-1", "ITEM-24"), ("RECEIVABLE-2", "ITEM-30"))
+		]
+		with (
+			patch.object(frappe, "get_doc", return_value=frappe._dict()),
+			patch(
+				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note._pending_receivable_rows",
+				return_value=pending,
+			),
+			patch(
+				"essdee_yrp.overrides.goods_received_note._default_received_type",
+				return_value="Accepted",
+			),
+			patch(
+				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note._get_production_group_dimensions",
+				return_value={},
+			),
+			patch(
+				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note._apply_dimension_values_to_rows"
+			),
+			patch("yrp.stock.dimensions.apply_dimension_defaults"),
+			patch(
+				"essdee_yrp.overrides.goods_received_note.normalize_cutting_grn_row_indexes",
+				side_effect=lambda rows: rows,
+			),
+		):
+			missing = get_missing_draft_receivable_rows(grn)
+
+		self.assertEqual([(row.ref_docname, row.quantity) for row in missing], [("RECEIVABLE-2", 0)])
 
 	def test_approved_production_api_fields_are_essdee_custom_fields(self):
 		meta = frappe.get_meta("YRP Goods Received Note", cached=False)
@@ -684,7 +771,7 @@ class TestGoodsReceivedNoteCustomization(FrappeTestCase):
 				return_value=["lot", "received_type"],
 			),
 			patch(
-				"yrp.stock.save_stock_items.group_items_for_ui",
+				"essdee_yrp.secondary_uom.editor.group_items_for_ui",
 				return_value=["grouped"],
 			) as group_items,
 		):
@@ -835,6 +922,32 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 			validate_actual_dia_rows(frappe._dict(against="YRP Work Order", against_id="WO-1", items=rows))
 		self.assertNotEqual(rows[0].row_index, rows[1].row_index)
 
+	def test_only_fabric_steps_after_knitting_lock_the_dia(self):
+		from essdee_yrp.fabric_grn import is_dia_locked_work_order
+
+		self.enterContext(patch.object(frappe, "get_cached_doc", return_value=frappe._dict()))
+		with patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "swap"}):
+			self.assertFalse(is_dia_locked_work_order(self.work_order))
+			self.work_order.process_name = "Dyeing"
+			self.assertTrue(is_dia_locked_work_order(self.work_order))
+		with patch("essdee_yrp.fabric_grn.get_fabric_step", return_value=None):
+			self.assertFalse(is_dia_locked_work_order(self.work_order))
+
+	def test_dia_locked_grn_rejects_split_and_new_dia_rows(self):
+		from essdee_yrp.fabric_grn import validate_dia_locked_receipt_rows
+
+		self.work_order.process_name = "Dyeing"
+		self.enterContext(patch.object(frappe, "get_cached_doc", return_value=self.work_order))
+		self.enterContext(patch("essdee_yrp.fabric_grn.get_fabric_step", return_value={"shape": "swap"}))
+		grn = frappe._dict(against="YRP Work Order", against_id="WO-1")
+		planned = frappe._dict(idx=1, ref_docname="REC-1", item_variant="Greige-14")
+		for extra in (frappe._dict(idx=2, ref_docname="REC-1", item_variant="Greige-14"), frappe._dict(idx=2, ref_docname="REC-1", item_variant="Greige-14.5")):
+			with self.subTest(extra=extra), self.assertRaisesRegex(frappe.ValidationError, "Row 2: Dia can be changed only in Knitting GRNs"):
+				validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned, extra]))
+		validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned]))
+		self.work_order.process_name = "Knitting"
+		validate_dia_locked_receipt_rows(frappe._dict(grn, items=[planned, frappe._dict(planned, idx=2)]))
+
 	def test_saved_actual_rows_have_pending_without_receipt_cap(self):
 		from essdee_yrp.fabric_grn import get_saved_actual_dia_rows
 
@@ -937,6 +1050,10 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 					"item_field": "item_variant", "qty_field": "quantity",
 					"value_fields": ["ref_docname", "received_type", "secondary_uom", "secondary_qty"],
 				}
+				attribute_details = {
+					"attributes": ["Colour"], "primary_attribute": "Dia",
+					"primary_attribute_values": ["14", "14.5", "19"],
+				}
 				with (
 					patch.object(frappe, "get_doc", side_effect=get_doc),
 					patch("essdee_yrp.overrides.goods_received_note._default_received_type", return_value="Accepted"),
@@ -951,10 +1068,8 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 					patch("essdee_yrp.fabric_store.documents.goods_received_note._dimension_fieldnames", return_value=()),
 					patch("essdee_yrp.fabric_store.documents.goods_received_note._", side_effect=lambda text: text),
 					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_parent_item", return_value="Greige"),
-					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value={
-						"attributes": ["Colour"], "primary_attribute": "Dia",
-						"primary_attribute_values": ["14", "14.5", "19"],
-					}),
+					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value=attribute_details),
+					patch("essdee_yrp.secondary_uom.editor.get_attribute_details", return_value=attribute_details),
 				):
 					matrix = document.get_item_details_for_ui()
 					browser_rows = ungroup_items_from_ui(matrix, "YRP Goods Received Note")
@@ -1006,6 +1121,18 @@ class TestFabricReceiptExcess(unittest.TestCase):
 					_update_versioned_cloth_receivables(document, work_order)
 				self.assertEqual(target.pending_quantity, -10)
 				target.db_set.assert_called_once_with("pending_quantity", -10, update_modified=False)
+
+	def test_versioned_receipt_also_updates_correction_receivables(self):
+		from essdee_yrp.overrides.goods_received_note import EssdeeGoodsReceivedNote
+
+		for cancel in (False, True):
+			with self.subTest(cancel=cancel):
+				document = Mock()
+				document.flags = frappe._dict(cloth_execution_locked_work_order=frappe._dict(name="WO-1"))
+				with patch("essdee_yrp.overrides.goods_received_note._update_versioned_cloth_receivables") as update:
+					EssdeeGoodsReceivedNote.update_source_pending(document, cancel=cancel)
+				update.assert_called_once_with(document, document.flags.cloth_execution_locked_work_order, cancel=cancel)
+				document.update_correction_receivables.assert_called_once_with(cancel=cancel)
 
 	def test_only_cloth_ipd_receipts_skip_process_allowance(self):
 		from essdee_yrp.overrides.goods_received_note import EssdeeGoodsReceivedNote
@@ -1078,7 +1205,8 @@ class TestItemDetailsGroupedOnce(unittest.TestCase):
 				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note.GoodsReceivedNote.get_item_details_for_ui",
 				return_value=["base"],
 			) as base,
-			patch("yrp.stock.save_stock_items.group_items_for_ui", return_value=["essdee"]) as group,
+			patch("essdee_yrp.secondary_uom.editor.group_items_for_ui", return_value=["essdee"]) as group,
+			patch(f"{self.MODULE}.add_saved_secondary_quantities", side_effect=lambda details, rows: details),
 			patch(f"{self.MODULE}.normalize_cutting_grn_row_indexes", side_effect=lambda rows: rows),
 			patch(f"{self.MODULE}.aggregate_packing_grn_rows_for_ui", side_effect=lambda rows: rows),
 			patch(f"{self.MODULE}._selected_draft_receivable_rows", return_value=[{"item_variant": "V-S"}]),
@@ -1102,3 +1230,122 @@ class TestItemDetailsGroupedOnce(unittest.TestCase):
 	def test_plain_receipt_keeps_the_base_grouping(self):
 		self.assertEqual(self.onload(), (["base"], 1, 0))
 		self.assertEqual(self.onload(docstatus=0, is_return=1, against_id="WO-1"), (["base"], 1, 0))
+
+
+class TestPurchaseOrderGRNUOM(FrappeTestCase):
+	def _make_item(self, stock_uom):
+		from yrp.stock.test_uom import _ensure_uom, _simple_item_variant
+
+		_ensure_uom(stock_uom)
+		return _simple_item_variant(stock_uom)
+
+	def _change_item_stock_uom(self, item_code, new_uom):
+		from yrp.stock.test_uom import _ensure_uom
+
+		_ensure_uom(new_uom)
+		frappe.db.set_value("Item", item_code, "stock_uom", new_uom, update_modified=False)
+		frappe.clear_document_cache("Item", item_code)
+
+	def test_po_grn_row_uses_linked_po_row_uom_when_item_master_changed(self):
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN UOM WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		self.assertEqual(po.items[0].uom, "Pieces")
+
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = _purchase_order_grn(po, qty=3)
+		self.assertEqual(grn.items[0].uom, "Pieces")
+		self.assertEqual(grn.items[0].stock_uom, "Pieces")
+		self.assertEqual(grn.items[0].conversion_factor, 1)
+		self.assertEqual(grn.items[0].stock_qty, 3)
+
+	def test_po_grn_row_inherits_po_conversion_factor_and_stock_qty(self):
+		from yrp.stock.test_uom import _ensure_uom
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		_ensure_uom("Box")
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN CF WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		frappe.db.set_value(
+			"Purchase Order Item",
+			po.items[0].name,
+			{"uom": "Box", "stock_uom": "Pieces", "conversion_factor": 10},
+			update_modified=False,
+		)
+		po.reload()
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = _purchase_order_grn(po, qty=3)
+		self.assertEqual(grn.items[0].uom, "Box")
+		self.assertEqual(grn.items[0].stock_uom, "Pieces")
+		self.assertEqual(grn.items[0].conversion_factor, 10)
+		self.assertEqual(grn.items[0].stock_qty, 30)
+
+	def test_unlinked_po_grn_row_keeps_item_master_uom(self):
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_address,
+			_purchase_order,
+			_warehouse,
+		)
+
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN Unlinked WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = frappe.get_doc(
+			{
+				"doctype": "YRP Goods Received Note",
+				"against": "Purchase Order",
+				"against_id": po.name,
+				"supplier_document_no": "_TEST-SUP-DOC",
+				"to_warehouse": warehouse,
+				"supplier_address": _address(f"_Test Unlinked Sup Addr {frappe.generate_hash(length=6)}"),
+				"delivery_address": _address(f"_Test Unlinked Del Addr {frappe.generate_hash(length=6)}"),
+				"items": [
+					{
+						"item_variant": item.name,
+						"quantity": 2,
+						"uom": "Pieces",
+						"rate": 25,
+					}
+				],
+			}
+		)
+		grn.set_item_defaults()
+		self.assertEqual(grn.items[0].uom, "Nos")
+		self.assertEqual(grn.items[0].stock_uom, "Nos")
+		self.assertEqual(grn.items[0].conversion_factor, 1)
+
+	def test_non_po_grn_keeps_item_master_uom(self):
+		item = self._make_item("Nos")
+		grn = frappe.get_doc(
+			{
+				"doctype": "YRP Goods Received Note",
+				"against": "YRP Work Order",
+				"items": [
+					{
+						"item_variant": item.name,
+						"quantity": 2,
+						"uom": "Pieces",
+						"rate": 10,
+					}
+				],
+			}
+		)
+		grn.set_item_defaults()
+		self.assertEqual(grn.items[0].uom, "Nos")
+		self.assertEqual(grn.items[0].stock_uom, "Nos")
+		self.assertEqual(grn.items[0].conversion_factor, 1)

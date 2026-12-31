@@ -6,19 +6,19 @@ const entries = url => [...new URL(url, "https://test.local").searchParams]
 
 test("sewing consumption print preserves exact parameter order and encodes names", async () => {
 	const { buildSewingConsumptionPrintUrl } = await builders()
-	const url = buildSewingConsumptionPrintUrl({ ipd: "IPD/26 & #1", lot: "LOT/26 & #2" })
-	assert.equal(url, "/printview?doctype=YRP+Item+Production+Detail&name=IPD%2F26+%26+%231&format=Essdee+Sewing+Consumption&no_letterhead=1&lot=LOT%2F26+%26+%232&trigger_print=1")
+	const url = buildSewingConsumptionPrintUrl({ ipd: "IPD/26 & #1", lot: "LOT/26 & #2", supplier: "S/1 & #3" })
+	assert.equal(url, "/printview?doctype=YRP+Item+Production+Detail&name=IPD%2F26+%26+%231&format=Essdee+Sewing+Consumption&no_letterhead=1&lot=LOT%2F26+%26+%232&supplier=S%2F1+%26+%233&trigger_print=1")
 	assert.deepEqual(entries(url), [
 		["doctype", "YRP Item Production Detail"], ["name", "IPD/26 & #1"],
 		["format", "Essdee Sewing Consumption"], ["no_letterhead", "1"],
-		["lot", "LOT/26 & #2"], ["trigger_print", "1"],
+		["lot", "LOT/26 & #2"], ["supplier", "S/1 & #3"], ["trigger_print", "1"],
 	])
 })
 
 test("sewing consumption print uses empty strings for missing values", async () => {
 	const { buildSewingConsumptionPrintUrl } = await builders()
-	assert.equal(buildSewingConsumptionPrintUrl({}), "/printview?doctype=YRP+Item+Production+Detail&name=&format=Essdee+Sewing+Consumption&no_letterhead=1&lot=&trigger_print=1")
-	assert.equal(buildSewingConsumptionPrintUrl({ ipd: null, lot: null }), buildSewingConsumptionPrintUrl({}))
+	assert.equal(buildSewingConsumptionPrintUrl({}), "/printview?doctype=YRP+Item+Production+Detail&name=&format=Essdee+Sewing+Consumption&no_letterhead=1&lot=&supplier=&trigger_print=1")
+	assert.equal(buildSewingConsumptionPrintUrl({ ipd: null, lot: null, supplier: null }), buildSewingConsumptionPrintUrl({}))
 })
 
 test("monthly summary input print preserves exact parameter order and encodes names", async () => {

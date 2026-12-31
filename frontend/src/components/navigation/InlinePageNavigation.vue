@@ -1,5 +1,5 @@
 <template>
-	<nav v-if="inline" class="inline-page-navigation" :aria-label="hasContext ? `${documentLabel} navigation` : `Back to ${backLabel}`">
+	<nav v-if="inline && showBack" class="inline-page-navigation" :aria-label="hasContext ? `${documentLabel} navigation` : `Back to ${backLabel}`">
 		<BackLink :to="resolvedBackTo" :label="backLabel" :aria-controls="titleTarget || undefined" />
 		<DocumentStepButtons
 			v-if="showDocumentNavigation && hasContext"
@@ -23,11 +23,14 @@ import { useDocumentListNavigation } from "../../composables/useDocumentListNavi
 import { usePageNavigation } from "./pageNavigationContext.js"
 
 const props = defineProps({
+	showBack: { type: Boolean, default: true },
 	showDocumentNavigation: { type: Boolean, default: false },
 	navigationDisabled: { type: Boolean, default: false },
 	titleTarget: { type: String, default: "" },
 	currentName: { type: String, default: "" },
 	documentLabel: { type: String, default: "" },
+	doctype: { type: String, default: "" },
+	navigationScope: { type: String, default: "" },
 })
 
 const context = usePageNavigation()
@@ -49,6 +52,8 @@ const {
 } = useDocumentListNavigation({
 	currentName: toRef(props, "currentName"),
 	disabled: computed(() => props.navigationDisabled || !props.showDocumentNavigation),
+	doctype: toRef(props, "doctype"),
+	navigationScope: toRef(props, "navigationScope"),
 })
 const resolvedBackTo = computed(() => sourceFullPath.value || backTo.value)
 const documentLabel = resolvedDocumentLabel

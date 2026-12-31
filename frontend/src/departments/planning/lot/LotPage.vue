@@ -23,11 +23,14 @@
 				<template #header="{ headingId }">
 					<LotIdentity :name="workspace.name || lotId" :item="item" :delivery-date="deliveryDate" :status="workspace.status" :heading-id="headingId" />
 				</template>
-				<template #header-actions><DocumentActionStrip :actions="lotActions" /></template>
+				<template #header-actions><DocumentActionStrip :actions="lotActions" doctype="SD YRP Lot" :docname="lotId" /></template>
+				<template #print-actions="{ acting: busy }">
+					<LotPlanShortcutButtons :lot="lotId" :access="workspace.plan_access" :disabled="Boolean(busy)" />
+				</template>
 				<template #matrix>
 					<Tabs v-model:value="activeTab" scrollable class="lot-tabs erp-tabs">
 						<TabList ref="tabList" class="lot-tablist">
-							<Tab v-for="tab in LOT_VIEW_TABS" :key="tab.key" :value="tab.key">
+							<Tab v-for="tab in timeAndAction.withTab(LOT_VIEW_TABS)" :key="tab.key" :value="tab.key">
 								{{ tab.label }}
 								<span v-if="lotTabCount(workspace, tab.key) !== null">{{ lotTabCount(workspace, tab.key) }}</span>
 							</Tab>
@@ -53,6 +56,13 @@
 							<TabPanel v-else-if="activeTab === 'bom'" value="bom">
 								<LotBomPanel :workspace="workspace" />
 							</TabPanel>
+							<TabPanel v-else-if="activeTab === 'time-and-action' && timeAndAction.canRead" value="time-and-action">
+								<LotTimeAndActionTab v-bind="timeAndAction.tabProps" @create="timeAndAction.createVisible = true" @reverted="timeAndAction.changed">
+									<template #actions="{ data }">
+										<Button v-if="data.can_split" label="Split T&A" icon="pi pi-clone" severity="secondary" outlined size="small" @click="splitTimeAndActionVisible = true" />
+									</template>
+								</LotTimeAndActionTab>
+							</TabPanel>
 						</TabPanels>
 					</Tabs>
 				</template>
@@ -75,10 +85,21 @@
 			:name="selectedDocument.name"
 			@hide="documentsRail?.restoreFocus()"
 		/>
+		<CreateTimeAndActionDialog v-model:visible="timeAndAction.createVisible" v-bind="timeAndAction.dialogProps" @created="timeAndAction.created" />
+		<DocumentConfirmationDialog
+			v-model:visible="unlinkVisible"
+			title="Unlink PPO"
+			:message="`Unlink the Production Order from ${lotId}? Item, Item Production Detail and the PPO quantities will be cleared.`"
+			confirm-label="Unlink PPO"
+			:busy="acting === 'unlink_ppo'"
+			@confirm="unlinkPpo"
+		/>
+		<SplitTimeAndActionDialog v-if="timeAndAction.tabProps.timeAndAction" v-model:visible="splitTimeAndActionVisible" :time-and-action="timeAndAction.tabProps.timeAndAction" />
 	</DepartmentPage>
 </template>
 
 <script setup>
+import Button from "primevue/button"
 import Tab from "primevue/tab"
 import TabList from "primevue/tablist"
 import TabPanel from "primevue/tabpanel"
@@ -87,9 +108,11 @@ import Tabs from "primevue/tabs"
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
-import { getLotDocuments, getLotWorkspace } from "../../../api/planning.js"
+import { useToast } from "primevue/usetoast"
+import { getLotDocuments, getLotWorkspace, unlinkLotProductionOrder } from "../../../api/planning.js"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
 import DocumentActionStrip from "../../../components/documents/DocumentActionStrip.vue"
+import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
 import { preserveListNavigationState } from "../../../router/listDocumentNavigation.js"
 import FabricDocumentWorkspace from "../../fabric-store/FabricDocumentWorkspace.vue"
 import LotBomPanel from "./LotBomPanel.vue"
@@ -99,16 +122,23 @@ import LotDiaConversionsTab from "./LotDiaConversionsTab.vue"
 import LotIdentity from "./LotIdentity.vue"
 import LotViewMain from "./LotViewMain.vue"
 import { editTabFor } from "./lotEditor.js"
-import { LOT_TABS, LOT_VIEW_TABS } from "./lotLayout.js"
-import { lotTabCount } from "./lotViews.js"
+import { LOT_VIEW_TABS } from "./lotLayout.js"
+import { lotTabCount, unlinkPpoAction } from "./lotViews.js"
 import { useLotLayout } from "./useLotLayout.js"
 import "./lot.css"
 import { PLANNING_ROUTES, isCurrentRecordRequest } from "../planningViews.js"
 import LotDocumentDialog from "./LotDocumentDialog.vue"
 import LotDocumentsRail from "./LotDocumentsRail.vue"
+import LotPlanShortcutButtons from "./LotPlanShortcutButtons.vue"
+import CreateTimeAndActionDialog from "../time-and-action/CreateTimeAndActionDialog.vue"
+import LotTimeAndActionTab from "../time-and-action/LotTimeAndActionTab.vue"
+import SplitTimeAndActionDialog from "../time-and-action/SplitTimeAndActionDialog.vue"
+import { useLotTimeAndActionTab } from "../time-and-action/useLotTimeAndActionTab.js"
 
 const props = defineProps({ lotId: { type: String, required: true } })
 const router = useRouter()
+const toast = useToast()
+const unlinkVisible = ref(false)
 const workspace = ref({})
 const loading = ref(true)
 const loadError = ref("")
@@ -143,17 +173,38 @@ const headerValues = computed(
 )
 const item = computed(() => headerValues.value.get("item"))
 const deliveryDate = computed(() => headerValues.value.get("expected_delivery_date"))
-const { activeTab, expanded, scrollTo } = useLotLayout(LOT_TABS, useRoute(), router)
+const { activeTab, expanded, scrollTo } = useLotLayout(LOT_VIEW_TABS, useRoute(), router)
 if (!expanded.value.includes("process-flow")) expanded.value = [...expanded.value, "process-flow"]
 
-const lotActions = computed(() => workspace.value.permissions?.can_write ? [{
- key: "edit", label: "Edit", icon: "pi pi-pencil", primary: true,
- command: openEditor, disabled: Boolean(acting.value),
-}] : [])
+const timeAndAction = useLotTimeAndActionTab({ lotId: () => props.lotId, department: "planning", activeTab, onChanged: () => load(true) })
+const splitTimeAndActionVisible = ref(false)
+const lotActions = computed(() => [
+	...timeAndAction.actions(acting.value),
+	...(workspace.value.permissions?.can_write ? [{
+		key: "edit", label: "Edit", icon: "pi pi-pencil", primary: true,
+		command: openEditor, disabled: Boolean(acting.value),
+	}] : []),
+	...unlinkPpoAction(workspace.value, () => { unlinkVisible.value = true }, acting.value),
+])
 function openEditor() {
  return router.push({ name: PLANNING_ROUTES.lotEdit, params: { lotId: props.lotId },
   query: { tab: editTabFor(activeTab.value) },
   state: preserveListNavigationState(props.lotId, workspace.value.modified) })
+}
+
+async function unlinkPpo() {
+	if (acting.value) return
+	acting.value = "unlink_ppo"
+	try {
+		await unlinkLotProductionOrder(props.lotId, workspace.value.modified)
+		unlinkVisible.value = false
+		toast.add({ severity: "success", summary: "PPO unlinked", detail: props.lotId, life: 3500 })
+		await load(true)
+	} catch (error) {
+		toast.add({ severity: "error", summary: "Could not unlink PPO", detail: error.message, life: 6000 })
+	} finally {
+		if (acting.value === "unlink_ppo") acting.value = ""
+	}
 }
 
 async function load(refresh = false) {

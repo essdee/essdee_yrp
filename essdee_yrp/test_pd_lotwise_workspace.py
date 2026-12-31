@@ -61,6 +61,20 @@ class TestPdLotwiseWorkspace(IntegrationTestCase):
 		self.assertEqual(doc.qty_rate_chart[0].size, "IAV-S")
 		self.assertEqual(doc.piece_cloth_weight[0].size, "IAV-S")
 
+	def test_record_payload_carries_per_piece_totals_without_changing_fields(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": lotwise_workspace.LOTWISE,
+				"qty_rate_chart": [{"size": "IAV-S", "qty": 4, "rate": 50}],
+			}
+		)
+		lotwise_workspace.lotwise_costing.calculate_all(doc)
+		with patch.object(lotwise_workspace, "size_labels", return_value={}):
+			record, _labels = lotwise_workspace.record_payload(doc)
+		self.assertEqual(record["total_selling_value"], 200)
+		self.assertEqual(record["per_piece_totals"]["total_selling_value"], 50)
+		self.assertFalse(hasattr(doc, "per_piece_totals"))
+
 	def test_unknown_command_is_rejected(self):
 		with self.assertRaises(frappe.ValidationError):
 			lotwise_workspace.run_lotwise_command(self.values(), "drop_tables")
@@ -78,6 +92,15 @@ class TestPdLotwiseWorkspace(IntegrationTestCase):
 		payload = lotwise_workspace.save_lotwise_item_profit(values)
 		self.assertTrue(payload["record"]["name"])
 		self.assertEqual(payload["record"]["total_qty"], 2)
+
+	def test_save_persists_comments(self):
+		values = self.values(comments="Check shrinkage")
+		if not values["lot"]:
+			self.skipTest("needs an SD YRP Lot")
+		payload = lotwise_workspace.save_lotwise_item_profit(values)
+		name = payload["record"]["name"]
+		self.assertEqual(frappe.db.get_value("SD YRP Lotwise Item Profit", name, "comments"), "Check shrinkage")
+		self.assertEqual(lotwise_workspace.get_lotwise_workspace(name)["record"]["comments"], "Check shrinkage")
 
 	def test_save_rejects_mismatched_template_type(self):
 		templates = {

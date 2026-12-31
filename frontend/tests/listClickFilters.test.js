@@ -7,7 +7,7 @@ import * as statusTone from "../src/utils/statusTone.js"
 import * as prettyDate from "../src/utils/prettyDate.js"
 import * as listStatusFilters from "../src/components/common/listStatusFilters.js"
 import * as listItemFilters from "../src/components/common/listItemFilters.js"
-import { isClickFilterColumn, replaceEqualityFilter } from "../src/components/common/listClickFilters.js"
+import { isClickFilterColumn, replaceEqualityFilter, replaceFieldFilter } from "../src/components/common/listClickFilters.js"
 import { equalityFilterDefaults, stageNewDocumentDefaults, takeNewDocumentDefaults, withNewDocumentDefaults } from "../src/utils/newDocumentDefaults.js"
 
 globalThis.Document ??= class Document {}
@@ -50,6 +50,7 @@ async function mountList(props = {}) {
 	}
 	const modules = {
 		"vue-router": { useRoute: () => ({ fullPath: "/entries" }) },
+		"../../router/departmentLock.js": { lockedDepartment: "" },
 		"../../api/frappe.js": api,
 		"./listColumns.js": listColumns,
 		"../../utils/listNavigation.js": listNavigation,
@@ -177,4 +178,20 @@ test("staged defaults are one-shot and only reach a form opened from the staging
 test("defaults fill empty fields and unticked checks without overriding computed values", () => {
 	const record = { supplier: "", lot: "LOT-9", is_return: 0, location: null }
 	assert.deepEqual(withNewDocumentDefaults(record, { supplier: "Acme", lot: "LOT-1", is_return: 1, location: "Main" }), { supplier: "Acme", lot: "LOT-9", is_return: 1, location: "Main" })
+})
+
+test("replaceFieldFilter replaces child-table equality filters and operator filters independently", () => {
+	const initial = [["Entry Item", "lot", "=", "LOT-1"], ["Entry Item", "item", "=", "ITEM-1"], ["posting_date", "between", ["2026-12-01", "2026-12-01"]]]
+	const replacedLot = replaceFieldFilter(initial, "Entry", "lot", "LOT-2", { doctype: "Entry Item" })
+	assert.deepEqual(replacedLot, [
+		["Entry Item", "item", "=", "ITEM-1"],
+		["posting_date", "between", ["2026-12-01", "2026-12-01"]],
+		["Entry Item", "lot", "=", "LOT-2"],
+	])
+	const replacedDate = replaceFieldFilter(replacedLot, "Entry", "posting_date", ["2026-12-29", "2026-12-29"], { operator: "between" })
+	assert.deepEqual(replacedDate, [
+		["Entry Item", "item", "=", "ITEM-1"],
+		["Entry Item", "lot", "=", "LOT-2"],
+		["posting_date", "between", ["2026-12-29", "2026-12-29"]],
+	])
 })

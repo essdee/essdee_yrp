@@ -33,6 +33,14 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			"essdee_yrp.fabric_store.documents.goods_received_note._actual_dia_context",
 			return_value={"enabled": False, "dia_options": []},
 		))
+		self.is_dia_locked = self.enterContext(patch(
+			"essdee_yrp.fabric_store.documents.goods_received_note._is_dia_locked",
+			return_value=False,
+		))
+		self.missing_receivables = self.enterContext(patch(
+			"essdee_yrp.fabric_store.documents.goods_received_note.get_missing_draft_receivable_rows",
+			return_value=[],
+		))
 
 	def test_web_delivery_address_search_and_default_contract(self):
 		source = (Path(__file__).parent.parent / "frontend/src/departments/fabric-store/GoodsReceivedNoteWorkspace.vue").read_text()
@@ -312,7 +320,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			[("WOR-1", 33.6), ("WOR-2", 16.8)],
 		)
 
-	def test_calculated_output_above_combined_pending_quantity_is_rejected_clearly(self):
+	def test_calculated_output_above_combined_pending_quantity_goes_to_first_row(self):
 		work_order = frappe._dict(
 			name="WO-1",
 			receivables=[
@@ -321,11 +329,12 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 			],
 		)
 
-		with self.assertRaisesRegex(frappe.ValidationError, "Only 15.*pending"):
-			_allocate_calculated_receivables(
-				work_order,
-				{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
-			)
+		allocations = _allocate_calculated_receivables(
+			work_order,
+			{"item_variant": "FABRIC-GREY", "set_combination": "{}", "qty": 16},
+		)
+
+		self.assertEqual([(row.name, quantity) for row, quantity in allocations], [("WOR-1", 11), ("WOR-2", 5)])
 
 	def test_additional_grn_calculation_is_not_capped_by_pending_quantity(self):
 		work_order = frappe._dict(
@@ -538,6 +547,7 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 		self.assertTrue(workspace["dimensions"][0]["locked"])
 
 		self.assertEqual(workspace["actual_dia"], self.actual_dia_context.return_value)
+		self.assertFalse(workspace["is_dia_locked"])
 
 	def test_workspace_hides_calculate_for_rework_but_offers_it_for_additional_grn(self):
 		for flags, has_calculate in (({"is_rework": 1}, False), ({"additional_grn": 1}, True)):
@@ -789,6 +799,21 @@ class TestFabricStoreGoodsReceivedNote(TestCase):
 		self.assertNotIn("name", added)
 		self.assertNotEqual(added.row_index, source["row_index"])
 		doc.save.assert_called_once()
+
+	def test_saved_draft_accepts_quantity_for_a_receivable_saved_at_zero(self):
+		doc = self.make_document()
+		dropped = dict(doc["items"][0], name=None, ref_docname="WOR-DROPPED", item_variant="Greige-24", quantity=0)
+		self.missing_receivables.return_value = [frappe._dict(dropped)]
+		browser_rows = [*(dict(row) for row in doc["items"]), dict(dropped, quantity=7)]
+		with (
+			patch("essdee_yrp.fabric_store.documents.goods_received_note._get_grn", return_value=doc),
+			patch("essdee_yrp.fabric_store.documents.goods_received_note.assert_expected_modified"),
+			patch("essdee_yrp.fabric_store.documents.goods_received_note.ungroup_items_from_ui", return_value=browser_rows),
+			patch("essdee_yrp.fabric_store.documents.goods_received_note.get_goods_received_note_workspace", return_value={}),
+		):
+			save_goods_received_note({"item_details": [{}]}, name=doc.name)
+		restored = [row for row in doc["items"] if row.ref_docname == "WOR-DROPPED"]
+		self.assertEqual([(row.item_variant, row.quantity) for row in restored], [("Greige-24", 7)])
 
 	def submitted_document_with_stock_tables(self):
 		doc = self.make_document(docstatus=1)
@@ -1343,11 +1368,28 @@ class TestPurchaseOrderLotWorkspace(FrappeTestCase):
 		]
 		values = {
 			"purchase_order": po.name,
+			"supplier_document_no": "_TEST-SUP-DOC",
 			"supplier_address": _address(f"_Test Web GRN Supplier {frappe.generate_hash(length=6)}"),
 			"delivery_address": _address(f"_Test Web GRN Delivery {frappe.generate_hash(length=6)}"),
 			"item_details": group_items_for_ui(rows, "YRP Goods Received Note"),
 		}
 		return po, fieldname, first_lot, other_lot, values
+
+	def test_web_purchase_order_grn_starts_at_zero_and_needs_a_quantity_to_submit(self):
+		po, *_lots, values = self.receipt_values([1])
+		preview = preview_goods_received_note_source({"purchase_order": po.name})
+		cells = [
+			cell
+			for group in preview["matrices"]["items"]
+			for entry in group["items"]
+			for cell in entry["values"].values()
+		]
+		self.assertTrue(cells)
+		self.assertTrue(all(cell["qty"] == 0 for cell in cells))
+		self.assertTrue(all(cell["pending_quantity"] > 0 for cell in cells))
+		values["item_details"] = preview["matrices"]["items"]
+		with self.assertRaisesRegex(frappe.ValidationError, "at least one row before submitting"):
+			save_goods_received_note(values, submit=True)
 
 	def test_web_receives_whole_row_into_another_lot(self):
 		po, fieldname, _first_lot, other_lot, values = self.receipt_values([0, 6])

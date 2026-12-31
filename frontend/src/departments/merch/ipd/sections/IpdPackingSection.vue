@@ -15,13 +15,14 @@
 				<template v-if="showQuantities">
 					<EntryGrid
 						ref="quantityGrid" validation-field="packing_attribute_details"
+						settings-doctype="YRP Item Production Detail" settings-child-doctype="packing_attribute_details" lock-columns
 						title="Packing Attribute Details"
 						:meta="`Packing attribute: ${draft.packing_attribute || '—'}`"
 						row-header-label="Attribute Value"
 						:rows="quantity.rows"
 						:columns="QUANTITY_COLUMNS"
 						:model-value="quantity.model"
-						:readonly="editor.readonly"
+						:readonly="!editor.canEdit('packing_attribute_details')"
 						:errors="editor.gridErrors('packing_attribute_details')"
 						:toolbar="[]"
 						:fill-shortcuts="false"
@@ -36,12 +37,13 @@
 					<IpdGridNotice grid-key="packing_sizes" />
 					<EntryGrid
 						ref="sizeGrid" validation-field="packing_size_details"
+						settings-doctype="YRP Item Production Detail" settings-child-doctype="packing_size_details" lock-columns
 						title="Packing Size Details"
 						row-header-label="Size"
 						:rows="sizes.rows"
 						:columns="SIZE_COLUMNS"
 						:model-value="sizes.model"
-						:readonly="editor.readonly"
+						:readonly="!editor.canEdit('packing_size_details')"
 						:errors="editor.gridErrors('packing_size_details')"
 						:toolbar="[]"
 						:fill-shortcuts="false"
@@ -54,12 +56,13 @@
 					<EntryGrid
 						v-if="assortment.rows.length"
 						ref="assortmentGridRef" validation-field="packing_assortment_json"
+						settings-doctype="YRP Item Production Detail" settings-child-doctype="packing_assortment_json" lock-columns
 						title="Box assortment"
 						:row-header-label="assortment.rowHeaderLabel"
 						:rows="assortment.rows"
 						:columns="assortment.columns"
 						:model-value="assortment.model"
-						:readonly="editor.readonly"
+						:readonly="!editor.canEdit('packing_assortment_json')"
 						:toolbar="[]"
 						:fill-shortcuts="false"
 						@update:model-value="updateAssortment"
@@ -166,7 +169,7 @@ function updateAssortment(model) {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-@media (max-width: 620px) {
+@media (max-width: 640px) {
 	.ipd-packing-mode-fields.ipd-fields {
 		grid-template-columns: minmax(0, 1fr);
 	}

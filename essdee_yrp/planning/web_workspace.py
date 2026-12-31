@@ -5,6 +5,7 @@ from essdee_yrp.cutting import reports as cutting_reports
 from essdee_yrp.cutting import web_capabilities as cutting_capabilities
 from essdee_yrp.fabric_store import web_workspace as fabric_store_workspace
 from essdee_yrp.finishing import web_workspace as finishing_workspace
+from essdee_yrp.merch.ipd.fields import DOCTYPE as IPD_DOCTYPE
 from essdee_yrp.planning.dashboard_workspace import has_dashboard_access
 from essdee_yrp.planning.reports import (
 	colour_wise_diff,
@@ -14,6 +15,7 @@ from essdee_yrp.planning.reports import (
 	process_pending,
 	size_wise_stock,
 	supplier_pending,
+	target_tracking,
 	work_in_progress,
 )
 from essdee_yrp.planning.reports.desk_adapters import can_run_desk_report
@@ -47,9 +49,14 @@ def _reports_section(sewing_sections, finishing_sections):
 		("colour_wise_diff", "Colour-wise Diff", colour_wise_diff),
 		("work_in_progress", "Work In Progress", work_in_progress),
 		("supplier_pending", "Supplier Pending Report", supplier_pending),
+		("target_tracking", "Target Tracking", target_tracking),
 	):
 		if report.can_view():
-			production[key] = {"label": _(label), "can_read": True}
+			entry = {"label": _(label), "can_read": True}
+			if key == "target_tracking":
+				entry["can_write"] = target_tracking.can_write()
+				entry["can_generate"] = target_tracking.can_generate()
+			production[key] = entry
 	if cutting_reports.get_report_permissions()["multi-ccr"]:
 		production["multi_ccr"] = {"label": _("Multi CCR"), "can_read": True}
 	if frappe.has_permission("YRP Production Order", "report"):
@@ -57,7 +64,7 @@ def _reports_section(sewing_sections, finishing_sections):
 	groups = {
 		"cutting": any(
 			value for key, value in cutting_reports.get_report_permissions().items()
-			if key != "cutting-plans"
+			if key not in ("cutting-plans", "cutting_locations")
 		),
 		"sewing": bool(sewing_sections.get("reports")),
 		"finishing": bool(finishing_sections.get("reports")),
@@ -89,6 +96,25 @@ def get_capabilities() -> dict:
 		"sewing_plans": _with_label("Sewing Plan", sewing_sections.get("plans")),
 		"finishing_plans": _with_label("Finishing Plan", finishing_sections.get("plans")),
 		"lots": _with_label("Lot", permission_flags("SD YRP Lot", ("read", "write"))),
+		"time_and_action_update": _with_label(
+			"Time and Action Update",
+			permission_flags("SD YRP Time and Action", ("read", "write", "create")),
+		),
+		"time_and_action_sheet": _with_label(
+			"Time and Action", permission_flags("SD YRP Time and Action", ("read",))
+		),
+		"action_masters": _with_label(
+			"Action Master",
+			permission_flags("SD YRP Action Master", ("read", "write", "create", "submit", "cancel", "amend")),
+		),
+		"action_master_templates": _with_label(
+			"Action Master Template",
+			permission_flags("SD YRP Action Master Template", ("read", "write", "create")),
+		),
+		"item_production_details": _with_label(
+			"Item Production Detail", permission_flags(IPD_DOCTYPE, ("read", "create"))
+		),
+		"process_costs": _with_label("Process Cost", permission_flags("YRP Process Cost", ("read", "create"))),
 		"production_orders": sales_sections.get("production_orders") or {},
 		"work_orders": fabric_store_sections.get("work_orders") or {},
 		"delivery_challans": fabric_store_sections.get("delivery_challans") or {},
@@ -101,6 +127,10 @@ def get_capabilities() -> dict:
 		"box_stickers": _with_label(
 			"Box Sticker Print",
 			permission_flags("SD YRP Box Sticker Print", ("read", "create", "write", "submit")),
+		),
+		"product_seasons": _with_label(
+			"Product Season",
+			permission_flags("SD YRP Product Season", ("read", "write", "create", "delete")),
 		),
 		"bulk_close": _bulk_close_section(),
 		"reports": _reports_section(sewing_sections, finishing_sections),

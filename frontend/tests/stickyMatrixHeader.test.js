@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { getScrollLeftToReveal } from "../src/components/common/childGrid/syncedHorizontalScroll.js"
+import { getScrollLeftToReveal, vSyncedHorizontalScroll } from "../src/components/common/childGrid/syncedHorizontalScroll.js"
 
 const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8")
 const enterprise = read("styles/enterprise.css")
@@ -38,6 +38,26 @@ test("horizontal sync only slides the table and never moves the header on vertic
 	assert.doesNotMatch(scroller, /translateY|document\.addEventListener\("scroll"/)
 })
 
+test("a one-finger horizontal swipe on the clipped wrapper slides the table", () => {
+	globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+	const listeners = {}
+	const bar = { scrollLeft: 40, hidden: false, addEventListener() {}, removeEventListener() {} }
+	const wrap = {
+		querySelector: (selector) => (selector.includes("table") ? { style: {} } : bar),
+		addEventListener: (type, listener) => { listeners[type] = listener },
+		removeEventListener: (type) => { delete listeners[type] },
+	}
+	vSyncedHorizontalScroll.mounted(wrap)
+	listeners.touchstart({ touches: [{ clientX: 300 }] })
+	listeners.touchmove({ touches: [{ clientX: 180 }] })
+	assert.equal(bar.scrollLeft, 160)
+	listeners.touchstart({ touches: [{ clientX: 300 }, { clientX: 100 }] })
+	listeners.touchmove({ touches: [{ clientX: 0 }, { clientX: 0 }] })
+	assert.equal(bar.scrollLeft, 160)
+	vSyncedHorizontalScroll.beforeUnmount(wrap)
+	assert.equal(listeners.touchmove, undefined)
+})
+
 test("focused cells are revealed horizontally", () => {
 	assert.equal(getScrollLeftToReveal({ cellLeft: 100, cellRight: 200, viewWidth: 500, scrollLeft: 0 }), 0)
 	assert.equal(getScrollLeftToReveal({ cellLeft: 700, cellRight: 800, viewWidth: 500, scrollLeft: 0 }), 300)
@@ -56,4 +76,9 @@ test("submitted and cancelled GRN/DC read-only matrices opt into the pinned head
 	}
 	assert.match(scroller, /const \{ table, bar \} = parts\(wrap\)\n\t\tif \(!bar\) return/)
 	assert.match(scroller, /if \(!state\.has\(wrap\)\) return/)
+})
+
+test("item-name headers in read-only item matrices use the larger medium font", () => {
+	assert.match(read("components/stock/StockItemMatrix.vue"), /\.item-matrix--grouped-by-item \.item-matrix__group-header strong \{[^}]*font-size: var\(--erp-font-size-md\);[^}]*font-weight: 700;/)
+	assert.match(read("departments/fabric-store/WorkOrderItemMatrix.vue"), /\.work-order-item-group__header strong \{[^}]*font-size: var\(--erp-font-size-md\);[^}]*font-weight: 700;/)
 })

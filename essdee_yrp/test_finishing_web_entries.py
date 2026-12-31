@@ -239,6 +239,7 @@ class TestFinishingWebEntries(TestCase):
 				"to_warehouse": "WH-TO",
 				"goods_value": 100,
 				"vehicle_no": "TN01",
+				"actual_date": "2026-12-01",
 				"quantities": {"M": 2},
 				"colour_details": {},
 				"packing_batch_dispatches": [],
@@ -257,7 +258,28 @@ class TestFinishingWebEntries(TestCase):
 			],
 			["FP-0001", "S-UNIT", "WH-UNIT", "S-TO", "WH-TO"],
 		)
+		self.assertEqual(kwargs["actual_date"], "2026-12-01")
 		self.assertEqual(result["result"], {"doctype": "YRP Stock Entry", "name": "STE-1"})
+
+	def test_dispatch_box_requires_actual_date(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Actual Date"):
+			self._run(
+				"dispatch_box",
+				{
+					"from_supplier": "S-UNIT",
+					"from_warehouse": "WH-UNIT",
+					"to_supplier": "S-TO",
+					"to_warehouse": "WH-TO",
+					"goods_value": 100,
+					"vehicle_no": "TN01",
+					"actual_date": "",
+					"quantities": {"M": 2},
+				},
+				services={
+					"essdee_yrp.finishing.transactions.get_primary_values": ["S", "M"],
+					"essdee_yrp.finishing.transactions.create_stock_entry": "STE-1",
+				},
+			)
 
 	def test_dispatch_box_requires_frappe_15_mandatory_fields(self):
 		with self.assertRaises(frappe.ValidationError):
@@ -350,6 +372,19 @@ class TestFinishingWebEntries(TestCase):
 		self.assertEqual(
 			mocks["create_lot_transfer"].call_args.args[1:], ("TSHIRT", "IPD-1", "LOT-1", "FP-0001")
 		)
+		self.assertEqual(mocks["create_lot_transfer"].call_args.kwargs["accessories"], [])
+		accessories = [
+			{"lot": "LOT-2", "warehouse": "WH-1", "item": "Poly Bag", "received_type": "Accepted", "qty": 3}
+		]
+		_result, mocks = self._run(
+			"lot_transfer",
+			{"transfers": [], "accessories": accessories},
+			services={
+				"essdee_yrp.finishing.old_lot.fetch_from_old_lot": available,
+				"essdee_yrp.finishing.old_lot.create_lot_transfer": "LT-2",
+			},
+		)
+		self.assertEqual(mocks["create_lot_transfer"].call_args.kwargs["accessories"], accessories)
 		payload["transfers"][0]["colours"]["Red"]["sizes"]["S"]["loose_piece"] = 4
 		with self.assertRaises(frappe.ValidationError):
 			self._run(

@@ -224,6 +224,37 @@ export function stitchingAccessoryFromModel(value, model) {
 	}
 }
 
+export function removeAccessoryChanges(draft = {}, name) {
+	const next = Object.fromEntries(Object.entries(draft?.accessory_clothtype_json || {}).filter(([key]) => key !== name))
+	const changes = { accessory_clothtype_json: next }
+	if (!Object.keys(next).length) {
+		if ((draft?.cloth_accessory_json?.items || []).length) changes.cloth_accessory_json = {}
+		if ((draft?.stiching_accessory_json?.items || []).length) changes.stiching_accessory_json = {}
+	}
+	return changes
+}
+
+function missingAccessoryNames(grid, key, named) {
+	const seen = new Set()
+	const missing = []
+	for (const row of grid?.items || []) {
+		const name = row?.[key]
+		if (name && !named.has(name) && !seen.has(name)) {
+			seen.add(name)
+			missing.push(name)
+		}
+	}
+	return missing
+}
+
+export function unlistedGridAccessories(draft = {}) {
+	const named = new Set(Object.keys(draft?.accessory_clothtype_json || {}))
+	return {
+		consumption: missingAccessoryNames(draft?.cloth_accessory_json, "Accessory", named),
+		stitching: missingAccessoryNames(draft?.stiching_accessory_json, "accessory", named),
+	}
+}
+
 function missingRowErrors(grid, row, serverErrors, isMissing) {
 	const errors = {}
 	for (const column of grid.columns.filter((column) => !column.readonly)) {
@@ -299,6 +330,12 @@ export function packingValuesFor(panel, matrix) {
 
 const panelColumn = (packing, part) => `${packing}${COLUMN_SEPARATOR}${part}`
 
+// Fixed widths fit 7 dia / 6 kg characters plus cell padding; compact keeps the column fill narrow.
+const PANEL_CELL = {
+	dia: { width: 92, configurable: false, compact: true, fill: true },
+	weight: { width: 80, configurable: false, compact: true, fill: true },
+}
+
 export function panelGroupGrid(matrix, panel, { diaOptions = [] } = {}) {
 	const packings = packingValuesFor(panel, matrix)
 	const grouped = panelValuesFor(panel).length > 1
@@ -307,8 +344,8 @@ export function panelGroupGrid(matrix, panel, { diaOptions = [] } = {}) {
 		rowHeaderLabel: matrix?.attributes?.primary || "",
 		rows: (panel?.rows || []).map((row) => ({ key: String(row.primary_value), label: String(row.primary_value) })),
 		columns: packings.flatMap((packing) => [
-			{ key: panelColumn(packing, "dia"), label: `${packing} Dia`, ...diaColumn(diaOptions), fill: true },
-			{ key: panelColumn(packing, "weight"), label: `${packing} kg`, type: "number", precision: 4, min: 0.0001, field: "weight", fill: true },
+			{ key: panelColumn(packing, "dia"), label: `${packing} Dia`, group: packing, heading: "Dia", ...diaColumn(diaOptions), ...PANEL_CELL.dia },
+			{ key: panelColumn(packing, "weight"), label: `${packing} kg`, group: packing, heading: "kg", type: "number", precision: 4, min: 0.0001, field: "weight", ...PANEL_CELL.weight },
 		]),
 		model: Object.fromEntries((panel?.rows || []).map((row) => [String(row.primary_value), Object.fromEntries(packings.flatMap((packing) => [
 			[panelColumn(packing, "dia"), row.values?.[packing]?.dia ?? null],
@@ -378,6 +415,9 @@ export function groupPanels(matrix, selectedValues) {
 	if (selected.length < 2) throw new Error("Select at least two panels to group.")
 	const sources = selected.map((value) => (matrix.panels || []).find((panel) => panelValuesFor(panel).length === 1 && panelValuesFor(panel)[0] === value))
 	if (sources.some((panel) => !panel)) throw new Error("Ungroup an existing group before creating a different group.")
+	if (new Set(sources.map((panel) => panel.part || null)).size > 1) {
+		throw new Error("The selected panels belong to different parts and cannot be grouped.")
+	}
 	const packings = packingValuesFor(sources[0], matrix)
 	if (sources.some((panel) => stableStringify(packingValuesFor(panel, matrix)) !== stableStringify(packings))) {
 		throw new Error("The selected panels have different fabric colour columns and cannot be grouped.")
@@ -387,7 +427,7 @@ export function groupPanels(matrix, selectedValues) {
 		const values = Object.fromEntries(packings.map((packing) => [packing, groupedCell(matching.map((row) => row?.values?.[packing]), sourceRow.primary_value, packing)]))
 		return { primary_value: sourceRow.primary_value, values }
 	})
-	const group = normalizeGroup({ panel_values: selected, packing_values: [...packings], rows })
+	const group = normalizeGroup({ panel_values: selected, part: sources[0].part, packing_values: [...packings], rows })
 	const ids = new Set(sources.map((panel) => panel.group_id))
 	const first = Math.min(...sources.map((panel) => matrix.panels.indexOf(panel)))
 	const panels = matrix.panels.filter((panel) => !ids.has(panel.group_id))
@@ -402,6 +442,7 @@ export function ungroupPanel(matrix, groupId) {
 	const packings = packingValuesFor(group, matrix)
 	const split = values.map((value, index) => normalizeGroup({
 		panel_values: [value],
+		part: group.part,
 		packing_values: [...packings],
 		rows: (group.rows || []).map((row) => ({
 			primary_value: row.primary_value,
@@ -414,6 +455,17 @@ export function ungroupPanel(matrix, groupId) {
 	const panels = [...matrix.panels]
 	panels.splice(panels.indexOf(group), 1, ...split)
 	return { matrix: { ...matrix, panels }, groupId: split[0].group_id }
+}
+
+/** Panel groups under their Set Item part heading (Top / Bottom); one unlabelled section otherwise. */
+export function panelsByPart(panels = []) {
+	const sections = new Map()
+	for (const panel of panels) {
+		const part = panel.part || null
+		if (!sections.has(part)) sections.set(part, { part, panels: [] })
+		sections.get(part).panels.push(panel)
+	}
+	return [...sections.values()]
 }
 
 export function panelProgress(matrix) {

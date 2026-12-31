@@ -1,0 +1,234 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-25 16:45:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "target_date",
+  "department",
+  "style",
+  "styles_list",
+  "column_break_1",
+  "planned_target",
+  "has_planned_target",
+  "reason",
+  "section_break_snapshot",
+  "achieved_target",
+  "checking_op",
+  "has_checking_op",
+  "column_break_snapshot",
+  "diff",
+  "achieved_pct",
+  "has_achieved_pct",
+  "snapshot_synced_on",
+  "style_details_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "target_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Date",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Department",
+   "options": "\nAuto Cutting\nManual Cutting\nHand Cutting\nFinishing\nPacking\nSewing Line 1\nSewing Line 2\nSewing Line 3\nSewing Line 4\nSewing Line 5",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "default": "",
+   "fieldname": "style",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Style"
+  },
+  {
+   "fieldname": "styles_list",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Styles",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "planned_target",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Planned Target"
+  },
+  {
+   "default": "0",
+   "fieldname": "has_planned_target",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Has Planned Target"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Reason"
+  },
+  {
+   "fieldname": "section_break_snapshot",
+   "fieldtype": "Section Break",
+   "label": "Achieved Snapshot"
+  },
+  {
+   "default": "0",
+   "fieldname": "achieved_target",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Achieved Target Line OP",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "checking_op",
+   "fieldtype": "Float",
+   "label": "Checking OP",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "has_checking_op",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Has Checking OP"
+  },
+  {
+   "fieldname": "column_break_snapshot",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "diff",
+   "fieldtype": "Float",
+   "label": "Diff",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "achieved_pct",
+   "fieldtype": "Percent",
+   "label": "Achieved %",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "has_achieved_pct",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Has Achieved Pct"
+  },
+  {
+   "fieldname": "snapshot_synced_on",
+   "fieldtype": "Datetime",
+   "label": "Snapshot Synced On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "style_details_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Style Details JSON",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-30 17:55:00.000000",
+ "modified_by": "Administrator",
+ "module": "Essdee YRP",
+ "name": "SD YRP Target Tracking",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Production Planner",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Factory Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Merchandiser",
+   "share": 1
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "IE Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "IE User"
+  }
+ ],
+ "search_fields": "target_date,department",
+ "sort_field": "target_date",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -454,13 +454,17 @@ def ensure_size_variants(item, method=None, *, re_enable_in_range=False):
 
     definition = load_sales_definition(item)
     settings = get_pack_out_settings()
-    ignore_perms = bool(item.flags.ignore_permissions)
+    ignore_perms = (
+        bool(item.flags.ignore_permissions)
+        if isinstance(getattr(item.flags, 'ignore_permissions', False), (bool, int))
+        else False
+    )
     if not ignore_perms:
         frappe.has_permission('Item', 'create', throw=True)
     # create_variant copies from get_cached_doc; on_update runs before Frappe clears this template's cache.
     item.clear_cache()
     add_missing_size_values(item, settings.primary, definition['cells'])
-    if getattr(item.flags, '_size_range_changed', False) or re_enable_in_range:
+    if getattr(item.flags, '_size_range_changed', False) is True or re_enable_in_range:
         from erpnext.controllers.item_variant import copy_attributes_to_variant
         from yrp.yrp.doctype.yrp_item.yrp_item import _YRP_VARIANT_IDENTITY_FIELDS
         import copy
@@ -477,7 +481,12 @@ def ensure_size_variants(item, method=None, *, re_enable_in_range=False):
             vdoc.disabled = 0
             vdoc.save(ignore_permissions=ignore_perms)
     return [
-        get_or_create_variant(item.name, build_variant_attributes({settings.primary: cell['value']}, settings.stage, item))
+        get_or_create_variant(
+            item.name,
+            build_variant_attributes({settings.primary: cell['value']}, settings.stage, item)
+            if item.get('dependent_attribute')
+            else {settings.primary: cell['value']},
+        )
         for cell in definition['cells']
     ]
 

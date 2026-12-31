@@ -11,7 +11,7 @@ from yrp.yrp.doctype.yrp_item_production_detail.yrp_item_production_detail impor
 	get_ipd_primary_values,
 )
 
-from essdee_yrp.dynamic_packing import DYNAMIC_PACKING_VERSION
+from essdee_yrp.dynamic_packing import DYNAMIC_PACKING_VERSION, LEGACY_BATCH_TRACKING_VERSION
 
 
 def get_configured_set_item_parts(ipd_doc):
@@ -33,6 +33,18 @@ def apply_set_item_multiplier_to_packing_report(packing, ipd_doc):
 		size: flt(quantity * parts_count, 3) for size, quantity in packing.size_pieces.items()
 	}
 	packing.total_pieces = flt(packing.total_pieces * parts_count, 3)
+	if packing.get("attribute_rows"):
+		packing.attribute_rows = [
+			{
+				"attributes": dict(row.get("attributes") or {}),
+				"values": {
+					size: flt(quantity * parts_count, 3)
+					for size, quantity in (row.get("values") or {}).items()
+				},
+				"total_qty": flt(flt(row.get("total_qty")) * parts_count, 3),
+			}
+			for row in packing.attribute_rows
+		]
 	return packing
 
 
@@ -119,16 +131,91 @@ def get_packing_grn_report_values(grn_names, ipd_doc, grns=None):
 		total_boxes += grn_boxes
 		total_pieces += grn_pieces
 
+	attr_rows = _packing_attribute_rows(grn_names, ipd_doc, grns)
+
 	return frappe._dict(
 		{
+			"primary_attribute": ipd_doc.primary_item_attribute or "Size",
 			"sizes": sizes,
 			"size_pieces": {size: flt(quantity, 3) for size, quantity in size_pieces.items()},
+			"attribute_rows": attr_rows,
 			"total_boxes": flt(total_boxes, 3),
 			"total_pieces": flt(total_pieces, 3),
 			"dynamic_ratio_packing": has_dynamic_ratio,
 			"pieces_per_box": "Mixed" if has_dynamic_ratio else legacy_combo,
 		}
 	)
+
+
+def _packing_attribute_rows(grn_names, ipd_doc, grns):
+	"""Extract non-primary attribute breakdown (e.g., Colour / Part) from packing GRN items or packing batches."""
+	primary_attr = ipd_doc.primary_item_attribute or "Size"
+	colour_attr = ipd_doc.packing_attribute or "Colour"
+	legacy_combo = flt(ipd_doc.packing_combo)
+	rows_by_key = {}
+
+	batch_grn_names = [
+		name for name in grn_names if cint(grns[name].packing_calculation_version) >= LEGACY_BATCH_TRACKING_VERSION
+	]
+	batches_by_grn = {}
+	if batch_grn_names and frappe.db.exists("DocType", "SD YRP GRN Packing Batch"):
+		for batch in frappe.get_all(
+			"SD YRP GRN Packing Batch",
+			filters={"parent": ["in", batch_grn_names], "parenttype": "YRP Goods Received Note"},
+			fields=["parent", "colour", "ratio_json", "box_quantity"],
+			limit_page_length=0,
+		):
+			batches_by_grn.setdefault(batch.parent, []).append(batch)
+
+	for grn_name in grn_names:
+		grn = grns[grn_name]
+		version = cint(grn.packing_calculation_version)
+		dynamic_ratio = version >= DYNAMIC_PACKING_VERSION
+		batches = batches_by_grn.get(grn_name) if version >= LEGACY_BATCH_TRACKING_VERSION else None
+		if batches:
+			for batch in batches:
+				colour = _attribute_value(batch.get("colour"))
+				raw_ratio = batch.get("ratio_json")
+				ratio = update_if_string_instance(raw_ratio) if raw_ratio else {}
+				if not isinstance(ratio, dict):
+					ratio = {}
+				boxes = flt(batch.get("box_quantity"))
+				row_attrs = {colour_attr: colour} if colour else {}
+				key = tuple(sorted(row_attrs.items()))
+				bucket = rows_by_key.setdefault(key, {"attributes": row_attrs, "values": {}, "total_qty": 0.0})
+				for size, per_box in ratio.items():
+					pcs = flt(boxes * flt(per_box))
+					if pcs:
+						bucket["values"][str(size)] = bucket["values"].get(str(size), 0.0) + pcs
+						bucket["total_qty"] += pcs
+			continue
+
+		for item in grn.item_rows:
+			size = item.attributes.get(primary_attr)
+			if not size:
+				continue
+			pieces = flt(item.quantity) * (1.0 if dynamic_ratio else legacy_combo)
+			if not pieces:
+				continue
+			row_attrs = {
+				attr: val
+				for attr, val in item.attributes.items()
+				if attr not in (primary_attr, "Stage") and val
+			}
+			key = tuple(sorted(row_attrs.items()))
+			bucket = rows_by_key.setdefault(key, {"attributes": row_attrs, "values": {}, "total_qty": 0.0})
+			bucket["values"][str(size)] = bucket["values"].get(str(size), 0.0) + pieces
+			bucket["total_qty"] += pieces
+
+	return [
+		{
+			"attributes": b["attributes"],
+			"values": {k: flt(v, 3) for k, v in b["values"].items()},
+			"total_qty": flt(b["total_qty"], 3),
+		}
+		for b in rows_by_key.values()
+		if b["total_qty"]
+	]
 
 
 def packed_date_filter(date=None, from_date=None, to_date=None, summary=0):
@@ -165,6 +252,7 @@ def get_finishing_packed_details(
 			"actual_date": packed_date_filter(date, from_date, to_date, summary),
 		},
 		fields=["name", "lot", "actual_date"],
+		limit_page_length=0,
 	)
 	date_lot_grns = {}
 	for grn in grns:
@@ -197,8 +285,10 @@ def get_finishing_packed_details(
 					"date": report_date,
 					"lot": lot,
 					"item": lot_values.item,
+					"primary_attribute": packing.get("primary_attribute") or ipd_doc.primary_item_attribute or "Size",
 					"sizes": packing.sizes,
 					"size_qty": packing.size_pieces,
+					"attribute_rows": packing.get("attribute_rows") or [],
 					"pieces_per_box": packing.pieces_per_box,
 					"dynamic_ratio_packing": packing.dynamic_ratio_packing,
 					"total_boxes": packing.total_boxes,

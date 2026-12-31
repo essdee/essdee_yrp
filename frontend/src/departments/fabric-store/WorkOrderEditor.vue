@@ -34,17 +34,18 @@
 					<div class="work-order-editor__fields">
 						<LinkField input-id="field-process_name-value" :reset-version="sourceRevision" :model-value="form.process_name" :label="fieldLabel('process_name', 'Process')" doctype="YRP Process" :required="isRequired('process_name')" show-clear :disabled="loading || (Boolean(saving) && saving !== 'source') || isReadOnly('process_name')" @update:model-value="changeSource('process_name', $event)" />
 						<LinkField input-id="field-lot-value" :reset-version="sourceRevision" :model-value="form.lot" :label="fieldLabel('lot', 'Lot')" doctype="SD YRP Lot" :required="isRequired('lot')" show-clear :disabled="loading || (Boolean(saving) && saving !== 'source') || isReadOnly('lot')" @update:model-value="changeSource('lot', $event)" />
-						<LinkField input-id="field-item-value" :reset-version="sourceRevision" :model-value="form.item" :label="fieldLabel('item', 'Item')" doctype="Item" :required="isRequired('item')" :search-handler="searchAllowedItems" show-clear :disabled="busy || isReadOnly('item') || !selectionContext.options?.length" @update:model-value="changeItem" />
-						<LinkField v-model="form.production_detail" :label="fieldLabel('production_detail', 'Production detail')" doctype="YRP Item Production Detail" :required="isRequired('production_detail')" :disabled="true" />
+						<div v-if="foldingLot" class="work-order-editor__identity"><span>Folding Lot</span><strong><i class="pi pi-clone" aria-hidden="true" />Rows are entered manually</strong></div>
+						<LinkField v-if="!foldingLot" input-id="field-item-value" :reset-version="sourceRevision" :model-value="form.item" :label="fieldLabel('item', 'Item')" doctype="Item" :required="isRequired('item')" :search-handler="searchAllowedItems" show-clear :disabled="busy || isReadOnly('item') || !selectionContext.options?.length" @update:model-value="changeItem" />
+						<LinkField v-if="!foldingLot" v-model="form.production_detail" :label="fieldLabel('production_detail', 'Production detail')" doctype="YRP Item Production Detail" :required="isRequired('production_detail')" :disabled="true" />
 					</div>
 				</section>
 
 				<section class="work-order-editor__section work-order-editor__entry-card">
 					<header><div><span>Route</span><h2>Supplier & delivery</h2></div><small>Choose the job worker and both addresses.</small></header>
 					<div class="work-order-editor__fields">
-						<LinkField :model-value="form.supplier" :label="fieldLabel('supplier', 'Supplier')" doctype="Supplier" :required="isRequired('supplier')" show-clear :disabled="busy || isReadOnly('supplier')" @update:model-value="changeSupplier" />
+						<LinkField :model-value="form.supplier" :label="fieldLabel('supplier', 'Supplier')" doctype="Supplier" apply-supplier-preference :required="isRequired('supplier')" show-clear :disabled="busy || isReadOnly('supplier')" @update:model-value="changeSupplier" />
 						<LinkField v-model="form.supplier_address" :label="fieldLabel('supplier_address', 'Supplier address')" doctype="Address" :required="isRequired('supplier_address')" :search-handler="searchSupplierAddresses" show-clear :disabled="busy || isReadOnly('supplier_address') || !form.supplier" @update:model-value="markDirty" />
-						<LinkField :model-value="form.delivery_location" :label="fieldLabel('delivery_location', 'Delivery location')" doctype="Supplier" :required="isRequired('delivery_location')" show-clear :disabled="busy || isReadOnly('delivery_location')" @update:model-value="changeDeliveryLocation" />
+						<LinkField :model-value="form.delivery_location" :value-label="form.delivery_location_name" :label="fieldLabel('delivery_location', 'Delivery location')" doctype="Supplier" :required="isRequired('delivery_location')" show-clear :disabled="busy || isReadOnly('delivery_location')" @update:model-value="changeDeliveryLocation" />
 						<LinkField v-model="form.delivery_address" :label="fieldLabel('delivery_address', 'Delivery address')" doctype="Address" :required="isRequired('delivery_address')" :search-handler="searchDeliveryAddresses" show-clear :disabled="busy || isReadOnly('delivery_address') || !form.delivery_location" @update:model-value="markDirty" />
 					</div>
 				</section>
@@ -83,7 +84,11 @@
 				</section>
 			</div>
 
-			<template v-if="showMatrices">
+			<template v-if="foldingLot">
+				<section class="work-order-editor__section work-order-editor__matrix-section"><header><div><span>Inputs</span><h2>Deliverables</h2></div><small>Items sent to the supplier for this process.</small></header><StockItemComposer v-model="deliverableDetails" operation="work_order" :editor="FOLDING_ROW_EDITOR" :schema-loader="loadFoldingItemSchema" :disabled="busy" row-comments natural-table-flow @dirty="markDirty" /></section>
+				<section v-if="!noReceivables" class="work-order-editor__section work-order-editor__matrix-section"><header><div><span>Outputs</span><h2>Receivables</h2></div><small>Items expected back from the supplier.</small></header><StockItemComposer v-model="receivableDetails" operation="work_order" :editor="FOLDING_ROW_EDITOR" :schema-loader="loadFoldingItemSchema" :disabled="busy" row-comments natural-table-flow @dirty="markDirty" /></section>
+			</template>
+			<template v-else-if="showMatrices">
 				<section class="work-order-editor__section work-order-editor__matrix-section"><header><div><span>Inputs</span><h2>Deliverables</h2></div><small>Calculated rows remain grouped through the Work Order controller.</small></header><WorkOrderItemMatrix :groups="deliverableDetails" /></section>
 				<section v-if="!noReceivables" class="work-order-editor__section work-order-editor__matrix-section"><header><div><span>Outputs</span><h2>Receivables</h2></div></header><WorkOrderItemMatrix :groups="receivableDetails" /></section>
 			</template>
@@ -112,10 +117,11 @@ import { useToast } from "primevue/usetoast"
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { onBeforeRouteLeave } from "vue-router"
 
-import { getWorkOrderEditor, getWorkOrderSelectionContext, saveWorkOrder } from "../../api/fabricStore.js"
+import { getWorkOrderEditor, getWorkOrderItemSchema, getWorkOrderSelectionContext, saveWorkOrder } from "../../api/fabricStore.js"
 import { getDoc, searchLinkedDocument } from "../../api/frappe.js"
 import { forgetAutofill } from "../../composables/useSingleOptionAutofill.js"
 import { defaultOption } from "../../utils/supplierDefaults.js"
+import { getDefaultFromSupplier } from "../../utils/supplierPreference.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentConfirmationDialog from "../../components/documents/DocumentConfirmationDialog.vue"
@@ -126,11 +132,13 @@ import InlinePageNavigation from "../../components/navigation/InlinePageNavigati
 import { useLiveDocument } from "../../composables/useLiveDocument.js"
 import WorkOrderActionPanel from "./WorkOrderActionPanel.vue"
 import WorkOrderItemMatrix from "./WorkOrderItemMatrix.vue"
+import StockItemComposer from "../../components/stock/StockItemComposer.vue"
+import { FOLDING_ROW_EDITOR, isFoldingContext, workOrderRequiredFields } from "./workOrderFolding.js"
 import { applyPlannedEndDate } from "./workOrderDates.js"
-import { changeWorkOrderParty } from "./workOrderAddresses.js"
+import { changeWorkOrderParty, prefillProcessDeliveryLocation } from "./workOrderAddresses.js"
 import { withNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 
-const props = defineProps({ name: { type: String, default: "" }, source: { type: Object, default: () => ({}) }, newDefaults: { type: Object, default: () => ({}) } })
+const props = defineProps({ name: { type: String, default: "" }, source: { type: Object, default: () => ({}) }, newDefaults: { type: Object, default: () => ({}) }, isSimpleCutting: { type: Boolean, default: false } })
 const emit = defineEmits(["saved", "cancel"])
 const toast = useToast()
 const loading = ref(true)
@@ -142,6 +150,7 @@ const form = reactive({})
 const deliverableDetails = ref([])
 const receivableDetails = ref([])
 const selectionContext = ref({})
+const foldingLot = ref(false)
 const dirty = ref(false)
 const sourceRevision = ref(0)
 const discardVisible = ref(false)
@@ -178,7 +187,7 @@ const canSave = computed(() => {
 		? editor.value.fields.filter((field) => isRequired(field.fieldname)).map((field) => field.fieldname)
 		: fallbackRequired
 	const requiredDimensions = dynamicDimensions.value.filter((field) => field.mandatory).map((field) => field.fieldname)
-	return [...new Set([...requiredFields, ...requiredDimensions])].every((fieldname) => hasValue(form[fieldname]))
+	return workOrderRequiredFields([...new Set([...requiredFields, ...requiredDimensions])], foldingLot.value).every((fieldname) => hasValue(form[fieldname]))
 })
 const hasRows = computed(() => deliverableDetails.value.some((group) => group.items?.length) && (noReceivables.value || receivableDetails.value.some((group) => group.items?.length)))
 const calculationMode = computed(() => editor.value.calculation_contexts?.fabric ? "calculate_fabric" : editor.value.calculation_contexts?.garment ? "calculate_garment" : "")
@@ -257,6 +266,7 @@ async function applyEditor(loadedEditor) {
 	deliverableDetails.value = clone(editor.value.deliverable_details)
 	receivableDetails.value = clone(editor.value.receivable_details)
 	selectionContext.value = clone(editor.value.selection_context || {})
+	foldingLot.value = isFoldingContext(editor.value)
 	if (!props.name && !duplicateFrom.value) await applyNewDefaults()
 	dirty.value = false
 }
@@ -268,7 +278,8 @@ async function applyNewDefaults() {
 	Object.assign(form, withNewDocumentDefaults(form, plain))
 	for (const [fieldname, value] of Object.entries({ process_name, lot })) if (isEmpty(fieldname, value)) await applySourceChange(fieldname, value)
 	if (isEmpty("item", item) && (selectionContext.value.options || []).some((row) => row.item === item)) applyItemChange(item)
-	for (const [fieldname, value] of Object.entries({ supplier, delivery_location })) if (isEmpty(fieldname, value)) await changeParty(fieldname, value)
+	const defaultDeliveryLocation = delivery_location || getDefaultFromSupplier()
+	for (const [fieldname, value] of Object.entries({ supplier, delivery_location: defaultDeliveryLocation })) if (isEmpty(fieldname, value)) await changeParty(fieldname, value)
 }
 function markDirty() { if (!loading.value) dirty.value = true }
 function changePlannedEndDate(value) { applyPlannedEndDate(form, value); markDirty() }
@@ -299,12 +310,17 @@ async function applySourceChange(fieldname, value) {
 	saving.value = "source"; error.value = ""
 	try {
 		let context = { options: [], item_options: [] }
-		if (candidate.lot && candidate.process_name) context = await getWorkOrderSelectionContext(candidate.lot, candidate.process_name)
-		else if (candidate.lot) {
+		let folding = false
+		if (candidate.lot && candidate.process_name) {
+			context = await getWorkOrderSelectionContext(candidate.lot, candidate.process_name)
+			folding = isFoldingContext(context)
+		} else if (candidate.lot) {
 			const lot = await getDoc("SD YRP Lot", candidate.lot)
-			if (lot.item) context = { options: [{ item: lot.item, production_detail: lot.production_detail }], item_options: [lot.item] }
+			folding = isFoldingContext(lot)
+			if (lot.item && !folding) context = { options: [{ item: lot.item, production_detail: lot.production_detail }], item_options: [lot.item] }
 		}
 		form[fieldname] = value
+		foldingLot.value = folding
 		selectionContext.value = context || {}
 		if (!(context.options || []).some((row) => row.item === form.item && row.production_detail === form.production_detail)) { form.item = ""; form.production_detail = "" }
 		const item = defaultOption(form.item, context.item_options || [])
@@ -313,6 +329,7 @@ async function applySourceChange(fieldname, value) {
 			form.production_detail = (context.options || []).find((option) => option.item === item)?.production_detail || ""
 		}
 		clearCalculatedRows(); markDirty(); sourceRevision.value += 1
+		if (fieldname === "process_name") await prefillProcessDeliveryLocation(form, value, changeDeliveryLocation)
 	} catch (reason) { error.value = reason?.message || "Unable to validate this Work Order source."; sourceRevision.value += 1 }
 	finally { saving.value = ""; await applyNextSourceChange() }
 }
@@ -360,6 +377,7 @@ function sourceConfirmationVisibilityChanged(visible) {
 	sourceRevision.value += 1
 }
 function clearCalculatedRows() { deliverableDetails.value = []; receivableDetails.value = []; editor.value.calculated_items = []; editor.value.calculation_contexts = {} }
+function loadFoldingItemSchema(_operation, item) { return getWorkOrderItemSchema(item) }
 function searchAllowedItems(text) {
 	const needle = String(text || "").toLowerCase()
 	return Promise.resolve((selectionContext.value.item_options || []).filter((item) => String(item).toLowerCase().includes(needle)).map((item) => ({ name: item, label: item })))
@@ -372,7 +390,7 @@ async function calculationChanged() { await load() }
 async function save(submit) {
 	saving.value = submit ? "submit" : "draft"; error.value = ""; saveGeneration += 1
 	try {
-		const payload = await saveWorkOrder({ ...form, deliverable_details: clone(deliverableDetails.value), receivable_details: clone(receivableDetails.value) }, { name: props.name, submit, expectedModified: editor.value.modified })
+		const payload = await saveWorkOrder({ ...form, ...(props.isSimpleCutting && !props.name ? { sd_is_simple_cutting: 1 } : {}), deliverable_details: clone(deliverableDetails.value), receivable_details: clone(receivableDetails.value) }, { name: props.name, submit, expectedModified: editor.value.modified })
 		const record = payload?.record || {}
 		dirty.value = false; allowNavigation = true
 		toast.add({ severity: "success", summary: submit ? "Work Order submitted" : "Work Order saved", detail: record.name || "Your changes are saved.", life: 3500 })

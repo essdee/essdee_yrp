@@ -138,7 +138,7 @@ const sides = [
 	{ field: "item_attributes", title: "Item Attributes", options: "item_attribute_options" },
 	{ field: "bom_item_attributes", title: "BOM Item Attributes", options: "bom_attribute_options" },
 ]
-const readOnly = computed(() => props.readonly || editor.readonly || Boolean(detail.value?.is_shared))
+const readOnly = computed(() => props.readonly || !editor.canEditMappings || Boolean(detail.value?.is_shared))
 const columns = computed(() => detail.value?.columns || { item: [], bom: [], same: [], all_same: false })
 const tablesChanged = computed(() => JSON.stringify(tables.value) !== generatedTables.value)
 const output = computed(() => mappingOutput(rows.value, columns.value))
@@ -258,6 +258,13 @@ async function save() {
 .bom-mapping-problem { display: block; margin-top: 2px; color: var(--erp-danger); white-space: normal; }
 .bom-mapping-included { color: var(--erp-danger); }
 .bom-mapping-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 700px) { .bom-mapping-sides { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .bom-mapping-sides { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+	.bom-mapping-side { overflow-x: auto; }
+	.bom-mapping-attributes :deep(.p-select) { min-width: 140px; }
+	.bom-mapping-selection { flex-wrap: wrap; justify-content: flex-start; }
+	.bom-mapping-fill { flex-wrap: wrap; }
+	.bom-mapping-checkbox { width: 20px; height: 20px; }
+}
 </style>
 

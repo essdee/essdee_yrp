@@ -52,12 +52,15 @@
 <script setup>
 import Button from "primevue/button"
 import { computed, ref, watch } from "vue"
+import { useRoute } from "vue-router"
 
+import { getDoc } from "../../api/frappe.js"
 import ListView from "../../components/common/ListView.vue"
 import StockDocumentDialog from "./StockDocumentDialog.vue"
 import { takeNewDocumentDefaults } from "../../utils/newDocumentDefaults.js"
 
 const props = defineProps({ capability: { type: Object, required: true } })
+const route = useRoute()
 
 const definitions = {
 	stock_entry: { label: "Stock Entry", icon: "pi pi-sign-out", mark: "SE", columns: ["purpose", "posting_date", "from_warehouse", "to_warehouse"], minWidth: "980px" },
@@ -78,9 +81,50 @@ const selectedDocument = ref({ name: "", docstatus: 0, modified: "" })
 const newDefaults = ref({})
 const activeCapability = computed(() => props.capability.operations?.[activeOperation.value] || null)
 const activeDefinition = computed(() => definitions[activeOperation.value] || { mark: "ST", columns: [], minWidth: "900px" })
+let queryOpenSequence = 0
+let lastOpenedQuery = ""
+
+function queryParam(value) {
+	return String(Array.isArray(value) ? value[0] || "" : value || "").trim()
+}
+
+async function openFromQuery() {
+	const name = queryParam(route?.query?.name)
+	const requestedOperation = queryParam(route?.query?.operation)
+	const operationKey = requestedOperation && props.capability.operations?.[requestedOperation]
+		? requestedOperation
+		: (!requestedOperation ? activeOperation.value : "")
+	if (requestedOperation && props.capability.operations?.[requestedOperation]) {
+		activeOperation.value = requestedOperation
+	}
+	if (!name || !operationKey || !props.capability.operations?.[operationKey]) return
+	const signature = `${operationKey}:${name}`
+	if (signature === lastOpenedQuery) return
+	lastOpenedQuery = signature
+	const sequence = ++queryOpenSequence
+	const doctype = props.capability.operations[operationKey].doctype
+	let docstatus = 1
+	let modified = ""
+	try {
+		const doc = await getDoc(doctype, name)
+		if (sequence !== queryOpenSequence) return
+		docstatus = Number(doc?.docstatus ?? 1)
+		modified = doc?.modified || ""
+	} catch {
+		if (sequence !== queryOpenSequence) return
+	}
+	newDefaults.value = {}
+	selectedDocument.value = { name, docstatus, modified }
+	documentVisible.value = true
+}
 
 watch(operations, (available) => {
 	if (!available.some((operation) => operation.key === activeOperation.value)) activeOperation.value = available[0]?.key || ""
+	openFromQuery()
+}, { immediate: true })
+
+watch(() => [route?.query?.operation, route?.query?.name], () => {
+	openFromQuery()
 })
 
 function createDocument() {
@@ -152,8 +196,8 @@ function documentChanged() { listView.value?.refresh?.(true) }
 	.stock-operation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 640px) {
 	.stock-operation-grid { gap: 7px; }
-	.stock-operation-card { min-height: 44px; padding: 0 9px; font-size: 0.72rem; line-height: 1.15; }
+	.stock-operation-card { min-height: 44px; padding: 0 9px; font-size: var(--erp-font-size-caption); line-height: 1.15; }
 }
 </style>
