@@ -11,6 +11,10 @@ export function getItemConversionItemSchema(item) {
 	return callRead(`${METHOD}.get_item_conversion_item_schema`, { item })
 }
 
+export function searchItemConversionAttribute(item, attribute, text = "") {
+	return callMethod("yrp.yrp.doctype.yrp_item.yrp_item.search_item_attribute_values", { txt: text, attribute, item })
+}
+
 export function saveItemConversion(values, options = {}) {
 	return callMethod(`${METHOD}.save_item_conversion`, {
 		values,

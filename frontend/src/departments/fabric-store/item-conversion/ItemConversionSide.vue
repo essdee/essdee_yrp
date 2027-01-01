@@ -9,8 +9,8 @@
 			<FormField class="conversion-side__wide" :field="itemField" :model-value="side.item" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="changeItem" />
 			<p v-if="loadingSchema" class="conversion-side__hint">Loading item attributes…</p>
 			<template v-else-if="side.item && schema">
-				<FormField v-for="field in attributeFields" :key="field.fieldname" :field="field" :model-value="side.attributes?.[field.attribute]" :disabled="readOnly" @update:model-value="updateAttribute(field.attribute, $event)" />
-				<FormField v-if="primaryField" :field="primaryField" :model-value="side.primary_value" :required="!readOnly" :disabled="readOnly" @update:model-value="update({ primary_value: $event })" />
+				<FormField v-for="field in attributeFields" :key="field.fieldname" :field="field" :model-value="side.attributes?.[field.attribute]" :search-handler="(text) => searchItemConversionAttribute(side.item, field.attribute, text)" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="updateAttribute(field.attribute, $event)" />
+				<FormField v-if="primaryField" :field="primaryField" :model-value="side.primary_value" :search-handler="searchSize" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="update({ primary_value: $event })" />
 			</template>
 			<FormField :field="lotField" :model-value="side.lot" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="update({ lot: $event })" />
 			<FormField :field="receivedTypeField" :model-value="side.received_type" :required="!readOnly" :disabled="readOnly" :show-clear="!readOnly" @update:model-value="update({ received_type: $event })" />
@@ -32,10 +32,11 @@
 <script setup>
 import { computed } from "vue"
 
+import { searchItemConversionAttribute } from "../../../api/itemConversion.js"
 import FormField from "../../../components/common/FormField.vue"
 import SecondaryQtyInputs from "../../../components/stock/SecondaryQtyInputs.vue"
 import { secondaryQtyLabel, setSecondaryEntries } from "../../../engine/stock/secondaryQuantities.js"
-import { ITEM_FILTERS, SIDE_LABELS, formatAmount, sideAttributes, sideSecondaryRule, sideUom, sizeOptions, withAttribute } from "./itemConversion.js"
+import { ITEM_FILTERS, SIDE_LABELS, formatAmount, matchingSizes, sideAttributes, sideSecondaryRule, sideUom, withAttribute } from "./itemConversion.js"
 
 const props = defineProps({
 	direction: { type: String, required: true },
@@ -61,17 +62,18 @@ const remarksField = computed(() => ({ fieldname: `${props.direction}_remarks`, 
 const attributeFields = computed(() => sideAttributes(props.schema, props.side).map((attribute, index) => ({
 	fieldname: `${props.direction}_attribute_${index}`,
 	attribute,
-	fieldtype: "Select",
+	fieldtype: "Link",
 	label: attribute,
-	options: (props.schema.attribute_values?.[attribute] || []).join("\n"),
+	options: "Item Attribute Value",
 })))
 const primaryField = computed(() => props.schema?.primary_attribute ? {
 	fieldname: `${props.direction}_primary_value`,
-	fieldtype: "Select",
+	fieldtype: "Link",
 	label: props.schema.primary_attribute,
-	options: sizeOptions(props.schema, props.side).join("\n"),
+	options: "Item Attribute Value",
 } : null)
 
+function searchSize(text) { return matchingSizes(props.schema, props.side, text) }
 function update(changes) { emit("update:side", { ...props.side, ...changes }) }
 function updateSecondary(entries) {
 	const next = { ...props.side }
