@@ -4,6 +4,7 @@
 import json
 
 import frappe
+from frappe.utils import flt
 from six import string_types
 
 
@@ -31,6 +32,8 @@ def get_columns(received_types):
 		{"fieldname": "planned_quantity", "fieldtype": "Int", "label": "Pieces Planned"},
 		{"fieldname": "total_no_of_pieces_delivered", "fieldtype": "Int", "label": "Pieces Delivered"},
 		{"fieldname": "total_no_of_pieces_received", "fieldtype": "Int", "label": "Pieces Received"},
+		{"fieldname": "delivered_weight", "fieldtype": "Float", "label": "Delivered Weight", "precision": 3},
+		{"fieldname": "received_weight", "fieldtype": "Float", "label": "Received Weight", "precision": 3},
 	]
 
 	for t in received_types:
@@ -117,7 +120,9 @@ def get_data(filters, received_types):
 		)
 		billed_map = {row["parent"]: row["billed_qty"] or 0 for row in billed_rows}
 
+	weights = get_cloth_weights(result)
 	for res in result:
+		res.update(weights.get(res["work_order"], {}))
 		res["billed_qty"] = billed_map.get(res["work_order"], 0)
 		received_json = res["received_types_json"]
 		if isinstance(received_json, string_types):
@@ -137,3 +142,48 @@ def get_data(filters, received_types):
 		res.update({"others": others})
 
 	return result
+
+
+def get_cloth_weights(rows):
+	"""Return delivered and received Kg of each cloth process Work Order."""
+	cloth_processes = set(frappe.get_all("YRP Process", {"is_cloth_process": 1}, pluck="name"))
+	names = tuple(row["work_order"] for row in rows if row["process_name"] in cloth_processes)
+	if not names:
+		return {}
+	weights = {name: {"delivered_weight": 0, "received_weight": 0} for name in names}
+	for work_order, weight in get_delivery_weights(names):
+		weights[work_order]["delivered_weight"] += weight
+	for work_order, is_return, weight in get_receipt_weights(names):
+		# A return GRN brings back material that was delivered.
+		if is_return:
+			weights[work_order]["delivered_weight"] -= weight
+		else:
+			weights[work_order]["received_weight"] += weight
+	return {name: {key: flt(weight, 3) for key, weight in row.items()} for name, row in weights.items()}
+
+
+def get_delivery_weights(work_orders):
+	return frappe.db.sql(
+		"""
+		SELECT challan.work_order, SUM(item.stock_qty)
+		FROM `tabYRP Delivery Challan` challan
+		INNER JOIN `tabYRP Delivery Challan Item` item ON item.parent = challan.name
+		WHERE challan.docstatus = 1 AND challan.work_order IN %(names)s AND item.stock_uom = 'Kg'
+		GROUP BY challan.work_order
+		""",
+		{"names": work_orders},
+	)
+
+
+def get_receipt_weights(work_orders):
+	return frappe.db.sql(
+		"""
+		SELECT receipt.against_id, receipt.is_return, SUM(item.stock_qty)
+		FROM `tabYRP Goods Received Note` receipt
+		INNER JOIN `tabYRP Goods Received Note Item` item ON item.parent = receipt.name
+		WHERE receipt.docstatus = 1 AND receipt.against = 'YRP Work Order'
+			AND receipt.against_id IN %(names)s AND item.stock_uom = 'Kg'
+		GROUP BY receipt.against_id, receipt.is_return
+		""",
+		{"names": work_orders},
+	)

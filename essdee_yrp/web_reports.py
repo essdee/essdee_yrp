@@ -277,7 +277,7 @@ def _column_labels(columns) -> dict[str, str]:
 
 
 def planning_work_order_dependency_doctypes(filters=None) -> list[str]:
-	return ["YRP Work Order", "YRP Work Order Calculated Item", "YRP Work Order Deliverables", "YRP Work Order Receivables", "SD YRP MRP Settings", "YRP Production Order", "SD YRP Lot", "Item", "Supplier", "YRP Process", "YRP Item Production Detail", "YRP Goods Received Note", "YRP Goods Received Note Item"]
+	return ["YRP Work Order", "YRP Work Order Calculated Item", "YRP Work Order Deliverables", "YRP Work Order Receivables", "SD YRP MRP Settings", "YRP Production Order", "SD YRP Lot", "Item", "Supplier", "YRP Process", "YRP Item Production Detail", "YRP Goods Received Note", "YRP Goods Received Note Item", "YRP Delivery Challan", "YRP Delivery Challan Item"]
 
 
 def planning_dispatch_dependency_doctypes(filters=None) -> list[str]:
