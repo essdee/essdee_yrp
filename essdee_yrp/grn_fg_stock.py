@@ -10,6 +10,7 @@ from frappe import _
 from frappe.utils import cint, flt, nowdate, nowtime
 from yrp.stock.dimensions import get_dimension_fieldnames
 from yrp.stock.save_stock_items import _resolve_or_create_variant
+from yrp.stock.uom import resolve_item_uom
 
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry import (
 	_validate_warehouse_user,
@@ -326,6 +327,50 @@ def _update_internal_grn_transfer_progress(grn, rows: list[dict], *, cancel: boo
 	grn.transfer_complete = new_complete
 
 
+def _get_issue_valuation_rates(issue_doc) -> dict[str, float]:
+	"""Return exact per-stock-UOM landed valuation rate issued per item by the offsetting Material Issue."""
+	if not issue_doc or not getattr(issue_doc, "name", None):
+		return {}
+	sles = frappe.get_all(
+		"YRP Stock Ledger Entry",
+		filters={
+			"voucher_type": "YRP Stock Entry",
+			"voucher_no": issue_doc.name,
+			"is_cancelled": 0,
+		},
+		fields=["item", "qty", "stock_value_difference", "outgoing_rate", "valuation_rate"],
+		limit_page_length=0,
+	)
+	totals: dict[str, list[float]] = {}
+	fallback: dict[str, float] = {}
+	for sle in sles or []:
+		item = sle.get("item")
+		if not item:
+			continue
+		qty = abs(flt(sle.get("qty")))
+		val = abs(flt(sle.get("stock_value_difference")))
+		if qty > QTY_TOLERANCE and val > QTY_TOLERANCE:
+			bucket = totals.setdefault(item, [0.0, 0.0])
+			bucket[0] += qty
+			bucket[1] += val
+		elif item not in fallback:
+			rate = flt(sle.get("outgoing_rate")) or flt(sle.get("valuation_rate"))
+			if rate > 0:
+				fallback[item] = rate
+
+	rates: dict[str, float] = {}
+	for item, (qty, val) in totals.items():
+		if qty > QTY_TOLERANCE and val > QTY_TOLERANCE:
+			rates[item] = flt(val / qty)
+	for item, rate in fallback.items():
+		rates.setdefault(item, rate)
+	return rates
+
+
+def _uom_conversion_factor(item_variant: str) -> float:
+	return flt(resolve_item_uom(item_variant).get("conversion_factor")) or 1.0
+
+
 def create_fg_stock_entry_for_grn(grn) -> str | None:
 	"""Move received GRN stock into an SD YRP FG Stock Entry without double-counting or bypassing permissions."""
 	if not has_fg_stock_fields(grn) or grn.get(FG_STOCK_LINK_FIELD):
@@ -351,10 +396,10 @@ def create_fg_stock_entry_for_grn(grn) -> str | None:
 	issue_doc = _create_offsetting_material_issue(grn, allocations, payload)
 	_update_internal_grn_transfer_progress(grn, allocations, cancel=False)
 
-	rate_by_variant = {}
-	for alloc in allocations:
-		if flt(alloc.get("rate")) > 0 and alloc["item_variant"] not in rate_by_variant:
-			rate_by_variant[alloc["item_variant"]] = flt(alloc["rate"])
+	# Carry the exact landed stock valuation issued from the GRN lot into the FG lot
+	# (not the GRN draft row's process-cost-only rate). When outgoing valuation is 0
+	# (e.g. loose piece rows), pass 0 so SDYRPFGStockEntry falls back to last SLE rate.
+	issue_stock_rates = _get_issue_valuation_rates(issue_doc)
 
 	fg_doc = frappe.new_doc("SD YRP FG Stock Entry")
 	fg_doc.update(
@@ -373,7 +418,8 @@ def create_fg_stock_entry_for_grn(grn) -> str | None:
 	)
 	for idx, source in enumerate(resolved_items):
 		variant = source["variant"]
-		rate = flt(source.get("rate")) or rate_by_variant.get(variant, 0.0)
+		stock_rate = flt(issue_stock_rates.get(variant))
+		rate = flt(stock_rate * _uom_conversion_factor(variant)) if stock_rate > 0 else 0.0
 		row = {
 			"item_variant": variant,
 			"lot": source.get("lot") or fg_doc.lot or None,

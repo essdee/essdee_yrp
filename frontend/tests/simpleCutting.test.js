@@ -195,8 +195,15 @@ test("Simple Cutting owns dedicated Work Order, Delivery Challan and GRN compone
 	const { webDocumentPath } = await import("../src/router/webDocumentRoutes.js")
 	const router = readFileSync(new URL("../src/router/index.js", import.meta.url), "utf8")
 	assert.match(router, /path: "\/cutting\/work-orders\/:workOrderId", name: "cutting-work-order", component: SimpleWorkOrder/)
+	assert.match(router, /path: "\/cutting\/delivery-challans", name: "cutting-delivery-challans", component: FabricStoreSection,[\s\S]*?ownerOnly:\s*true/)
+	assert.match(router, /path: "\/cutting\/goods-received-notes", name: "cutting-goods-received-notes", component: FabricStoreSection,[\s\S]*?ownerOnly:\s*true/)
 	assert.match(router, /path: "\/cutting\/delivery-challans\/:deliveryChallanId", name: "cutting-delivery-challan", component: SimpleDeliveryChallan/)
 	assert.match(router, /path: "\/cutting\/goods-received-notes\/:goodsReceivedNoteId", name: "cutting-goods-received-note", component: SimpleGoodsReceivedNote/)
+	const fabricSection = readFileSync(new URL("../src/departments/FabricStoreSection.vue", import.meta.url), "utf8")
+	const cutPanelDocs = readFileSync(new URL("../src/departments/cut-panel-store/CutPanelDocuments.vue", import.meta.url), "utf8")
+	assert.match(fabricSection, /ownerOnly:\s*\{\s*type:\s*Boolean/)
+	assert.match(fabricSection, /\[\["owner",\s*"=",\s*user\]\]/)
+	assert.match(cutPanelDocs, /:filters="filters"/)
 	const wo = readFileSync(new URL("../src/departments/cutting/simple/SimpleWorkOrder.vue", import.meta.url), "utf8")
 	const dc = readFileSync(new URL("../src/departments/cutting/simple/SimpleDeliveryChallan.vue", import.meta.url), "utf8")
 	const grn = readFileSync(new URL("../src/departments/cutting/simple/SimpleGoodsReceivedNote.vue", import.meta.url), "utf8")
@@ -255,8 +262,8 @@ test("Layout Builder catalogue exposes Simple Work Order, Simple DC, Simple GRN 
 		["cutting:work-orders", "Simple Work Order", "Work Order", "/cutting/work-orders"],
 		["cutting:simple-delivery-challans", "Simple DC", "Delivery Challan", "/cutting/delivery-challans"],
 		["cutting:simple-goods-received-notes", "Simple GRN", "Goods Received Note", "/cutting/goods-received-notes"],
-		["cutting:simple-reports", "Simple Report", "Reports", "/cutting/simple-reports"],
-		["cutting:compacting-reports", "Compacting Report", "Reports", "/cutting/compacting-reports"],
+		["cutting:simple-reports", "Cutting Reports", "Cutting Reports", "/cutting/simple-reports"],
+		["cutting:compacting-reports", "Compact Report", "Compact Report", "/cutting/compacting-reports"],
 	]
 	for (const [id, builderLabel, uiLabel, to] of expected) {
 		const entry = getCatalogueCard(id)

@@ -138,4 +138,29 @@ class TestSimpleCuttingSecondaryUom(UnitTestCase):
 			{"item_variant": "Trim-1", "set_combination": "{}", "qty": 5},
 		]
 		mapped = compacting_add_lot.get_entered_secondary_quantities(rows)
-		self.assertEqual(mapped, {("Fabric-22", "{}"): [{"uom": "Roll", "qty": 3}]})
+		self.assertEqual(mapped, {("Fabric-22", "{}", ""): [{"uom": "Roll", "qty": 3}]})
+
+	def test_get_entry_fabric_secondary_display_reads_cutting_laysheet_detail(self):
+		from essdee_yrp.cutting.simple import entries as simple_entries
+
+		managed = SecondaryUOMs([{"uom": "Roll", "is_mandatory": 1}])
+		laysheet = frappe._dict(name="CLS-001", total_used_weight=12.5)
+		work_order = frappe._dict(name="WO-1")
+		cloth_rows = [
+			frappe._dict(
+				cloth_item_variant="Fabric-22-White",
+				cloth_type="Main Fabric",
+				colour="White",
+				dia="22 Dia",
+				no_of_rolls=2,
+			)
+		]
+		with (
+			patch.object(frappe, "get_all", return_value=cloth_rows) as mock_get_all,
+			patch("essdee_yrp.cutting.simple.lot_workspace.get_fabric_options", return_value=[]),
+			patch.object(secondary_uom, "get_variant_secondary_uoms", return_value=managed),
+		):
+			display = simple_entries.get_entry_fabric_secondary_display(laysheet, work_order)
+
+		self.assertEqual(mock_get_all.call_args.args[0], "SD YRP Cutting LaySheet Detail")
+		self.assertEqual(display, "2 Roll")

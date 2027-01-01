@@ -1,6 +1,6 @@
 <template>
 	<DepartmentPage
-		title="Reports"
+		title="Cutting Reports"
 		back-to="/cutting"
 		back-label="Cutting"
 		:show-title="false"
@@ -8,10 +8,10 @@
 		full-width
 		inline-navigation
 	>
-		<section class="cutting-reports erp-workspace" aria-label="Reports">
+		<section class="cutting-reports erp-workspace" aria-label="Cutting Reports">
 			<div class="simple-reports-nav">
 				<InlinePageNavigation title-target="simple-reports-title" />
-				<h1 id="simple-reports-title" class="simple-reports-title">Reports</h1>
+				<h1 id="simple-reports-title" class="simple-reports-title">Cutting Reports</h1>
 			</div>
 			<div v-if="loadingPermissions" class="report-permission-loading"><Skeleton height="3rem" /><Skeleton height="14rem" /></div>
 			<WorkspaceLoadError v-else-if="permissionError" title="Reports could not be loaded" :message="permissionError" :loading="loadingPermissions" @retry="load" />

@@ -1,5 +1,5 @@
 <template>
-	<ListView :doctype="capability.doctype" :title="title" :search-placeholder="`Search ${title}…`" :name-column-label="label" :row-mark="isDelivery ? 'DC' : 'GRN'" :default-columns="columns" viewport-bounded clickable @row-click="openDocument">
+	<ListView :doctype="capability.doctype" :title="title" :search-placeholder="`Search ${title}…`" :name-column-label="label" :row-mark="isDelivery ? 'DC' : 'GRN'" :default-columns="columns" :filters="filters" viewport-bounded clickable @row-click="openDocument">
 		<template v-if="newRouteName && capability.can_create" #toolbar-actions>
 			<Button :label="`New ${label}`" icon="pi pi-plus" @click="router.push({ name: newRouteName })" />
 		</template>
@@ -16,6 +16,7 @@ import { openListDocument } from "../../router/listDocumentNavigation.js"
 /** Every Delivery Challan or GRN, narrowed only by the status tabs and filters the user sets; departments pass their page and new-document routes. */
 const props = defineProps({
 	capability: { type: Object, required: true },
+	filters: { type: Array, default: () => [] },
 	viewRouteName: { type: String, default: "" },
 	newRouteName: { type: String, default: "" },
 })

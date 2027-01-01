@@ -65,7 +65,8 @@ class TestGrnFgStock(UnitTestCase):
 			"received_by": "Operator",
 			"comments": "Auto FG",
 			"items": [
-				{"item": "Tee", "attributes": {"Size": "M"}, "qty": 8, "uom": "Nos", "received_type": "Accepted", "lot": "LOT-1"}
+				# Draft GRN popup only carries process cost (1.5/Box), while landed SLE rate is 5.0/pc * 5 pcs/Box = 25.0/Box.
+				{"item": "Tee", "attributes": {"Size": "M"}, "qty": 8, "uom": "Box", "rate": 1.5, "received_type": "Accepted", "lot": "LOT-1"}
 			],
 		}
 		grn = frappe._dict(
@@ -82,8 +83,8 @@ class TestGrnFgStock(UnitTestCase):
 					item_variant="Tee-M",
 					quantity=10,
 					ste_received_quantity=0,
-					uom="Nos",
-					rate=25.0,
+					uom="Box",
+					rate=1.5,
 					lot="LOT-1",
 					received_type="Accepted",
 				)
@@ -118,12 +119,17 @@ class TestGrnFgStock(UnitTestCase):
 			return issue_doc if doctype == "YRP Stock Entry" else fg_doc
 
 		detail_meta = SimpleNamespace(get_field=lambda fn: fn in {"lot", "received_type"})
+		issue_sles = [
+			frappe._dict(item="Tee-M", qty=-40.0, stock_value_difference=-200.0, outgoing_rate=5.0, valuation_rate=5.0)
+		]
 		with (
 			patch("essdee_yrp.grn_fg_stock.has_fg_stock_fields", return_value=True),
 			patch("essdee_yrp.grn_fg_stock._validate_warehouse_user") as wh_check,
 			patch("essdee_yrp.grn_fg_stock.get_dimension_fieldnames", return_value=["lot", "received_type"]),
+			patch("essdee_yrp.grn_fg_stock._uom_conversion_factor", return_value=5.0),
 			patch.object(frappe, "has_permission", return_value=True),
 			patch.object(frappe, "get_meta", return_value=detail_meta),
+			patch.object(frappe, "get_all", return_value=issue_sles),
 			patch.object(frappe.db, "exists", side_effect=lambda dt, name: name if dt == "Warehouse" else None),
 			patch("essdee_yrp.grn_fg_stock._resolve_or_create_variant", return_value="Tee-M"),
 			patch.object(frappe, "new_doc", side_effect=fake_new_doc),
@@ -133,7 +139,7 @@ class TestGrnFgStock(UnitTestCase):
 		self.assertEqual(created, "FG-STE-0001")
 		wh_check.assert_called_once_with("WH-FG")
 
-		# Offsetting Material Issue moves -8 out of WH-STORE (LOT-1) without ignore_permissions.
+		# Offsetting Material Issue moves -8 Box out of WH-STORE (LOT-1) without ignore_permissions.
 		self.assertEqual(issue_doc.purpose, "Material Issue")
 		self.assertEqual(issue_doc.from_warehouse, "WH-STORE")
 		self.assertEqual(issue_doc.against, "YRP Goods Received Note")
@@ -144,7 +150,8 @@ class TestGrnFgStock(UnitTestCase):
 		self.assertEqual(len(issue_rows), 1)
 		self.assertEqual((issue_rows[0]["item"], issue_rows[0]["qty"], issue_rows[0]["lot"]), ("Tee-M", 8.0, "LOT-1"))
 
-		# FG Stock Entry links the offsetting Stock Entry and submits WITHOUT ignore_permissions.
+		# FG Stock Entry links the offsetting Stock Entry, submits WITHOUT ignore_permissions,
+		# and carries the exact landed valuation rate (5.0/pc * 5 pcs/Box = 25.0/Box), not process cost (1.5).
 		self.assertEqual(fg_fields["stock_entry"], "YRP-STE-ISSUE-1")
 		self.assertFalse(fg_doc.flags.get("ignore_permissions"))
 		fg_doc.insert.assert_called_once_with()
@@ -152,6 +159,7 @@ class TestGrnFgStock(UnitTestCase):
 		grn.db_set.assert_called_once_with("sd_fg_stock_entry", "FG-STE-0001", update_modified=False)
 		self.assertEqual(len(fg_rows), 1)
 		self.assertEqual((fg_rows[0]["item_variant"], fg_rows[0]["qty"], fg_rows[0]["rate"]), ("Tee-M", 8.0, 25.0))
+		self.assertEqual(fg_rows[0]["allow_zero_valuation_rate"], 0)
 
 	def test_create_fg_stock_rejects_qty_exceeding_grn_and_blocks_unauthorized_warehouse(self):
 		payload = {
