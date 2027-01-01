@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 
-import { conversionPreview, emptySide, inheritDimensions, sideAttributes, sideProblems, sideSaveValues, sideUom, valuationArgs, withAttribute } from "../src/departments/fabric-store/item-conversion/itemConversion.js"
+import { conversionPreview, emptySide, inheritDimensions, matchingSizes, sideAttributes, sideProblems, sideSaveValues, sideUom, valuationArgs, withAttribute } from "../src/departments/fabric-store/item-conversion/itemConversion.js"
 import { ACCESSORY_STORE_WORKSPACE_KEYS, storeWorkspaces } from "../src/departments/fabric-store/storeWorkspaces.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
 import { PURCHASE_STORE_WORKSPACE_KEYS } from "../src/departments/purchase/purchaseViews.js"
@@ -88,4 +88,14 @@ test("a Stage-dependent item asks only for the attributes and UOM of the chosen 
 	const args = valuationArgs(side, schema, { warehouse: "S-1" })
 	assert.equal(args.uom, "Box")
 	assert.deepEqual(JSON.parse(args.attributes), { Stage: "Pack", Size: "M" })
+})
+
+test("attributes and size are searchable Link fields", () => {
+	const side = source("../src/departments/fabric-store/item-conversion/ItemConversionSide.vue")
+	assert.ok(!side.includes('fieldtype: "Select"'))
+	assert.ok(side.includes("searchItemConversionAttribute(side.item, field.attribute, text)"))
+	const schema = { primary_attribute: "Size", primary_attribute_values: ["15", "S", "50", "5"] }
+	assert.deepEqual(matchingSizes(schema, emptySide()), ["15", "S", "50", "5"])
+	assert.deepEqual(matchingSizes(schema, emptySide(), "5"), ["50", "5", "15"])
+	assert.deepEqual(matchingSizes(schema, emptySide(), "s"), ["S"])
 })

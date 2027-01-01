@@ -46,8 +46,13 @@ export function sideSecondaryRule(schema, side) {
 	return secondaryRule(stageSecondaryRule(schema, side?.attributes?.[schema?.dependent_attribute]))
 }
 
-export function sizeOptions(schema, side) {
-	return stageDetails(schema, side)?.primary_attribute_values || schema?.primary_attribute_values || []
+/** The side's sizes that contain the typed text, sizes starting with it first. */
+export function matchingSizes(schema, side, text = "") {
+	const sizes = stageDetails(schema, side)?.primary_attribute_values || schema?.primary_attribute_values || []
+	const query = String(text || "").trim().toLowerCase()
+	const matches = sizes.filter((size) => String(size).toLowerCase().includes(query))
+	const startsWith = (size) => String(size).toLowerCase().startsWith(query)
+	return [...matches.filter(startsWith), ...matches.filter((size) => !startsWith(size))]
 }
 
 /** Set one attribute and drop the ones the new dependent value no longer takes. */
