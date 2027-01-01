@@ -1,6 +1,6 @@
 export const WAGE_FIELDS = ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "payable_days", "gross_salary", "pf", "esi", "welfare_fund"]
 export const DRAFT_DEDUCTION_FIELDS = ["canteen", "canteen_amount"]
-export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "advance", "leave", "other_deductions", "employee_via_cash", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
+export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "welfare_fund", "advance", "leave", "other_deductions", "employee_via_cash", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
 export const TEXT_FIELDS = new Set(["salary_mode", "method", "deduction_remarks"])
 export const CHECK_FIELDS = new Set(["canteen", "employee_via_cash"])
 export const SALARY_MODES = ["", "Cash", "Bank", "Cheque"]
@@ -374,11 +374,13 @@ const STEP_COLUMNS = {
 		column("sd_esic", "ESIC", { kind: "yes-no", title: "From Employee" }),
 		column("pf", "PF", { kind: "edit", sortable: true }),
 		column("esi", "ESI", { kind: "edit", sortable: true }),
+		column("welfare_fund", "Welfare", { kind: "edit", sortable: true, title: "Default from Essdee Attendance Settings (applied when Salary > 0)" }),
 		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }),
 		NET,
 	],
 	deductions: [
-		column("salary_amount", "Salary"), column("pf", "PF"), column("esi", "ESI"), OPTIONAL.welfare_fund,
+		column("salary_amount", "Salary"), column("pf", "PF"), column("esi", "ESI"),
+		column("welfare_fund", "Welfare", { kind: "edit", sortable: true, title: "Default from Essdee Attendance Settings (applied when Salary > 0)" }),
 		column("canteen_amount", "Canteen", { kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
 		column("advance_balance", "Advance balance", { short: "Balance", muted: true, sortable: true }),
 		column("yrp_advance", "YRP Adv", { muted: true, info: true, blankZero: true, sortable: true, title: "YRP Work Entry advance for this period (added to Advance Ledger on submit)" }),
@@ -394,7 +396,7 @@ const VIEW_COLUMNS = {
 	hostel: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	migrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	nonmigrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
-	pf: { keys: ["sd_minimum_wages", "hra_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "net_amount"] },
+	pf: { keys: ["sd_minimum_wages", "hra_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "pf_salary", "hra", "ot_amount", "pf_gross", "salary_amount", "pf", "esi", "welfare_fund", "net_amount"] },
 	nopf: { keys: ["salary_amount", "sd_uan", "sd_esic", "net_amount"] },
 	advanceBalance: { keys: ["salary_amount", "advance_balance", "yrp_advance", "advance", "net_amount"], mode: true },
 	viaCash: { keys: ["salary_amount", "via_cash", "net_amount"], mode: true },

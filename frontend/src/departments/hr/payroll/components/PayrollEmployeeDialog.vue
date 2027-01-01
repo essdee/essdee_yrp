@@ -139,7 +139,7 @@ const STAY_FIELDS = [{ key: "canteen", label: "Canteen", kind: "check", locked: 
 const WAGE_GROUP = [
 	{ key: "shift_count", label: "Shifts", step: 0.25 }, { key: "shift_rate", label: "Rate ₹" }, { key: "shift_amount", label: "Shift amount ₹" },
 	{ key: "piece_amount", label: "Piece amount ₹" }, { key: "salary_amount", label: "Salary ₹" }, { key: "payable_days", label: "General shifts", step: 0.25 },
-	{ key: "gross_salary", label: "PF gross ₹" }, { key: "welfare_fund", label: "Welfare fund ₹" },
+	{ key: "gross_salary", label: "PF gross ₹" },
 ]
 const DEDUCTION_GROUP = [
 	{ key: "salary_mode", label: "Salary mode", options: SALARY_MODES }, { key: "method", label: "Slip method", options: SLIP_METHODS },
@@ -158,7 +158,7 @@ const groups = computed(() => {
 	const draftStatus = props.status === "Draft"
 	const list = [
 		{ title: "Wages", fields: [...WAGE_GROUP, ...(draftStatus ? STAY_FIELDS : [])] },
-		{ title: "PF & ESI", fields: [{ key: "pf", label: "PF ₹" }, { key: "esi", label: "ESI ₹" }] },
+		{ title: "PF & ESI", fields: [{ key: "pf", label: "PF ₹" }, { key: "esi", label: "ESI ₹" }, { key: "welfare_fund", label: "Welfare fund ₹" }] },
 		{ title: "Deductions & additions", fields: [...(draftStatus ? [] : STAY_FIELDS), ...DEDUCTION_GROUP] },
 	]
 	return list.map((group) => ({ ...group, open: group.fields.some((field) => field.kind !== "readonly" && isOpen(field.key)) }))

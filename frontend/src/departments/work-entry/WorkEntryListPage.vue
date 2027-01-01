@@ -62,7 +62,7 @@
 				</template>
 
 				<template #cell-total_qty="{ row }">
-					<span>{{ entryQtyDisplay(row) }}</span>
+					<span class="we-qty-inline" :title="entryQtyDisplay(row)">{{ entryQtyDisplay(row) }}</span>
 				</template>
 
 				<template #cell-total_amount="{ row }">
@@ -70,8 +70,8 @@
 				</template>
 
 				<template #cell-lots="{ row }">
-					<span v-if="rowLots(row.name).length" class="we-click-list" :title="rowLots(row.name).join(', ')">
-						<template v-for="(lot, index) in rowLots(row.name).slice(0, 3)" :key="lot">
+					<span v-if="rowLots(row.name).length" class="we-click-list we-click-list--lot" :title="rowLots(row.name).join(', ')">
+						<template v-for="(lot, index) in rowLots(row.name).slice(0, 1)" :key="lot">
 							<span v-if="index > 0" class="we-click-sep">, </span>
 							<span
 								class="we-click-filter we-click-filter--lot"
@@ -80,14 +80,14 @@
 								{{ lot }}
 							</span>
 						</template>
-						<span v-if="rowLots(row.name).length > 3" class="we-click-more">+{{ rowLots(row.name).length - 3 }}</span>
+						<span v-if="rowLots(row.name).length > 1" class="we-click-more">+{{ rowLots(row.name).length - 1 }}</span>
 					</span>
 					<span v-else class="we-muted">—</span>
 				</template>
 
 				<template #cell-items="{ row }">
-					<span v-if="rowItems(row.name).length" class="we-click-list" :title="rowItems(row.name).map((i) => i.item_name).join(', ')">
-						<template v-for="(entry, index) in rowItems(row.name).slice(0, 2)" :key="entry.item">
+					<span v-if="rowItems(row.name).length" class="we-click-list we-click-list--item" :title="rowItems(row.name).map((i) => i.item_name).join(', ')">
+						<template v-for="(entry, index) in rowItems(row.name).slice(0, 1)" :key="entry.item">
 							<span v-if="index > 0" class="we-click-sep">, </span>
 							<span
 								class="we-click-filter"
@@ -96,13 +96,13 @@
 								{{ entry.item_name }}
 							</span>
 						</template>
-						<span v-if="rowItems(row.name).length > 2" class="we-click-more">+{{ rowItems(row.name).length - 2 }}</span>
+						<span v-if="rowItems(row.name).length > 1" class="we-click-more">+{{ rowItems(row.name).length - 1 }}</span>
 					</span>
 					<span v-else class="we-muted">—</span>
 				</template>
 
 				<template #cell-operations="{ row }">
-					<span v-if="rowOperations(row.name).length" class="we-click-list" :title="rowOperations(row.name).join(', ')">
+					<span v-if="rowOperations(row.name).length" class="we-click-list we-click-list--op" :title="rowOperations(row.name).join(', ')">
 						<template v-for="(op, index) in rowOperations(row.name)" :key="op">
 							<span v-if="index > 0" class="we-click-sep">, </span>
 							<span
@@ -206,8 +206,8 @@ const extraColumns = computed(() => (
 		]
 ))
 const columnLabels = {
-	total_qty: "Total Qty",
-	total_amount: "Total Value",
+	total_qty: "Qty",
+	total_amount: "Value",
 }
 
 const customBulkActions = computed(() => [
@@ -362,15 +362,36 @@ onMounted(async () => {
 	padding-top: 0;
 }
 
+.we-dc-list :deep(.p-datatable-thead > tr > th) {
+	white-space: nowrap;
+	padding-inline: 9px;
+}
+
+.we-dc-list :deep(.p-datatable-tbody > tr > td) {
+	padding-inline: 9px;
+}
+
+.we-dc-list :deep(.p-datatable-thead > tr > th.list-number-column),
+.we-dc-list :deep(.p-datatable-tbody > tr > td.list-number-column) {
+	padding-right: 14px;
+}
+
+.we-dc-list :deep(.p-datatable-column-header-content) {
+	flex-wrap: nowrap;
+	white-space: nowrap;
+}
+
 .we-emp-inline {
 	display: inline-flex;
 	align-items: baseline;
 	gap: 6px;
-	max-width: min(26vw, 280px);
+	max-width: 155px;
 	overflow: hidden;
+	vertical-align: bottom;
 }
 
 .we-emp-name {
+	min-width: 0;
 	overflow: hidden;
 	color: var(--erp-text-secondary);
 	font-weight: 500;
@@ -385,10 +406,20 @@ onMounted(async () => {
 	font-size: var(--erp-font-size-min);
 }
 
+.we-qty-inline {
+	display: inline-block;
+	max-width: 105px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	vertical-align: bottom;
+}
+
 .we-amount-value {
 	color: var(--erp-text);
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .we-muted {
@@ -399,14 +430,29 @@ onMounted(async () => {
 	display: inline-flex;
 	flex-wrap: nowrap;
 	align-items: center;
-	max-width: min(28vw, 320px);
+	max-width: 175px;
 	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
+	vertical-align: bottom;
+}
+
+.we-click-list--lot {
+	max-width: 145px;
+}
+
+.we-click-list--item {
+	max-width: 150px;
+}
+
+.we-click-list--op {
+	max-width: 85px;
 }
 
 .we-click-filter {
-	width: fit-content;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	cursor: pointer;
 	border-radius: 4px;
 	text-decoration-color: transparent;
@@ -426,10 +472,12 @@ onMounted(async () => {
 }
 
 .we-click-sep {
+	flex: 0 0 auto;
 	color: var(--erp-text-muted);
 }
 
 .we-click-more {
+	flex: 0 0 auto;
 	margin-left: 4px;
 	color: var(--erp-text-muted);
 	font-size: var(--erp-font-size-min);
