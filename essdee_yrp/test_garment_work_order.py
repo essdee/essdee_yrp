@@ -235,6 +235,45 @@ class TestGarmentWorkOrderPlannedQuantity(TestCase):
 		work_order.save.assert_called_once()
 
 
+class TestCuttingReceivedDia(TestCase):
+	def calculate(self, process_name):
+		module = "essdee_yrp.garment_work_order"
+		work_order = MagicMock(docstatus=0, process_name=process_name, lot="LOT-1")
+		work_order.get.return_value = 0
+		ipd = frappe._dict(cutting_process="Cutting", stiching_process="Stitching")
+		received = [{"item_variant": "OE-28-Navy", "qty": 10}]
+		with (
+			patch(f"{module}.frappe.get_doc", side_effect=[work_order, frappe._dict(name="LOT-1")]),
+			patch(f"{module}.frappe.get_cached_doc", return_value=ipd),
+			patch(f"{module}._validate_garment_work_order"),
+			patch(f"{module}._validated_demands", return_value=[
+				{"item_variant": "V-S", "qty": 5, "table_index": 0, "row_index": 0, "set_combination": {}}
+			]),
+			patch(f"{module}.calculate_garment_process_rows", return_value=(
+				[{"item_variant": "OE-26-Navy", "qty": 10}], [{"item_variant": "V-Front", "qty": 5}]
+			)),
+			patch(f"{module}._processes", return_value=[process_name]),
+			patch(f"{module}.apply_received_dias", return_value=received),
+			patch(f"{module}.normalize_item_matrix_row_indexes", side_effect=lambda value: value),
+			patch(f"{module}.frappe.db.get_single_value", return_value="Accepted"),
+			patch(f"{module}._filter_child_fields", side_effect=lambda _doctype, value: value),
+			patch(f"{module}._colour_summary", return_value=""),
+			patch(f"{module}._update_cutting_tracking_json"),
+		):
+			calculate_garment_work_order("WO-1", [])
+		return [
+			call.args[1]["item_variant"]
+			for call in work_order.append.call_args_list
+			if call.args[0] == "deliverables"
+		]
+
+	def test_cutting_delivers_the_received_dia(self):
+		self.assertEqual(self.calculate("Cutting"), ["OE-28-Navy"])
+
+	def test_other_processes_keep_their_calculated_items(self):
+		self.assertEqual(self.calculate("Printing"), ["OE-26-Navy"])
+
+
 class TestGarmentCalculateQuantity(TestCase):
 	def test_entered_quantity_above_the_lot_cut_quantity_is_used_as_entered(self):
 		module = "essdee_yrp.garment_work_order"
