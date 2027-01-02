@@ -97,7 +97,7 @@ def get_pc_attribute_values(
 
 	ipd_name = _resolve_ipd_name(item, lot, process_name)
 	if not ipd_name and is_folding_lot(lot):
-		return base_process_cost.get_pc_attribute_values(item, attribute, for_link)
+		return get_folding_lot_attribute_values(item, attribute, for_link)
 	if not ipd_name:
 		frappe.throw(_("Item {0} has no Item Production Detail in Lot {1}.").format(item, lot))
 	frappe.has_permission("YRP Item Production Detail", "read", doc=ipd_name, throw=True)
@@ -140,6 +140,22 @@ def get_pc_attribute_values(
 		}
 		for value in dict.fromkeys(value for value in values if value)
 	]
+
+
+def get_folding_lot_attribute_values(item, attribute, for_link=0):
+	"""Values mapped on the Item; an Item attribute without mapped values allows all of them."""
+	rows = base_process_cost.get_pc_attribute_values(item, attribute, for_link)
+	if rows or not item:
+		return rows
+	if attribute not in [row.attribute for row in frappe.get_cached_doc("Item", item).attributes]:
+		return []
+	values = frappe.get_all(
+		attribute_db.MASTER,
+		filters={"attribute_name": attribute},
+		pluck="name" if frappe.utils.cint(for_link) else "attribute_value",
+		order_by="attribute_value",
+	)
+	return [{"attribute_value": value, "price": 0, "min_order_qty": 0} for value in values]
 
 
 def _check_process_cost_permissions(*, item=None, lot=None, process_name=None):
