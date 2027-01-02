@@ -796,8 +796,6 @@ def _new_consumption_plan_kind(grn):
 		return "cutting"
 	if is_manual_entry_grn(grn):
 		return "manual"
-	if grn.get("includes_packing"):
-		return "packing"
 
 	from essdee_yrp.garment_grn import (
 		_is_identity_garment_grn,
@@ -805,10 +803,12 @@ def _new_consumption_plan_kind(grn):
 		_is_stitching_packing_grn,
 	)
 
-	if _is_stitching_garment_grn(grn):
-		return "stitching"
 	if _is_stitching_packing_grn(grn):
 		return "stitching_packing"
+	if grn.get("includes_packing"):
+		return "packing"
+	if _is_stitching_garment_grn(grn):
+		return "stitching"
 
 	if _is_identity_garment_grn(grn):
 		return "identity"

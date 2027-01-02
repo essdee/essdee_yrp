@@ -19,7 +19,11 @@ IPD = frappe._dict(
 	is_set_item=0,
 )
 LOT = frappe._dict(name="LOT-1")
-PROCESSES = {"Stitching and Packing": ["Stitching", "Packing"], "Stitching": ["Stitching"]}
+PROCESSES = {
+	"Stitching and Packing": ["Stitching", "Packing"],
+	"Ironing and Packing": ["Ironing", "Packing"],
+	"Stitching": ["Stitching"],
+}
 
 
 def _deliverable(name, item_variant, set_combination="{}", qty=100, stock_update=0):
@@ -167,8 +171,26 @@ class TestStitchingPackingGrn(UnitTestCase):
 		self.assertFalse(_is_stitching_packing_grn(grn))
 		self.assertTrue(_is_stitching_garment_grn(grn))
 
-	def test_packing_flag_keeps_packing_route(self):
-		self.assertFalse(_is_stitching_packing_grn(_grn(includes_packing=1)))
+	def _plan_kind(self, **values):
+		with patch("essdee_yrp.folding_lot.is_folding_lot", return_value=False):
+			return _new_consumption_plan_kind(_grn(includes_packing=1, **values))
+
+	def test_includes_packing_keeps_the_combined_route(self):
+		self.assertEqual(self._plan_kind(), "stitching_packing")
+
+	def test_ironing_and_packing_keeps_packing_route(self):
+		self.work_order = _work_order("Ironing and Packing")
+
+		self.assertEqual(self._plan_kind(), "packing")
+
+	def test_dynamic_packing_keeps_packing_route(self):
+		self.assertEqual(self._plan_kind(packing_calculation_version=2), "packing")
+
+	def test_includes_packing_never_uses_the_stitching_route(self):
+		self.work_order = _work_order("Stitching")
+
+		self.assertFalse(_is_stitching_garment_grn(_grn(includes_packing=1)))
+		self.assertEqual(self._plan_kind(), "packing")
 
 	def _plan_totals(self, pieces):
 		grn = _grn(items=[_packed_boxes(pieces)], flags=frappe._dict(skip_input_stock_check=True))

@@ -349,6 +349,9 @@ def _apply_goods_received_note(state, grn):
 	if stage == "cutting":
 		_apply_panel_receipt(state, grn, _panel_list(state.ipd, process))
 		return
+	if _has_consumed_panels(grn):
+		_apply_consumed_panels(state, grn)
+		return
 	if _is_finishing_process(grn.process_name):
 		_apply_direct_receipt(state, grn)
 		return
@@ -423,6 +426,32 @@ def _apply_migrated_packing_receipt(state, grn):
 		):
 			for row in allocated_rows:
 				state.add_received(row.item_variant, row.set_combination, quantity, output.received_type, grn)
+
+
+def _has_consumed_panels(grn):
+	"""Whether a combined Stitching and Packing receipt has its consumed panels mapped to received boxes."""
+	from essdee_yrp.garment_grn import _is_stitching_packing_grn
+
+	rows = grn.get("grn_deliverables") or []
+	return any(row.get("goods_received_note_item") for row in rows) and _is_stitching_packing_grn(grn)
+
+
+def _apply_consumed_panels(state, grn):
+	"""Count the garments made from the consumed panels; the received rows count boxes."""
+	received_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
+	panels = [
+		frappe._dict(
+			item_variant=row.item_variant,
+			set_combination=row.set_combination,
+			quantity=row.quantity,
+			received_type=received_type,
+		)
+		for row in grn.grn_deliverables
+		if get_parent_item(row.item_variant) == state.ipd.item
+	]
+	receipt = frappe._dict(name=grn.name, posting_date=grn.posting_date, items=panels)
+	process = _process_for_direction(grn.process_name, "delivery")
+	_apply_panel_receipt(state, receipt, _panel_list(state.ipd, process))
 
 
 def _apply_packing_receipt(state, grn):
