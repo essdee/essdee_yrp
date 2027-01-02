@@ -7,11 +7,13 @@ from essdee_yrp.garment_work_order import _aggregate_rows, _packing_rows
 from essdee_yrp.identical_receivables import (
 	get_identical_receivable_groups,
 	has_repeated_receivable_variants,
+	is_merged_receivable_grn,
 	merge_identical_receivable_rows,
 	split_identical_receivable_rows,
 )
 
 RECEIVABLES = "YRP Work Order Receivables"
+MODULE = "essdee_yrp.identical_receivables"
 
 
 def _receivable(name, size, pending, qty=None, cost=20):
@@ -239,3 +241,14 @@ class TestPackedReceivablesAtSource(UnitTestCase):
 			rows = _aggregate_rows(_packing_rows(ipd, frappe._dict(name="LOT-1"), demands))
 
 		self.assertEqual([(row["item_variant"], row["qty"]) for row in rows], [("BOX-75", 20)])
+
+	def test_packing_receipts_merge_only_when_stitching_is_included(self):
+		grn = frappe._dict(against="YRP Work Order", against_id="WO-BOX", includes_packing=1)
+		for stitching_packing in (True, False):
+			with (
+				self.subTest(stitching_packing=stitching_packing),
+				patch(f"{MODULE}._is_stitching_packing_grn", return_value=stitching_packing),
+				patch(f"{MODULE}.is_merged_receivable_work_order", return_value=True),
+				patch(f"{MODULE}.frappe.get_cached_doc", return_value=frappe._dict()),
+			):
+				self.assertEqual(is_merged_receivable_grn(grn), stitching_packing)

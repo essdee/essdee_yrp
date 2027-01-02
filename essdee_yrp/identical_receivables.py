@@ -7,6 +7,8 @@ from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 	get_receivable_allowance,
 )
 
+from essdee_yrp.garment_grn import _is_stitching_packing_grn
+
 RECEIVABLE_DOCTYPE = "YRP Work Order Receivables"
 IDENTITY_FIELDS = (
 	"item_variant",
@@ -31,7 +33,6 @@ SKIP_GRN_FIELDS = (
 	"is_return",
 	"is_rework",
 	"additional_grn",
-	"includes_packing",
 	"cutting_laysheet",
 	"cut_panel_movement",
 	"from_closed_wo_sewing_details",
@@ -71,6 +72,8 @@ def is_merged_receivable_grn(grn):
 	if grn.get("against") != "YRP Work Order" or not grn.get("against_id"):
 		return False
 	if any(grn.get(fieldname) for fieldname in SKIP_GRN_FIELDS):
+		return False
+	if grn.get("includes_packing") and not _is_stitching_packing_grn(grn):
 		return False
 	if (getattr(grn, "flags", None) or {}).get("cloth_execution_locked_work_order"):
 		return False

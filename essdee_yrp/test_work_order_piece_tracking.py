@@ -376,3 +376,47 @@ class TestMigratedPackingReceipt(TestCase):
 
 		received = {data["item_variant"]: data["received"] for data in state.rows if data["received"]}
 		self.assertEqual(received, {"VEST-Black-M": 453, "VEST-Olive-M": 47})
+
+	def _replay_stitching_packing_grn(self, grn_item):
+		state = self._state()
+		state.ipd.item = "VEST"
+		grn = self._grn("YRP-GRN-2", "10:00:00", 100)
+		grn.process_name = "Stitching and Packing"
+		grn.grn_deliverables = [
+			frappe._dict(
+				item_variant=item_variant,
+				set_combination='{"major_colour":"Black"}',
+				quantity=quantity,
+				goods_received_note_item=grn_item,
+			)
+			for item_variant, quantity in (("VEST-Front", 100), ("VEST-Pouch", 200), ("LABEL-M", 100))
+		]
+		with (
+			patch("essdee_yrp.garment_grn._is_stitching_packing_grn", return_value=True),
+			patch.object(piece_tracking, "get_parent_item", side_effect=lambda item: item.split("-")[0]),
+			patch.object(piece_tracking, "_process_for_direction", return_value="Stitching"),
+			patch.object(piece_tracking, "_process_stage", return_value="Pack"),
+			patch.object(piece_tracking, "_is_finishing_process", return_value=True),
+			patch.object(piece_tracking, "_panel_list", return_value=["Front", "Pouch"]),
+			patch.object(piece_tracking.frappe.db, "get_single_value", return_value="Accepted"),
+			patch.object(piece_tracking, "_apply_panel_receipt") as panel_receipt,
+			patch.object(piece_tracking, "_apply_direct_receipt") as direct_receipt,
+		):
+			piece_tracking._apply_goods_received_note(state, grn)
+		return panel_receipt, direct_receipt
+
+	def test_stitching_packing_grn_counts_garments_from_consumed_panels(self):
+		panel_receipt, direct_receipt = self._replay_stitching_packing_grn("OUT-M")
+
+		direct_receipt.assert_not_called()
+		receipt = panel_receipt.call_args.args[1]
+		self.assertEqual(
+			[(row.item_variant, row.quantity) for row in receipt["items"]],
+			[("VEST-Front", 100), ("VEST-Pouch", 200)],
+		)
+
+	def test_old_stitching_packing_grn_without_links_keeps_its_count(self):
+		panel_receipt, direct_receipt = self._replay_stitching_packing_grn(None)
+
+		panel_receipt.assert_not_called()
+		direct_receipt.assert_called_once()

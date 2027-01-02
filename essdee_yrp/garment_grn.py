@@ -815,7 +815,6 @@ def _get_regular_garment_receipt(grn):
 		grn.get("is_return")
 		or grn.get("is_rework")
 		or grn.get("additional_grn")
-		or grn.get("includes_packing")
 		or grn.get("cutting_laysheet")
 		or grn.get("from_closed_wo_sewing_details")
 	):
@@ -832,6 +831,8 @@ def _get_regular_garment_receipt(grn):
 
 def _is_stitching_garment_grn(grn):
 	"""Return whether this is the regular configured Stitching receipt route."""
+	if grn.get("includes_packing"):
+		return False
 	receipt = _get_regular_garment_receipt(grn)
 	if not receipt:
 		return False
@@ -841,8 +842,11 @@ def _is_stitching_garment_grn(grn):
 
 def _is_stitching_packing_grn(grn):
 	"""Return whether this receipt packs boxes for a Stitching-to-Packing group Work Order."""
+	from essdee_yrp.dynamic_packing import is_dynamic_packing_grn
 	from essdee_yrp.garment_work_order import _processes
 
+	if is_dynamic_packing_grn(grn):
+		return False
 	receipt = _get_regular_garment_receipt(grn)
 	if not receipt:
 		return False
