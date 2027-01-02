@@ -748,6 +748,47 @@ class TestFoldingProcessCost(TestFoldingWorkOrder):
 		self.assertTrue(values)
 		self.assertTrue(all(row["attribute_value"] for row in values))
 
+	def unmapped_template_item(self):
+		"""A template Item whose attribute has an empty value mapping, and all values of that attribute."""
+		template, attribute = self.template_item()
+		mapping = frappe.db.get_value(
+			"Item Variant Attribute", {"parent": template, "parenttype": "Item", "attribute": attribute}, "mapping"
+		)
+		frappe.db.delete("YRP Item Item Attribute Mapping Value", {"parent": mapping})
+		frappe.clear_document_cache("YRP Item Item Attribute Mapping", mapping)
+		masters = frappe.get_all(
+			"YRP Item Attribute Value", {"attribute_name": attribute}, ["name", "attribute_value"]
+		)
+		return template, attribute, masters
+
+	def test_unmapped_attribute_offers_all_its_values(self):
+		from essdee_yrp.process_cost import get_pc_attribute_values
+
+		template, attribute, masters = self.unmapped_template_item()
+		process = self.sample.process_name
+		values = get_pc_attribute_values(template, attribute, self.lot, process)
+		self.assertCountEqual([row["attribute_value"] for row in values], [row.attribute_value for row in masters])
+		links = get_pc_attribute_values(template, attribute, self.lot, process, for_link=1)
+		self.assertCountEqual([row["attribute_value"] for row in links], [row.name for row in masters])
+		self.assertEqual(get_pc_attribute_values(template, "_Not On Item", self.lot, process), [])
+
+	def test_web_editor_offers_and_accepts_all_values_of_an_unmapped_attribute(self):
+		from essdee_yrp.merch.process_cost_workspace import get_process_cost_grid, save_process_cost
+
+		template, attribute, masters = self.unmapped_template_item()
+		grid = get_process_cost_grid(self.lot, self.sample.process_name, template, attribute)
+		self.assertCountEqual([row["name"] for row in grid["attribute_values"]], [row.name for row in masters])
+		record = save_process_cost({
+			"lot": self.lot, "process_name": self.sample.process_name, "item": template,
+			"supplier": self.sample.supplier, "attribute": attribute,
+			"from_date": frappe.utils.add_days(frappe.utils.nowdate(), 3650),
+			"tax_slab": frappe.db.get_value("YRP Tax Slab", {"enabled": 1}, "name"),
+			"process_cost_values": [
+				{"attribute_value": grid["attribute_values"][-1]["name"], "min_order_qty": 0, "price": 5}
+			],
+		})["record"]
+		self.assertEqual(record["attribute"], attribute)
+
 	def test_web_editor_lets_a_folding_lot_choose_a_template_item(self):
 		from essdee_yrp.merch.process_cost_workspace import get_process_cost_grid, save_process_cost
 
