@@ -186,7 +186,8 @@ class TestEssdeeWebReportParity(IntegrationTestCase):
 			ignore_prepared_report=True,
 			are_default_filters=True,
 		)
-		actual = run_web_report(key, dict(filters))
+		with patch("yrp.web_reports.jobs.needs_background", return_value=False):
+			actual = run_web_report(key, dict(filters))
 		self.assertTrue(expected["result"], f"Controlled {key} fixture produced no rows")
 		self.assertEqual(actual["columns"], expected["columns"])
 		self.assertEqual(actual["result"], expected["result"])

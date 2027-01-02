@@ -41,7 +41,8 @@ class TestReportExport(IntegrationTestCase):
 
 	def test_desk_report_export_keeps_only_picked_columns(self):
 		columns = [{"kind": "base", "fieldname": "item", "label": "Item"}, {"kind": "base", "fieldname": "supplier_name", "label": "Vendor"}]
-		export_web_report("purchase-order-itemwise", columns, filters={"open_status": "Open"}, file_format_type="CSV")
+		with patch("essdee_yrp.report_export.needs_background", return_value=False):
+			export_web_report("purchase-order-itemwise", columns, filters={"open_status": "Open"}, file_format_type="CSV")
 		self.assertEqual(read_csv_response()[0], ["Item", "Vendor"])
 
 	def test_background_sized_export_reads_the_finished_report_job(self):

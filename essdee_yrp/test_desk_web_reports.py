@@ -250,7 +250,8 @@ class TestDeskWebReports(IntegrationTestCase):
 			}).db_insert()
 		filters = {"purchase_order": name}
 		desk = run_desk_report("SD YRP Purchase Order Itemwise", filters=filters, ignore_prepared_report=True, are_default_filters=True)
-		web = run_web_report("purchase-order-itemwise", filters)
+		with patch("yrp.web_reports.jobs.needs_background", return_value=False):
+			web = run_web_report("purchase-order-itemwise", filters)
 		self.assertEqual([row["ppo"] for row in desk["result"]], ["PPO-T1 - Boxer Trunks, PPO-T2 - Vest"] * 2)
 		self.assertEqual(web["columns"], desk["columns"])
 		self.assertEqual(web["result"], desk["result"])
@@ -570,6 +571,7 @@ class TestDeskWebReports(IntegrationTestCase):
 			with self.subTest(view=view):
 				filters = {"from_date": day, "to_date": day, **view}
 				desk = run_desk_report("SD YRP Purchase Audit Report", filters=filters, ignore_prepared_report=True, are_default_filters=True)
-				web = run_web_report("purchase-audit-report", filters)
+				with patch("yrp.web_reports.jobs.needs_background", return_value=False):
+					web = run_web_report("purchase-audit-report", filters)
 				self.assertEqual(web["columns"], desk["columns"])
 				self.assertEqual(web["result"], desk["result"])

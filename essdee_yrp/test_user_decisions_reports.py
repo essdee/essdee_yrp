@@ -125,13 +125,15 @@ class TestUserDecisionsReports(IntegrationTestCase):
 		)
 		for (key, name, _), schema, filters_list in cases:
 			entry = get_web_reports().get(key)
+			background = "always" if key == "purchase-order-itemwise" else "never"
 			self.assertIsNotNone(entry)
-			self.assertEqual((entry.kind, entry.report, entry.background), ("frappe_report", name, "never"))
+			self.assertEqual((entry.kind, entry.report, entry.background), ("frappe_report", name, background))
 			self.assertEqual(entry.filters, schema)
 			for filters in filters_list:
 				with self.subTest(report=name, filters=filters):
 					desk = run_desk_report(name, filters=filters, ignore_prepared_report=True, are_default_filters=True)
-					web = run_web_report(key, filters)
+					with patch("yrp.web_reports.jobs.needs_background", return_value=False):
+						web = run_web_report(key, filters)
 					self.assertTrue(desk["result"])
 					self.assertEqual(web["columns"], desk["columns"])
 					self.assertEqual(web["result"], desk["result"])

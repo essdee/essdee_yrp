@@ -76,7 +76,7 @@ def get_entry_fabric_secondary_display(laysheet, work_order):
 	if not laysheet.get("name") or not flt(laysheet.get("total_used_weight")):
 		return ""
 	cloth_rows = frappe.get_all(
-		"SD YRP Cutting LaySheet Cloth Detail",
+		"SD YRP Cutting LaySheet Detail",
 		filters={"parent": laysheet.name, "parenttype": "SD YRP Cutting LaySheet"},
 		fields=["cloth_type", "colour", "dia", "no_of_rolls"],
 	)
@@ -93,7 +93,7 @@ def get_entry_fabric_secondary_display(laysheet, work_order):
 		rolls = flt(row.get("no_of_rolls"), 3)
 		if rolls <= 0:
 			continue
-		variant = by_key.get((row.get("cloth_type"), row.get("colour"), row.get("dia")))
+		variant = by_key.get((row.cloth_type, attribute_value(row.colour), attribute_value(row.dia)))
 		rule = get_managed_secondary_rule(variant)
 		if rule:
 			entries.append([{"uom": rule["primary"], "qty": rolls}])

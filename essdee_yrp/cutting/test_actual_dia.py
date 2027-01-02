@@ -3,9 +3,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import UnitTestCase
 
-from essdee_yrp.cutting.compacting import actual_dia
+from essdee_yrp.cutting import actual_dia
 
-MODULE = "essdee_yrp.cutting.compacting.actual_dia"
+MODULE = "essdee_yrp.cutting.actual_dia"
 
 
 def attributes(item_variant):

@@ -18,6 +18,7 @@ from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_item.yrp_item import build_variant_attributes, get_or_create_variant, get_parent_item
 from yrp.yrp.utils.ipd_engine import calculate_major_deliverables
 
+from essdee_yrp.cutting.actual_dia import apply_received_dias
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot.sd_yrp_lot import get_panel_colour_combination
 from essdee_yrp.fabric_requirement import (
@@ -234,6 +235,8 @@ def calculate_garment_work_order(work_order, rows, modified=None):
 		# Production API delivers cloth accessories to Stitching but its GRN
 		# never consumes them, so they stay out of the shared process rows.
 		deliverables += _stitching_cloth_accessory_deliverables(ipd, demands)
+	if processes == [ipd.cutting_process]:
+		deliverables = apply_received_dias(lot.name, deliverables)
 	deliverables = normalize_item_matrix_row_indexes(deliverables)
 	receivables = normalize_item_matrix_row_indexes(receivables)
 	if not deliverables:
