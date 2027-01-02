@@ -875,6 +875,7 @@ extend_doctype_class = {
 		"essdee_yrp.secondary_uom.item.SecondaryUOMItemMixin",
 		"essdee_yrp.product_sales.EssdeeSalesItemMixin",
 	],
+	"Report": "essdee_yrp.overrides.report.BackgroundReportMixin",
 	"YRP Item Master Template": "essdee_yrp.secondary_uom.item.SecondaryUOMItemMasterTemplateMixin",
 	"YRP Stock Entry": "essdee_yrp.secondary_uom.editor.SecondaryQuantitiesEditorMixin",
 	"YRP Stock Update": "essdee_yrp.secondary_uom.editor.SecondaryQuantitiesEditorMixin",

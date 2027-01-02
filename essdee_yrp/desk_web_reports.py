@@ -203,13 +203,13 @@ def get_reports():
 			"docstatus": "Select", "date_based_on": "Select", "from_date": "Date", "to_date": "Date",
 		}, po_columns(), permission_doctypes=("Purchase Order",),
 			dependency_doctypes="essdee_yrp.web_reports.purchase_order_dependency_doctypes",
-			link_sources={"supplier": "Supplier", "delivery_location": "Supplier"}),
+			link_sources={"supplier": "Supplier", "delivery_location": "Supplier"}, background="always"),
 		_desk_entry("purchase-audit-report", "SD YRP Purchase Audit Report", {
 			"from_date": "Date", "to_date": "Date", "supplier": ("MultiSelectList", "Supplier"),
 			"warehouse": ("Link", "Warehouse"), "item": ("MultiSelectList", "Item"),
 			"item_variant": ("Link", "Item"), "item_group": ("MultiSelectList", "Item Group"),
 			"received_type": ("Link", "YRP Received Type"), "summarized_view": "Check", "month_wise_report": "Check",
-		}, PURCHASE_AUDIT_COLUMNS),
+		}, PURCHASE_AUDIT_COLUMNS, background="always"),
 		# Desk runs it as a prepared report; it also reads the legacy SMS database.
 		_desk_entry("fg-stock-with-lot", "SD YRP FG Stock With Lot", {
 			"filter_date": "Date", "warehouse": ("Link", "Supplier"),

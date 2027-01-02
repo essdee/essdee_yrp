@@ -44,12 +44,14 @@ class TestDeskBackgroundReports(IntegrationTestCase):
 				self.assertFalse(needs_background(entry, {"from_date": "2099-01-01", "to_date": frappe.utils.add_days("2099-01-01", days)}))
 				self.assertTrue(needs_background(entry, {"from_date": "2099-01-01", "to_date": frappe.utils.add_days("2099-01-01", days + 1)}))
 				self.assertTrue(needs_background(entry, {"from_date": "", "to_date": "2099-01-01"}))
-		for key in ALWAYS_REPORTS:
+		for key in (*ALWAYS_REPORTS, "purchase-order-itemwise", "purchase-audit-report"):
 			self.assertTrue(needs_background(get_web_report(key), {"to_date": "2099-01-01"}))
 
 	def test_background_desk_reports_complete_with_their_link_columns_stamped(self):
 		requests = {key: {"from_date": "2099-01-01", "to_date": "2100-06-30"} for key in RANGE_REPORTS}
 		requests.update({key: {"to_date": "2099-01-01", "item": "_Test Missing Ageing Item", "range1": 30, "range2": 60, "range3": 90} for key in ALWAYS_REPORTS})
+		requests["purchase-order-itemwise"] = {"purchase_order": "_Test Missing Purchase Order"}
+		requests["purchase-audit-report"] = {"from_date": "2099-01-01", "to_date": "2099-01-01"}
 		for key, filters in requests.items():
 			with self.subTest(report=key):
 				with (
