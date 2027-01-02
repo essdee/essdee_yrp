@@ -5,6 +5,7 @@ from yrp.utils import get_variant_attr_details
 
 from essdee_yrp.api.supplier_warehouse import get_single_location_options
 from essdee_yrp.bulk_work_order import new_work_order
+from essdee_yrp.cutting.compacting.actual_dia import apply_received_dias
 from essdee_yrp.cutting.compacting.process_cost import check_compacting_user
 from essdee_yrp.cutting.simple.add_lot import PAGE_LENGTH, get_lot
 from essdee_yrp.cutting.simple.config import (
@@ -21,8 +22,9 @@ from essdee_yrp.garment_work_order import (
 	_validated_demands,
 	calculate_garment_process_rows,
 	calculate_garment_work_order,
+	get_deliverable_row_values,
 )
-from essdee_yrp.item_matrix import _canonical_json
+from essdee_yrp.item_matrix import _canonical_json, normalize_item_matrix_row_indexes
 from essdee_yrp.overrides.work_order import PROCESS_COST_PENDING_FIELD
 from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
@@ -63,7 +65,7 @@ def get_cutting_work_orders(lot):
 
 @frappe.whitelist()
 def get_compacting_lot_deliverables(lot):
-	"""The cloth a cutting Work Order for the full lot would deliver, before it exists."""
+	"""The cloth, in its received Dias, that a cutting Work Order for the full lot would deliver."""
 	check_compacting_user()
 	lot_doc = get_lot(lot)
 	check_no_cutting_work_order(lot)
@@ -72,6 +74,7 @@ def get_compacting_lot_deliverables(lot):
 	deliverables, _receivables = calculate_garment_process_rows(
 		ipd, lot_doc, get_cutting_process(lot_doc.production_detail), demands
 	)
+	deliverables = apply_received_dias(lot, deliverables)
 	return get_popup_rows(deliverables, include_optional_secondary=True)
 
 
@@ -188,8 +191,20 @@ def make_work_order(lot_doc, from_location, supplier):
 	work_order.insert()
 	calculate_garment_work_order(work_order.name, get_full_lot_quantities(lot_doc))
 	work_order = frappe.get_doc("YRP Work Order", work_order.name)
+	set_received_dias(work_order)
 	work_order.submit()
 	return work_order
+
+
+def set_received_dias(work_order):
+	"""Deliver the Dias the lot received, so the DC and the cutting unit use the cloth in stock."""
+	planned = [row.as_dict(no_default_fields=True) for row in work_order.deliverables]
+	received = normalize_item_matrix_row_indexes(apply_received_dias(work_order.lot, planned))
+	work_order.set("deliverables", [])
+	for index, row in enumerate(received):
+		work_order.append(
+			"deliverables", get_deliverable_row_values(row, index, work_order.lot, row.received_type)
+		)
 
 
 def make_delivery_challan(work_order, from_location, quantities, secondary_quantities=None):
